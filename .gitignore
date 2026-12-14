@@ -1,0 +1,7 @@
+# Build output (./build.sh, ./package.sh)
+build/
+dist/
+# Lyrics fetched while testing (copyrighted song text, never published)
+tools/lyricprobe/cache/
+tools/lyricprobe/*.txt
+.DS_Store
