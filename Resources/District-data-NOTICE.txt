@@ -1,0 +1,9 @@
+District-osaka.json and District-tokyo.json contain adapted map data from OpenStreetMap contributors.
+Copyright and attribution: https://www.openstreetmap.org/copyright
+Map data license: Open Data Commons Open Database License 1.0, https://opendatacommons.org/licenses/odbl/1-0/
+
+The elevation samples adapt the Geospatial Information Authority of Japan DEM5A elevation tiles.
+Source and terms: https://maps.gsi.go.jp/development/ and https://maps.gsi.go.jp/help/use.html
+
+The map renderer uses published building heights or building level counts where available.
+Buildings without those tags use estimated heights.

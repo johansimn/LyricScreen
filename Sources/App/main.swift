@@ -1,0 +1,58 @@
+import AppKit
+import Combine
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var stage: LiveStage!
+    private var menu: StatusMenu!
+    private var windowController: MainWindowController!
+    private var bag = Set<AnyCancellable>()
+    private var sigterm: DispatchSourceSignal?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        stage = LiveStage()
+        AudioSync.shared.start()
+        LyricsGenerator.shared.start()
+        windowController = MainWindowController(lockScreenAvailable: stage.lockScreenAvailable)
+        menu = StatusMenu(openWindow: { [weak self] in self?.windowController.show() })
+        AppSettings.shared.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.menu.updateIcon() }
+        }.store(in: &bag)
+
+        if !UserDefaults.standard.bool(forKey: "onboarded") { windowController.show() }
+
+        // Take our windows out of the lock-screen space on `kill` as well as on Quit.
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApp.terminate(nil) }
+        source.resume()
+        sigterm = source
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        LyricsGenerator.shared.stop()
+        AudioSync.shared.saveNow()
+        stage.shutdown()
+    }
+
+    /// Opening the app again (Finder, Spotlight) shows the window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        windowController.show()
+        return false
+    }
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    let mainMenu = NSMenu()
+    let appItem = NSMenuItem()
+    let appMenu = NSMenu(title: "Lockline")
+    appMenu.addItem(withTitle: "Quit Lockline", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appItem.submenu = appMenu
+    mainMenu.addItem(appItem)
+    app.mainMenu = mainMenu
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+}

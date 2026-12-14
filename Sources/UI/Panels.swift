@@ -1,0 +1,171 @@
+import SwiftUI
+
+enum TopPanel: String, CaseIterable, Identifiable {
+    case size = "Size", font = "Font", lockScreen = "Lock Screen", colors = "Colors", lyrics = "Live Lyrics"
+    var id: String { rawValue }
+}
+
+/// A frosted rounded card that floats over the stage.
+struct PanelCard<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(18)
+            .frame(width: 320, alignment: .leading)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.12)))
+            .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
+    }
+}
+
+struct SizePanel: View {
+    @ObservedObject var s = AppSettings.shared
+    var body: some View {
+        PanelCard {
+            Text("Text Size").font(.headline)
+            HStack(spacing: 10) {
+                Text("A").font(.system(size: 12, weight: .semibold))
+                Slider(value: $s.textScale, in: 0.5...1.5)
+                Text("A").font(.system(size: 20, weight: .semibold))
+            }
+            HStack {
+                Text("\(Int((s.textScale * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                Button("Reset") { s.textScale = 1 }.disabled(abs(s.textScale - 1) < 0.005)
+            }
+        }
+    }
+}
+
+struct FontPanel: View {
+    @ObservedObject var s = AppSettings.shared
+    var body: some View {
+        PanelCard {
+            Text("Font").font(.headline)
+            VStack(spacing: 2) {
+                ForEach(LyricFont.allCases) { f in
+                    Button { s.font = f } label: {
+                        HStack {
+                            Text(f.title).font(f.font(size: 15, weight: .semibold))
+                            Spacer()
+                            if s.font == f { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 7)
+                        .background(s.font == f ? Color.white.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text("Phone-screen styles always use the system font.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct LockScreenPanel: View {
+    @ObservedObject var s = AppSettings.shared
+    let lockScreenAvailable: Bool
+    var body: some View {
+        PanelCard {
+            Text("Lock Screen").font(.headline)
+            Toggle(isOn: $s.showWhileUnlocked) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show lyrics while unlocked")
+                    Text("Off keeps them on the lock screen only.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Toggle(isOn: $s.keepAwake) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Keep the screen awake")
+                    Text("Only while music plays.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Toggle(isOn: $s.lockFillScreen) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Use the whole screen")
+                    Text("Lyrics fill the lock screen, around the clock and password field.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Divider()
+            Text("Show on").font(.subheadline.weight(.semibold))
+            ForEach(NSScreen.screens, id: \.displayUUID) { screen in
+                let id = screen.displayUUID
+                Toggle(screen.localizedName, isOn: Binding(
+                    get: { !s.hiddenDisplays.contains(id) },
+                    set: { on in
+                        if on { s.hiddenDisplays.removeAll { $0 == id } } else if !s.hiddenDisplays.contains(id) { s.hiddenDisplays.append(id) }
+                    }))
+            }
+            if !lockScreenAvailable {
+                Text("This version of macOS doesn't let Lockline draw on the lock screen; lyrics can still show while unlocked.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .toggleStyle(.switch)
+    }
+}
+
+struct ColorsPanel: View {
+    @ObservedObject var s = AppSettings.shared
+    var body: some View {
+        PanelCard {
+            Text("Colors").font(.headline)
+            Toggle(isOn: $s.matchAlbum) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Match the album cover")
+                    Text("Use cover colors for backgrounds and lyrics. Maps keep their navigation palette.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+            Divider()
+            ColorPicker("Lyric text", selection: $s.textColor, supportsOpacity: false)
+            ColorPicker("Highlight", selection: $s.highlightColor, supportsOpacity: false)
+            ColorPicker("Secondary text", selection: $s.secondaryColor, supportsOpacity: false)
+            Button("Reset Colors") { s.resetColors() }
+        }
+    }
+}
+
+struct LiveLyricsPanel: View {
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var generator = LyricsGenerator.shared
+    @ObservedObject private var player = NowPlaying.shared
+    @State private var apps: [GenAudioApps.App] = []
+
+    var body: some View {
+        PanelCard {
+            Toggle("Generate missing lyrics on this Mac", isOn: $settings.generateLyrics)
+                .toggleStyle(.switch)
+            Text("For Spotify and Apple Music. A first play can lag while words are recognized. Completed tracks are saved for replay.")
+                .font(.caption).foregroundStyle(.secondary)
+            Divider()
+            if let app = generator.otherApp {
+                if case .generating(let status) = player.lyricsState {
+                    Text(status).font(.subheadline.weight(.medium))
+                } else {
+                    Text("Listening to \(app.name)").font(.subheadline.weight(.medium))
+                }
+                Button("Stop Listening") { generator.stop() }
+            } else if apps.isEmpty {
+                Text("Play audio in a browser or another app, then check again.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Check Apps Again", action: refresh)
+            } else {
+                Text("Listen to another app").font(.subheadline.weight(.medium))
+                ForEach(apps) { app in
+                    Button(app.name) { generator.listen(to: app) }
+                }
+                Text("Lyrics from these apps are shown live and discarded when you stop.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .onAppear(perform: refresh)
+    }
+
+    private func refresh() {
+        apps = GenAudioApps.producingAudio().filter { source in
+            !PlayerKind.allCases.contains { $0.bundleID == source.bundleID }
+        }
+    }
+}

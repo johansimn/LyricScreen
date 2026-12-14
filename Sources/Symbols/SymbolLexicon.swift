@@ -1,0 +1,158 @@
+/// Curated lemma -> SF Symbol table. Keys are lemmas; "lemma|n", "lemma|v", "lemma|a" override by
+/// part of speech ("wave|v" is a hand, "wave|n" is water). "-" blocks a word outright.
+/// Rules for adding entries: concrete, instantly readable pictograms only; no religious, violent,
+/// brand or flag symbols; prefer symbols from SF Symbols 1-5 (macOS 10.15-14) so they render
+/// identically everywhere; run Tests/symbolcheck.swift after every edit.
+enum SymbolLexicon {
+    /// Exact surfaces also work for emphatic lyric interjections that the tagger can misclassify.
+    static let explicit: [String: String] = [
+        "fuck": "exclamationmark.bubble.fill", "fucks": "exclamationmark.bubble.fill",
+        "fucked": "exclamationmark.bubble.fill", "fucking": "exclamationmark.bubble.fill",
+        "fuckin": "exclamationmark.bubble.fill", "fucker": "exclamationmark.bubble.fill",
+        "fuckers": "exclamationmark.bubble.fill", "motherfuck": "exclamationmark.bubble.fill",
+        "motherfucker": "exclamationmark.bubble.fill", "motherfuckers": "exclamationmark.bubble.fill",
+        "motherfucking": "exclamationmark.bubble.fill", "motherfuckin": "exclamationmark.bubble.fill",
+        "f*ck": "exclamationmark.bubble.fill", "f**k": "exclamationmark.bubble.fill",
+        "f***": "exclamationmark.bubble.fill", "f*cking": "exclamationmark.bubble.fill",
+        "f**king": "exclamationmark.bubble.fill", "f***ing": "exclamationmark.bubble.fill",
+        "motherf**ker": "exclamationmark.bubble.fill", "motherf***er": "exclamationmark.bubble.fill",
+
+        "shit": "trash.fill", "shits": "trash.fill", "shitty": "trash.fill",
+        "shitting": "trash.fill", "shittin": "trash.fill", "bullshit": "trash.fill",
+        "bullshitting": "trash.fill", "crap": "trash.fill", "crappy": "trash.fill",
+        "sh*t": "trash.fill", "s**t": "trash.fill", "sh**": "trash.fill", "bullsh*t": "trash.fill",
+
+        "damn": "bolt.fill", "dammit": "bolt.fill", "damned": "bolt.fill",
+        "goddamn": "bolt.fill", "goddammit": "bolt.fill", "d*mn": "bolt.fill",
+        "hell": "flame.fill",
+
+        "bitch": "exclamationmark.circle.fill", "bitches": "exclamationmark.circle.fill",
+        "bitching": "exclamationmark.circle.fill", "bitchin": "exclamationmark.circle.fill",
+        "b*tch": "exclamationmark.circle.fill", "b**ch": "exclamationmark.circle.fill",
+        "ass": "exclamationmark.circle.fill", "asses": "exclamationmark.circle.fill",
+        "asshole": "exclamationmark.circle.fill", "assholes": "exclamationmark.circle.fill",
+        "badass": "exclamationmark.circle.fill", "a**": "exclamationmark.circle.fill",
+        "a**hole": "exclamationmark.circle.fill",
+        "bastard": "exclamationmark.circle.fill", "bastards": "exclamationmark.circle.fill",
+        "dick": "exclamationmark.circle.fill", "dicks": "exclamationmark.circle.fill",
+        "dickhead": "exclamationmark.circle.fill", "dickheads": "exclamationmark.circle.fill",
+        "d*ck": "exclamationmark.circle.fill", "piss": "exclamationmark.circle.fill",
+        "pissed": "exclamationmark.circle.fill", "pissing": "exclamationmark.circle.fill",
+    ]
+
+    static let table: [String: String] = [
+        // love & feelings
+        "love": "heart.fill", "heart": "heart.fill", "lover": "heart.fill", "valentine": "heart.fill",
+        "heartbreak": "heart.slash.fill", "heartbeat": "waveform.path.ecg", "pulse": "waveform.path.ecg",
+        "kiss": "mouth.fill", "lip": "mouth.fill", "mouth": "mouth.fill",
+        "hug": "figure.2.arms.open", "embrace": "figure.2.arms.open",
+        "cry": "drop.fill", "tear|n": "drop.fill", "teardrop": "drop.fill",
+        "smile": "face.smiling", "laugh": "face.smiling", "happy": "face.smiling",
+        "dream": "moon.stars.fill", "sleep": "bed.double.fill", "bed": "bed.double.fill",
+        "wake": "alarm.fill", "alarm": "alarm.fill",
+        "lonely": "person.fill", "alone": "person.fill", "stranger": "person.fill.questionmark",
+        "friend": "person.2.fill", "together": "person.2.fill", "crowd": "person.3.fill", "people": "person.3.fill",
+        "family": "figure.2.and.child.holdinghands", "child": "figure.child", "kid": "figure.child",
+        "king": "crown.fill", "queen": "crown.fill", "crown": "crown.fill", "royal": "crown.fill",
+        "crazy": "tornado", "wild": "pawprint.fill", "peace": "peacesign", "magic": "wand.and.stars",
+        "secret": "lock.fill", "lock": "lock.fill", "key": "key.fill", "free": "bird.fill", "freedom": "bird.fill",
+        "brain": "brain.head.profile", "mind": "brain.head.profile", "think": "brain.head.profile", "thought": "brain.head.profile",
+        "breathe": "lungs.fill", "breath": "lungs.fill", "lung": "lungs.fill",
+        "blood": "drop.fill", "sick": "cross.case.fill", "medicine": "pills.fill", "pill": "pills.fill",
+        "like": "-", "baby": "-", "girl": "-", "boy": "-", "man": "-", "woman": "-", "god": "-",
+
+        // sky & weather
+        "sun": "sun.max.fill", "sunshine": "sun.max.fill", "sunny": "sun.max.fill", "summer": "sun.max.fill",
+        "day": "sun.max.fill", "daylight": "sun.max.fill",
+        "sunrise": "sunrise.fill", "dawn": "sunrise.fill", "morning": "sunrise.fill",
+        "sunset": "sunset.fill", "dusk": "sunset.fill", "evening": "sunset.fill",
+        "moon": "moon.fill", "moonlight": "moon.fill", "night": "moon.stars.fill", "tonight": "moon.stars.fill",
+        "midnight": "moon.stars.fill", "dark": "moon.fill", "darkness": "moon.fill",
+        "star": "star.fill", "starlight": "sparkles", "sky": "cloud.sun.fill", "heaven": "cloud.sun.fill",
+        "shine": "sparkles", "glow": "sparkles", "sparkle": "sparkles", "glitter": "sparkles", "bright": "sparkles",
+        "cloud": "cloud.fill", "rain": "cloud.rain.fill", "raindrop": "drop.fill", "storm": "cloud.bolt.rain.fill",
+        "thunder": "cloud.bolt.fill", "lightning": "bolt.fill", "electric": "bolt.fill", "power": "bolt.fill",
+        "energy": "bolt.fill", "snow": "snowflake", "winter": "snowflake", "ice": "snowflake", "frozen": "snowflake",
+        "freeze": "snowflake", "cold": "thermometer.snowflake", "hot": "thermometer.sun.fill",
+        "heat": "thermometer.sun.fill", "warm": "thermometer.sun.fill", "wind": "wind", "breeze": "wind",
+        "tornado": "tornado", "hurricane": "hurricane", "rainbow": "rainbow", "fog": "cloud.fog.fill",
+        "smoke": "smoke.fill", "fire": "flame.fill", "flame": "flame.fill", "burn": "flame.fill",
+        "light|n": "lightbulb.fill", "lamp": "lamp.desk.fill",
+        "candle": "flame", "spark": "sparkle",
+
+        // land, water, living things
+        "water": "drop.fill", "ocean": "water.waves", "sea": "water.waves", "wave|n": "water.waves",
+        "river": "water.waves", "tide": "water.waves", "swim": "figure.pool.swim", "beach": "beach.umbrella.fill",
+        "island": "beach.umbrella.fill", "paradise": "beach.umbrella.fill", "mountain": "mountain.2.fill",
+        "hill": "mountain.2.fill", "tree": "tree.fill", "forest": "tree.fill", "wood": "tree.fill",
+        "leaf": "leaf.fill", "autumn": "leaf.fill", "flower": "camera.macro", "rose": "camera.macro",
+        "garden": "camera.macro", "bloom": "camera.macro", "earth": "globe.americas.fill",
+        "world": "globe.americas.fill", "globe": "globe", "planet": "globe.americas.fill",
+        "bird": "bird.fill", "wing": "bird.fill", "fly|v": "bird.fill", "fish": "fish.fill",
+        "dog": "dog.fill", "cat": "cat.fill", "bug": "ladybug.fill", "animal": "pawprint.fill",
+        "hare": "hare.fill", "fast": "hare.fill", "speed": "hare.fill", "slow": "tortoise.fill",
+        "turtle": "tortoise.fill", "lighthouse": "light.beacon.max.fill",
+
+        // time
+        "time": "clock.fill", "clock": "clock.fill", "hour": "clock.fill", "minute": "clock.fill",
+        "second|n": "clock.fill", "forever": "infinity", "always": "infinity", "eternity": "infinity",
+        "endless": "infinity", "wait": "hourglass", "yesterday": "clock.arrow.circlepath",
+        "memory": "clock.arrow.circlepath", "remember": "clock.arrow.circlepath", "past": "clock.arrow.circlepath",
+        "tomorrow": "calendar", "today": "calendar", "year": "calendar", "week": "calendar",
+        "birthday": "birthday.cake.fill", "cake": "birthday.cake.fill",
+
+        // body & motion
+        "eye": "eye.fill", "see": "eye.fill", "look": "eye.fill", "watch|v": "eye.fill", "stare": "eye.fill",
+        "blind": "eye.slash.fill", "hand": "hand.raised.fill", "touch": "hand.point.up.left.fill",
+        "ear": "ear.fill", "hear": "ear.fill", "listen": "ear.fill", "face": "face.smiling",
+        "walk": "figure.walk", "step": "figure.walk", "run": "figure.run", "chase": "figure.run",
+        "dance": "figure.dance", "fall|v": "arrow.down", "rise": "arrow.up", "climb": "figure.climbing",
+        "fight": "figure.boxing", "wave|v": "hand.wave.fill", "hello": "hand.wave.fill", "goodbye": "hand.wave.fill",
+        "bye": "hand.wave.fill",
+
+        // voice, music, messages
+        "music": "music.note", "song": "music.note", "tune": "music.note", "melody": "music.quarternote.3",
+        "sing": "music.mic", "singer": "music.mic", "microphone": "music.mic", "guitar": "guitars.fill",
+        "piano": "pianokeys", "radio": "radio.fill", "headphone": "headphones", "record|n": "opticaldisc.fill",
+        "beat|n": "metronome.fill", "rhythm": "metronome.fill", "party": "party.popper.fill",
+        "voice": "waveform", "sound": "waveform", "echo": "waveform", "loud": "speaker.wave.3.fill",
+        "noise": "speaker.wave.3.fill", "quiet": "speaker.slash.fill", "silence": "speaker.slash.fill",
+        "silent": "speaker.slash.fill", "scream": "megaphone.fill", "shout": "megaphone.fill",
+        "talk": "bubble.left.fill", "say": "bubble.left.fill", "tell": "bubble.left.fill", "speak": "bubble.left.fill",
+        "word": "text.quote", "whisper": "bubble.left", "call": "phone.fill", "phone": "phone.fill",
+        "ring|v": "bell.fill", "bell": "bell.fill", "message": "message.fill", "text|n": "message.fill",
+        "letter": "envelope.fill", "mail": "envelope.fill", "write": "pencil", "pen": "pencil",
+        "name": "signature", "sign": "signature", "send": "paperplane.fill", "book": "book.fill",
+        "page": "doc.fill", "paper": "doc.fill", "story": "book.fill", "picture": "photo.fill",
+        "photo": "photo.fill", "photograph": "photo.fill", "camera": "camera.fill", "movie": "film.fill",
+        "film": "film.fill", "screen": "tv.fill", "tv": "tv.fill", "television": "tv.fill",
+        "computer": "laptopcomputer", "game": "gamecontroller.fill", "paint": "paintpalette.fill",
+        "color": "paintpalette.fill", "colour": "paintpalette.fill", "art": "paintbrush.fill",
+
+        // places & travel
+        "home": "house.fill", "house": "house.fill", "door": "door.left.hand.open", "room": "sofa.fill",
+        "window": "window.vertical.closed", "city": "building.2.fill", "town": "building.2.fill",
+        "building": "building.2.fill", "rooftop": "building.2.fill", "street": "road.lanes", "road": "road.lanes",
+        "highway": "road.lanes", "car": "car.fill", "drive": "car.fill", "ride": "car.fill", "taxi": "car.fill",
+        "train": "tram.fill", "subway": "tram.fill", "bus": "bus.fill", "bike": "bicycle", "bicycle": "bicycle",
+        "plane": "airplane", "airplane": "airplane", "flight": "airplane", "boat": "sailboat.fill",
+        "ship": "ferry.fill", "sail": "sailboat.fill", "map": "map.fill", "travel": "suitcase.fill",
+        "suitcase": "suitcase.fill", "leave": "door.left.hand.open", "lost": "location.slash.fill",
+        "find": "magnifyingglass", "search": "magnifyingglass", "school": "graduationcap.fill",
+        "bridge": "-", "church": "-",
+
+        // things
+        "money": "dollarsign.circle.fill", "cash": "dollarsign.circle.fill", "dollar": "dollarsign.circle.fill",
+        "rich": "banknote.fill", "pay": "creditcard.fill", "diamond": "diamond.fill", "gold": "medal.fill",
+        "gift": "gift.fill", "present|n": "gift.fill", "box": "shippingbox.fill", "glass": "wineglass.fill",
+        "wine": "wineglass.fill", "drink": "wineglass.fill", "champagne": "wineglass.fill", "beer": "mug.fill",
+        "coffee": "cup.and.saucer.fill", "tea": "cup.and.saucer.fill", "food": "fork.knife", "eat": "fork.knife",
+        "dinner": "fork.knife", "hungry": "fork.knife", "shirt": "tshirt.fill", "dress": "tshirt.fill",
+        "shoe": "shoe.fill", "glasses": "eyeglasses", "bag": "bag.fill", "umbrella": "umbrella.fill",
+        "balloon": "balloon.fill", "flag": "flag.fill", "trophy": "trophy.fill", "win": "trophy.fill",
+        "winner": "trophy.fill", "medal": "medal.fill", "shield": "shield.fill", "safe": "shield.fill",
+        "wire": "cable.connector", "silver": "-", "mirror": "-",
+        "puzzle": "puzzlepiece.fill", "compass": "location.north.line.fill", "battery": "battery.100",
+        "ticket": "ticket.fill", "cart": "cart.fill",
+    ]
+}
