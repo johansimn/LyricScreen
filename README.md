@@ -1,6 +1,6 @@
 # Lockline
 
-Lyrics of whatever you play in **Spotify** or **Apple Music**, over your Mac's lock screen, each word
+Lyrics of whatever you play in **Spotify** or **Apple Music**, over your Mac's screen, each word
 lighting up as it's sung, in 26 styles across 4 families.
 
 ![Lockline word-by-word lyrics on the macOS lock screen in Visual style](docs/media/lockline-hero.png)
