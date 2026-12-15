@@ -121,7 +121,7 @@ enum SpatialFX {
         guard presence > 0.002 else { return [] }
         let dy = s.shift(p.lineHeight * 0.9)
         let rowCY = cy + dy
-        let fpos = focusPosition(s.line, t)
+        let fpos = focusPosition(s.line, t: t)
 
         var weights = [Double](repeating: 0, count: ws.count)
         for i in ws.indices {
@@ -258,9 +258,9 @@ enum SpatialFX {
             l.blendMode = .plusLighter
             l.addFilter(.blur(radius: fs * 0.36))
             l.fill(FX.circle(CGPoint(x: localW * 0.33, y: localH * 0.27), fs * 0.56),
-                   with: .color(tint.alpha(0.15 + 0.22 * f)))
+                   with: .color(tint.alpha(0.15 + 0.22 * f).color))
             l.fill(FX.circle(CGPoint(x: -localW * 0.3, y: -localH * 0.3), fs * 0.45),
-                   with: .color(RGBA(1, 1, 1, 0.08 + 0.08 * f)))
+                   with: .color(RGBA(1, 1, 1, 0.08 + 0.08 * f).color))
         }
 
         // Soft diagonal sheen over the upper-left face.
