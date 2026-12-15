@@ -22,7 +22,7 @@ enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
 
     var detail: String {
         switch self {
-        case .trueMatch: return "Faithful album colors, the same as BeatBorder's True Match."
+        case .trueMatch: return "Faithful album colors like BeatBorder's True Match, lifted for readable lyrics."
         case .vibrant: return "Vivid color boost, the same as BeatBorder's Vibrant."
         }
     }
@@ -50,6 +50,7 @@ enum AlbumColors {
     private struct Region: Equatable {
         var lab: OKLab
         var share: Float
+        var isWhite = false
     }
 
     private static let fallback: Palette = {
@@ -91,7 +92,10 @@ enum AlbumColors {
     static func palettes(from cg: CGImage) -> Palettes? {
         let regions = analyse(cg)
         guard !regions.isEmpty else { return Palettes(trueMatch: fallback, vibrant: fallback) }
-        let trueMatch = palette(from: lights(from: regions, style: .trueMatch))
+        // Like BeatBorder's accent option for white covers, drop dominant whites for True Match when
+        // real accent colours are present so the palette stays colourful and legible.
+        let trueRegions = accentRegions(for: lights(from: regions, style: .trueMatch))
+        let trueMatch = palette(from: trueRegions, liftForReadability: true)
         let vibrant = palette(from: lights(from: regions, style: .vibrant))
         return Palettes(trueMatch: trueMatch, vibrant: vibrant)
     }
@@ -305,8 +309,18 @@ enum AlbumColors {
                 let C = min(room, max(c.chroma * 1.12, c.chroma))
                 color = OKLab.lch(L, C, h).gamutMapped(.displayP3)
             }
-            return Region(lab: color, share: share)
+            return Region(lab: color, share: share, isWhite: c.L >= 0.80 && c.chroma < 0.045)
         }
+    }
+
+    /// BeatBorder's accent palette for mostly white covers (its "Use accent colors on white covers" option).
+    private static func accentRegions(for regions: [Region]) -> [Region] {
+        let whiteShare = regions.filter(\.isWhite).reduce(Float(0)) { $0 + $1.share }
+        guard whiteShare >= 0.5 else { return regions }
+        let accents = regions.filter { !$0.isWhite && $0.lab.chroma >= 0.05 }
+        let total = accents.reduce(Float(0)) { $0 + $1.share }
+        guard total >= 0.01 else { return regions }
+        return accents.map { Region(lab: $0.lab, share: $0.share / total) }
     }
 
     private static func shapeVibrant(picked: [Region], chromatic: [Region], chromaticShare: Float) -> [Region] {
@@ -385,26 +399,63 @@ enum AlbumColors {
 
     // MARK: Lyric colours from the shaped palette
 
-    private static func palette(from regions: [Region]) -> Palette {
+    private static func palette(from regions: [Region], liftForReadability: Bool = false) -> Palette {
         guard let first = regions.first else { return fallback }
         let primary = first.lab
-        let second: OKLab
-        if regions.count > 1 {
-            second = regions[1].lab
-        } else {
-            second = OKLab.lch(min(primary.L + 0.18, 0.86), primary.chroma * 0.85, primary.hue).gamutMapped(.srgb)
-        }
-        let accent = regions.dropFirst().first(where: { $0.lab.chroma > primary.chroma + 0.015 })?.lab ?? second
+        let second = regions.count > 1 ? regions[1].lab : primary
+        let accentBase: OKLab = regions.count > 1
+            ? second
+            : OKLab.lch(min(primary.L + 0.18, 0.86), primary.chroma * 0.85, primary.hue).gamutMapped(.srgb)
+        let accent = regions.dropFirst().first(where: { $0.lab.chroma > primary.chroma + 0.015 })?.lab ?? accentBase
 
         let text = OKLab.lch(0.94, min(max(primary.chroma * 0.34, 0.012), 0.055), primary.hue).gamutMapped(.srgb)
         let shadow = OKLab.lch(0.075, min(primary.chroma * 0.30, 0.035), primary.hue).gamutMapped(.srgb)
         let surface = OKLab.lch(0.22, min(primary.chroma * 0.58, 0.085), primary.hue).gamutMapped(.srgb)
         let light = OKLab.lch(max(0.54, min(0.66, accent.L)), min(max(accent.chroma * 0.75, 0.035), 0.13), accent.hue).gamutMapped(.srgb)
+        let background = AlbumBackground(shadow: toRGBA(shadow), surface: toRGBA(surface), light: toRGBA(light))
 
+        var highlight = primary
+        var secondary = second
+        if liftForReadability {
+            // True Match keeps BeatBorder's hue, but lifts dark colours just enough to read on the
+            // dark lyric backdrop. Secondary is a softer tint and keeps its existing 62% opacity.
+            highlight = legible(primary, over: background.surface, minContrast: 4.5)
+            secondary = legible(second, over: background.surface, alpha: 0.62, minContrast: 4.5, chromaCap: 0.085)
+        }
         return Palette(
-            lyrics: LyricColors(text: toRGBA(text), highlight: toRGBA(primary), secondary: toRGBA(second, alpha: 0.62)),
-            background: AlbumBackground(shadow: toRGBA(shadow), surface: toRGBA(surface), light: toRGBA(light))
+            lyrics: LyricColors(text: toRGBA(text), highlight: toRGBA(highlight), secondary: toRGBA(secondary, alpha: 0.62)),
+            background: background
         )
+    }
+
+    /// Lifts OKLab lightness, keeping hue (and optionally capping chroma) until the colour has
+    /// `minContrast` WCAG contrast against `background` at the given alpha.
+    private static func legible(_ lab: OKLab, over background: RGBA, alpha: Double = 1,
+                                minContrast: Double, chromaCap: Float? = nil) -> OKLab {
+        let h = lab.hue
+        let C = min(lab.chroma, chromaCap ?? lab.chroma)
+        var L = lab.L
+        var candidate = OKLab.lch(L, C, h).gamutMapped(.srgb)
+        while L < 0.98 {
+            candidate = OKLab.lch(L, C, h).gamutMapped(.srgb)
+            if contrastOver(toRGBA(candidate, alpha: alpha), background: background) >= minContrast { break }
+            L += 0.01
+        }
+        return candidate
+    }
+
+    private static func contrastOver(_ foreground: RGBA, background: RGBA) -> Double {
+        let a = max(0, min(foreground.a, 1))
+        let blended = RGBA(foreground.r * a + background.r * (1 - a),
+                           foreground.g * a + background.g * (1 - a),
+                           foreground.b * a + background.b * (1 - a))
+        let l1 = luminance(blended), l2 = luminance(background)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    private static func luminance(_ c: RGBA) -> Double {
+        func linear(_ x: Double) -> Double { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(min(max(c.r, 0), 1)) + 0.7152 * linear(min(max(c.g, 0), 1)) + 0.0722 * linear(min(max(c.b, 0), 1))
     }
 
     private static func toRGBA(_ lab: OKLab, alpha: Double = 1) -> RGBA {
