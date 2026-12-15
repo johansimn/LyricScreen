@@ -141,7 +141,7 @@ private func hue(_ c: RGBA) -> Float {
     }
     for fixture in fixtures {
         let palettes = AlbumColors.palettes(from: makeCover(fixture))!
-        for match in ColorMatch.allCases {
+        for match in [ColorMatch.trueMatch, .vibrant] {
             let expected = fixture.hues[match]!
             let palette = palettes[match]
             let lyrics = palette.lyrics
@@ -161,6 +161,84 @@ private func hue(_ c: RGBA) -> Float {
                   "\(label): secondary opacity changed from 0.62")
         }
     }
+
+    // True Whites & Blacks: pure neutral preservation, readability and faithful color accents.
+    func near(_ a: Double, _ b: Double, _ eps: Double = 0.002) -> Bool { abs(a - b) <= eps }
+    func rgbNear(_ c: RGBA, _ v: Double) -> Bool { near(c.r, v) && near(c.g, v) && near(c.b, v) }
+    func neutralPalette(_ fixture: Fixture) -> AlbumColors.Palette {
+        AlbumColors.palettes(from: makeCover(fixture))!.trueNeutrals
+    }
+
+    check(ColorMatch.trueNeutrals.title == "True Whites & Blacks",
+          "trueNeutrals: title changed")
+
+    let pureWhite = neutralPalette(Fixture(name: "pureWhite", base: "#FFFFFF", shapes: [], hues: [:]))
+    check(rgbNear(pureWhite.background.surface, 1), "pureWhite: backdrop is not pure white")
+    check(rgbNear(pureWhite.background.shadow, 1), "pureWhite: shadow is not pure white")
+    check(rgbNear(pureWhite.background.light, 1), "pureWhite: glow is not pure white")
+    check(rgbNear(pureWhite.lyrics.text, 0), "pureWhite: text is not dark ink")
+    check(rgbNear(pureWhite.lyrics.highlight, 0), "pureWhite: highlight is not pure black")
+    check(contrastOver(pureWhite.lyrics.text, background: pureWhite.background.surface) >= 15,
+          "pureWhite: text contrast below 15:1")
+    check(contrastOver(pureWhite.lyrics.highlight, background: pureWhite.background.surface) >= 4.49,
+          "pureWhite: highlight contrast below 4.5:1")
+    check(contrastOver(pureWhite.lyrics.secondary, background: pureWhite.background.surface) >= 4.49,
+          "pureWhite: secondary contrast below 4.5:1")
+    check(abs(pureWhite.lyrics.secondary.a - 0.62) < 0.001,
+          "pureWhite: secondary opacity changed from 0.62")
+
+    let pureBlack = neutralPalette(Fixture(name: "pureBlack", base: "#000000", shapes: [], hues: [:]))
+    check(rgbNear(pureBlack.background.surface, 0), "pureBlack: backdrop is not pure black")
+    check(rgbNear(pureBlack.background.shadow, 0), "pureBlack: shadow is not pure black")
+    check(rgbNear(pureBlack.background.light, 0), "pureBlack: glow is not pure black")
+    check(rgbNear(pureBlack.lyrics.text, 1), "pureBlack: text is not pure white")
+    check(rgbNear(pureBlack.lyrics.highlight, 1), "pureBlack: highlight is not pure white")
+    check(contrastOver(pureBlack.lyrics.text, background: pureBlack.background.surface) >= 15,
+          "pureBlack: text contrast below 15:1")
+    check(contrastOver(pureBlack.lyrics.secondary, background: pureBlack.background.surface) >= 4.49,
+          "pureBlack: secondary contrast below 4.5:1")
+
+    let whiteRed = neutralPalette(Fixture(name: "whiteRed", base: "#FFFFFF", shapes: [
+        Shape(x: 0.65, y: 0.2, w: 0.25, h: 0.6, hex: "#FF0000"),
+    ], hues: [:]))
+    check(rgbNear(whiteRed.background.surface, 1), "whiteRed: backdrop is not pure white")
+    check(rgbNear(whiteRed.lyrics.text, 0), "whiteRed: text is not dark ink")
+    check(whiteRed.lyrics.highlight.r > whiteRed.lyrics.highlight.g * 1.5
+          && whiteRed.lyrics.highlight.r > whiteRed.lyrics.highlight.b * 1.5,
+          "whiteRed: red accent lost its hue")
+    check(contrastOver(whiteRed.lyrics.highlight, background: whiteRed.background.surface) >= 4.49,
+          "whiteRed: highlight contrast below 4.5:1")
+    check(contrastOver(whiteRed.lyrics.secondary, background: whiteRed.background.surface) >= 4.49,
+          "whiteRed: secondary contrast below 4.5:1")
+
+    let blackRed = neutralPalette(Fixture(name: "blackRed", base: "#000000", shapes: [
+        Shape(x: 0.65, y: 0.2, w: 0.25, h: 0.6, hex: "#FF0000"),
+    ], hues: [:]))
+    check(rgbNear(blackRed.background.surface, 0), "blackRed: backdrop is not pure black")
+    check(rgbNear(blackRed.lyrics.text, 1), "blackRed: text is not pure white")
+    check(blackRed.lyrics.highlight.r > blackRed.lyrics.highlight.g * 1.5
+          && blackRed.lyrics.highlight.r > blackRed.lyrics.highlight.b * 1.5,
+          "blackRed: red accent lost its hue")
+    check(contrastOver(blackRed.lyrics.highlight, background: blackRed.background.surface) >= 4.49,
+          "blackRed: highlight contrast below 4.5:1")
+    check(contrastOver(blackRed.lyrics.secondary, background: blackRed.background.surface) >= 4.49,
+          "blackRed: secondary contrast below 4.5:1")
+
+    let aquaFixture = fixtures.first { $0.name == "brightAqua" }!
+    let aquaPalettes = AlbumColors.palettes(from: makeCover(aquaFixture))!
+    let aquaTM = aquaPalettes.trueMatch
+    let aquaTN = aquaPalettes.trueNeutrals
+    check(hueGap(hue(aquaTN.lyrics.highlight), hue(aquaTM.lyrics.highlight)) < 0.015,
+          "brightAqua/trueNeutrals: highlight hue moved from True Match")
+    check(hueGap(hue(aquaTN.lyrics.secondary), hue(aquaTM.lyrics.secondary)) < 0.015,
+          "brightAqua/trueNeutrals: secondary hue moved from True Match")
+    check(contrastOver(aquaTN.lyrics.highlight, background: aquaTN.background.surface) >= 4.49,
+          "brightAqua/trueNeutrals: highlight contrast below 4.5:1")
+    check(contrastOver(aquaTN.lyrics.secondary, background: aquaTN.background.surface) >= 4.49,
+          "brightAqua/trueNeutrals: secondary contrast below 4.5:1")
+    check(contrastOver(aquaTN.lyrics.text, background: aquaTN.background.surface) >= 7,
+          "brightAqua/trueNeutrals: text contrast below 7:1")
+
     if failures.isEmpty {
         print("palettetest: \(checks) checks passed")
         return 0

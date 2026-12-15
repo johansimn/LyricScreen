@@ -7,13 +7,26 @@ import 'oklab.dart';
 /// Matches BeatBorder's Color match setting when lyrics follow the album cover.
 enum ColorMatch {
   trueMatch,
-  vibrant;
+  vibrant,
+  trueNeutrals;
 
-  String get title => this == ColorMatch.trueMatch ? 'True Match' : 'Vibrant';
+  String get title => switch (this) {
+        ColorMatch.trueMatch => 'True Match',
+        ColorMatch.vibrant => 'Vibrant',
+        ColorMatch.trueNeutrals => 'True Whites & Blacks',
+      };
 
-  String get detail => this == ColorMatch.trueMatch
-      ? "Faithful album colors like BeatBorder's True Match, lifted for readable lyrics."
-      : "Vivid color boost like BeatBorder's Vibrant, lifted for readable lyrics.";
+  String get shortTitle => switch (this) {
+        ColorMatch.trueMatch => 'True Match',
+        ColorMatch.vibrant => 'Vibrant',
+        ColorMatch.trueNeutrals => 'True B&W',
+      };
+
+  String get detail => switch (this) {
+        ColorMatch.trueMatch => "Faithful album colors like BeatBorder's True Match, lifted for readable lyrics.",
+        ColorMatch.vibrant => "Vivid color boost like BeatBorder's Vibrant, lifted for readable lyrics.",
+        ColorMatch.trueNeutrals => 'True Whites & Blacks: keeps album whites and blacks pure while preserving vivid colors.',
+      };
 }
 
 class LyricColors {
@@ -37,11 +50,16 @@ class AlbumPalette {
 }
 
 class AlbumPalettes {
-  const AlbumPalettes({required this.trueMatch, required this.vibrant});
+  const AlbumPalettes({required this.trueMatch, required this.vibrant, required this.trueNeutrals});
   final AlbumPalette trueMatch;
   final AlbumPalette vibrant;
+  final AlbumPalette trueNeutrals;
 
-  AlbumPalette operator [](ColorMatch match) => match == ColorMatch.trueMatch ? trueMatch : vibrant;
+  AlbumPalette operator [](ColorMatch match) => switch (match) {
+        ColorMatch.trueMatch => trueMatch,
+        ColorMatch.vibrant => vibrant,
+        ColorMatch.trueNeutrals => trueNeutrals,
+      };
 }
 
 class _Region {
@@ -69,16 +87,17 @@ class AlbumColors {
     ),
   );
 
-  static AlbumPalettes fallback() => const AlbumPalettes(trueMatch: _fallback, vibrant: _fallback);
+  static AlbumPalettes fallback() => const AlbumPalettes(trueMatch: _fallback, vibrant: _fallback, trueNeutrals: _fallback);
 
-  /// Analyses straight-alpha sRGB RGBA pixels and returns both color-match palettes.
+  /// Analyses straight-alpha sRGB RGBA pixels and returns all color-match palettes.
   static AlbumPalettes palettesFromRgba(Uint8List rgba, int width, int height) {
     final regions = _analyse(rgba, width, height);
     if (regions.isEmpty) return fallback();
     final trueRegions = _accentRegions(_lights(regions, ColorMatch.trueMatch));
     return AlbumPalettes(
-      trueMatch: _palette(trueRegions),
-      vibrant: _palette(_lights(regions, ColorMatch.vibrant)),
+      trueMatch: _palette(trueRegions, ColorMatch.trueMatch),
+      vibrant: _palette(_lights(regions, ColorMatch.vibrant), ColorMatch.vibrant),
+      trueNeutrals: _palette(_lights(regions, ColorMatch.trueNeutrals), ColorMatch.trueNeutrals),
     );
   }
 
@@ -252,9 +271,11 @@ class AlbumColors {
     for (final r in chromatic) {
       if (dominantChromatic == null || r.share > dominantChromatic.share) dominantChromatic = r;
     }
-    return style == ColorMatch.trueMatch
-        ? _shapeTrueMatch(picked, chromaticShare, dominantChromatic)
-        : _shapeVibrant(picked, chromatic, chromaticShare);
+    return switch (style) {
+      ColorMatch.trueMatch => _shapeTrueMatch(picked, chromaticShare, dominantChromatic),
+      ColorMatch.vibrant => _shapeVibrant(picked, chromatic, chromaticShare),
+      ColorMatch.trueNeutrals => _shapeTrueNeutrals(picked, chromaticShare, dominantChromatic),
+    };
   }
 
   static List<_Region> _shapeTrueMatch(
@@ -309,6 +330,58 @@ class AlbumColors {
       return _Region(color, share, isWhite: c.l >= 0.80 && c.chroma < 0.045);
     }).toList();
   }
+
+  /// Keeps true album whites and blacks pure, while coloured regions use faithful True Match
+  /// shaping. Neutral regions are not dropped away, so white and black covers stay true.
+  static List<_Region> _shapeTrueNeutrals(
+      List<_Region> picked, double chromaticShare, _Region? dominantChromatic) {
+    final total = math.max(picked.fold<double>(0, (a, r) => a + r.share), 1e-6);
+    final shaped = picked.map((region) {
+      final share = region.share / total;
+      final c = region.lab;
+      if (_isSourcePureWhite(c)) {
+        return _Region(OKLab(1, 0, 0), share, isWhite: true);
+      }
+      if (_isSourcePureBlack(c)) {
+        return _Region(OKLab(0, 0, 0), share);
+      }
+      OKLab color;
+      if (c.chroma < 0.035) {
+        if (dominantChromatic != null && chromaticShare >= 0.04) {
+          final h = dominantChromatic.lab.hue;
+          if (c.l < 0.35) {
+            final l = math.max(0.22, math.min(0.34, 0.18 + c.l * 0.42));
+            final cap = OKLab.maxChroma(l, h, OkGamut.displayP3);
+            final chroma = math.min(cap, math.max(c.chroma, 0.045));
+            color = OKLab.lch(l, chroma, h).gamutMapped(OkGamut.displayP3);
+          } else {
+            final l = math.min(0.52, math.max(0.32, c.l * 0.56));
+            final cap = OKLab.maxChroma(l, h, OkGamut.displayP3);
+            final chroma = math.min(cap, math.max(c.chroma, 0.055));
+            color = OKLab.lch(l, chroma, h).gamutMapped(OkGamut.displayP3);
+          }
+        } else {
+          final l = math.max(0.26, math.min(0.56, 0.22 + c.l * 0.38));
+          color = OKLab.lch(l, math.max(c.chroma, 0.035), 4.25).gamutMapped(OkGamut.displayP3);
+        }
+      } else {
+        final h = c.hue;
+        var l = c.l;
+        if (l < 0.30) l = 0.24 + (l / 0.30) * 0.10;
+        if (l > 0.78) l = 0.78 - (l - 0.78) * 0.40;
+        final room = OKLab.maxChroma(l, h, OkGamut.displayP3);
+        final chroma = math.min(room, math.max(c.chroma * 1.12, c.chroma));
+        color = OKLab.lch(l, chroma, h).gamutMapped(OkGamut.displayP3);
+      }
+      return _Region(color, share, isWhite: c.l >= 0.80 && c.chroma < 0.045);
+    }).toList();
+    return _sortAroundHueWheel(shaped);
+  }
+
+  static bool _isSourcePureWhite(OKLab c) => c.l >= 0.982 && c.chroma <= 0.008;
+  static bool _isSourcePureBlack(OKLab c) => c.l <= 0.018 && c.chroma <= 0.008;
+  static bool _isExactWhite(OKLab c) => c.l >= 0.999 && c.chroma <= 0.002;
+  static bool _isExactBlack(OKLab c) => c.l <= 0.001 && c.chroma <= 0.002;
 
   static List<_Region> _accentRegions(List<_Region> regions) {
     final whiteShare = regions.where((r) => r.isWhite).fold<double>(0, (a, r) => a + r.share);
@@ -415,7 +488,8 @@ class AlbumColors {
     return t * t * (3 - 2 * t);
   }
 
-  static AlbumPalette _palette(List<_Region> regions) {
+  static AlbumPalette _palette(List<_Region> regions, ColorMatch match) {
+    if (match == ColorMatch.trueNeutrals) return _trueNeutralPalette(regions);
     if (regions.isEmpty) return _fallback;
     final primary = regions.first.lab;
     final second = regions.length > 1 ? regions[1].lab : primary;
@@ -473,6 +547,125 @@ class AlbumColors {
       ),
       background: background,
     );
+  }
+
+  /// True Whites & Blacks: mostly white covers get a pure-white backdrop with dark ink; mostly
+  /// black covers get a pure-black backdrop with pure-white text. Colored regions keep faithful
+  /// album hues. Mixed covers choose light or dark from the dominant neutral.
+  static AlbumPalette _trueNeutralPalette(List<_Region> regions) {
+    if (regions.isEmpty) return _fallback;
+    final whiteShare = regions.where((r) => _isExactWhite(r.lab)).fold<double>(0, (a, r) => a + r.share);
+    final blackShare = regions.where((r) => _isExactBlack(r.lab)).fold<double>(0, (a, r) => a + r.share);
+    final colors = regions
+        .where((r) => !_isExactWhite(r.lab) && !_isExactBlack(r.lab) && r.lab.chroma >= 0.035)
+        .toList();
+    // Put the strongest real accent first; the rest keep their hue-wheel order so colored
+    // covers match True Match exactly. This avoids a tiny blended edge becoming the accent.
+    if (colors.isNotEmpty) {
+      var primaryIndex = 0;
+      for (var i = 1; i < colors.length; i++) {
+        if (colors[i].share > colors[primaryIndex].share) primaryIndex = i;
+      }
+      final primaryRegion = colors.removeAt(primaryIndex);
+      colors.insert(0, primaryRegion);
+    }
+    final lightMode = whiteShare >= 0.5;
+    final pureBlackMode = !lightMode && blackShare >= 0.5;
+    if (lightMode) {
+      const background = AlbumBackground(
+        shadow: RGBA(1, 1, 1),
+        surface: RGBA(1, 1, 1),
+        light: RGBA(1, 1, 1),
+      );
+      const text = RGBA(0, 0, 0);
+      OKLab highlight;
+      OKLab secondary;
+      if (colors.isNotEmpty) {
+        final first = colors.first.lab;
+        final second = colors.length > 1 ? colors[1].lab : first;
+        highlight = _legibleDark(first, over: background.surface, minContrast: 4.5);
+        secondary = _legibleDark(second, over: background.surface, alpha: 0.62, minContrast: 4.5, chromaCap: 0.085);
+      } else {
+        highlight = const OKLab(0, 0, 0);
+        secondary = const OKLab(0, 0, 0);
+      }
+      return AlbumPalette(
+        lyrics: LyricColors(text: text, highlight: _toRgba(highlight), secondary: _toRgba(secondary, alpha: 0.62)),
+        background: background,
+      );
+    }
+    if (pureBlackMode) {
+      const background = AlbumBackground(
+        shadow: RGBA(0, 0, 0),
+        surface: RGBA(0, 0, 0),
+        light: RGBA(0, 0, 0),
+      );
+      const text = RGBA(1, 1, 1);
+      OKLab highlight;
+      OKLab secondary;
+      if (colors.isNotEmpty) {
+        final first = colors.first.lab;
+        final second = colors.length > 1 ? colors[1].lab : first;
+        highlight = _legible(first, over: background.surface, minContrast: 4.5);
+        secondary = _legible(second, over: background.surface, alpha: 0.62, minContrast: 4.5, chromaCap: 0.085);
+      } else {
+        highlight = const OKLab(1, 0, 0);
+        secondary = const OKLab(1, 0, 0);
+      }
+      return AlbumPalette(
+        lyrics: LyricColors(text: text, highlight: _toRgba(highlight), secondary: _toRgba(secondary, alpha: 0.62)),
+        background: background,
+      );
+    }
+    final primary = colors.isNotEmpty ? colors.first.lab : regions.first.lab;
+    final second = colors.length > 1
+        ? colors[1].lab
+        : (regions.length > 1 ? regions[1].lab : primary);
+    final accentBase = colors.length > 1
+        ? second
+        : OKLab.lch(math.min(primary.l + 0.18, 0.86), primary.chroma * 0.85, primary.hue)
+            .gamutMapped(OkGamut.srgb);
+    OKLab accent = accentBase;
+    for (final r in colors.skip(1)) {
+      if (r.lab.chroma > primary.chroma + 0.015) {
+        accent = r.lab;
+        break;
+      }
+    }
+    final shadow = OKLab.lch(0.075, math.min(primary.chroma * 0.30, 0.035), primary.hue).gamutMapped(OkGamut.srgb);
+    final surface = OKLab.lch(0.22, math.min(primary.chroma * 0.58, 0.085), primary.hue).gamutMapped(OkGamut.srgb);
+    final light = OKLab.lch(
+      math.max(0.54, math.min(0.66, accent.l)),
+      math.min(math.max(accent.chroma * 0.75, 0.035), 0.13),
+      accent.hue,
+    ).gamutMapped(OkGamut.srgb);
+    final background = AlbumBackground(shadow: _toRgba(shadow), surface: _toRgba(surface), light: _toRgba(light));
+    final highlight = _legible(primary, over: background.surface, minContrast: 4.5);
+    final secondary = _legible(second, over: background.surface, alpha: 0.62, minContrast: 4.5, chromaCap: 0.085);
+    return AlbumPalette(
+      lyrics: LyricColors(text: const RGBA(1, 1, 1), highlight: _toRgba(highlight), secondary: _toRgba(secondary, alpha: 0.62)),
+      background: background,
+    );
+  }
+
+  /// Darkens a colour while preserving hue until it reaches [minContrast] on a light surface.
+  static OKLab _legibleDark(
+    OKLab lab, {
+    required RGBA over,
+    double alpha = 1,
+    required double minContrast,
+    double? chromaCap,
+  }) {
+    final h = lab.hue;
+    final c = math.min(lab.chroma, chromaCap ?? lab.chroma);
+    var l = math.min(lab.l, 0.90);
+    var candidate = OKLab.lch(l, c, h).gamutMapped(OkGamut.srgb);
+    while (l > 0.02) {
+      candidate = OKLab.lch(l, c, h).gamutMapped(OkGamut.srgb);
+      if (_contrastOver(_toRgba(candidate, alpha: alpha), over) >= minContrast) break;
+      l -= 0.01;
+    }
+    return candidate;
   }
 
   /// Lifts OKLab lightness, keeping hue (and optionally capping chroma) until the colour has

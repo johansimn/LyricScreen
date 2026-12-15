@@ -21,6 +21,12 @@ enum PreparedStage: Sendable {
     case districtMap(DistrictMapStyle.Prepared)
     case notifications(NotificationsStyle.Prepared)
     case effect(EffectLayout)
+    case construction(ConstructionStyle.Prepared)
+    case cables(CablesStyle.Prepared)
+    case hyperspace(HyperspaceStyle.Prepared)
+    case flame(FlameStyle.Prepared)
+    case origami(OrigamiStyle.Prepared)
+    case mosaic(MosaicStyle.Prepared)
     case liveCaptions(LiveCaptions)
     case empty
 
@@ -45,6 +51,12 @@ enum PreparedStage: Sendable {
         case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
              .liquidGlass, .halo, .spatial:
             return .effect(EffectsStyle(kind: EffectKind(rawValue: id.rawValue)!).prepare(tl, env: env))
+        case .construction: return .construction(ConstructionStyle().prepare(tl, env: env))
+        case .cables: return .cables(CablesStyle().prepare(tl, env: env))
+        case .hyperspace: return .hyperspace(HyperspaceStyle().prepare(tl, env: env))
+        case .flame: return .flame(FlameStyle().prepare(tl, env: env))
+        case .origami: return .origami(OrigamiStyle().prepare(tl, env: env))
+        case .mosaic: return .mosaic(MosaicStyle().prepare(tl, env: env))
         }
     }
 
@@ -77,6 +89,12 @@ enum PreparedStage: Sendable {
         case .districtMap(let p): return DistrictMapStyle().demand(p, at: t, env: env)
         case .notifications(let p): return NotificationsStyle().demand(p, at: t, env: env)
         case .effect(let p): return EffectsStyle(kind: p.kind).demand(p, at: t, env: env)
+        case .construction(let p): return ConstructionStyle().demand(p, at: t, env: env)
+        case .cables(let p): return CablesStyle().demand(p, at: t, env: env)
+        case .hyperspace(let p): return HyperspaceStyle().demand(p, at: t, env: env)
+        case .flame(let p): return FlameStyle().demand(p, at: t, env: env)
+        case .origami(let p): return OrigamiStyle().demand(p, at: t, env: env)
+        case .mosaic(let p): return MosaicStyle().demand(p, at: t, env: env)
         case .liveCaptions: return .idle(until: nil)
         case .empty: return .idle(until: nil)
         }
@@ -386,6 +404,12 @@ struct StageFrame: View {
         case .districtMap(let p): DistrictMapStyle().view(p, at: t, env: env)
         case .notifications(let p): NotificationsStyle().view(p, at: t, env: env)
         case .effect(let p): EffectsStyle(kind: p.kind).view(p, at: t, env: env)
+        case .construction(let p): ConstructionStyle().view(p, at: t, env: env)
+        case .cables(let p): CablesStyle().view(p, at: t, env: env)
+        case .hyperspace(let p): HyperspaceStyle().view(p, at: t, env: env)
+        case .flame(let p): FlameStyle().view(p, at: t, env: env)
+        case .origami(let p): OrigamiStyle().view(p, at: t, env: env)
+        case .mosaic(let p): MosaicStyle().view(p, at: t, env: env)
         case .liveCaptions(let captions): LiveCaptionClockView(captions: captions, env: env)
         case .empty: Color.clear
         }

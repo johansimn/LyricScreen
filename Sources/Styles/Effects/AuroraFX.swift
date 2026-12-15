@@ -58,6 +58,9 @@ enum AuroraFX {
         let sky = H - top
         let tm = env.reduceMotion ? 0 : t          // scenery clock (still under Reduce Motion)
         let pal = AuroraPalette(env.colors.highlight)
+        // Keep the scene alive on battery, but spend the saved time on more rays and ice.
+        let detail = env.reduceMotion ? 0.52 : (env.lowPower ? 0.74 : 1.0)
+        let beatEnergy = EffectTiming.energy(p, at: t, decay: 0.55)
 
         // Static night sky and stars cached once per track/canvas so 120 Hz frames only draw curtains and lyrics.
         let night = (env.albumBackground?.shadow ?? RGBA(0.02, 0.03, 0.07)).mix(RGBA(0.005, 0.01, 0.025), 0.72)
@@ -87,6 +90,9 @@ enum AuroraFX {
             drawStars(p, top: top, sky: sky, ctx: &ctx)
         }
 
+        drawHorizonHaze(p, top: top, sky: sky, t: tm, pal: pal, detail: detail, ctx: &ctx)
+        drawTwinkles(p, top: top, sky: sky, t: tm, detail: detail, ctx: &ctx)
+
         // Sung words swell the curtain above them; the swell spreads out along it and fades.
         var pulses: [(x: Double, a: Double, sigma: Double)] = []
         for s in p.onStage(t, enter: 0.55, exit: 0.7) {
@@ -98,13 +104,17 @@ enum AuroraFX {
             }
         }
 
-        // Curtains, back to front: a low distant one, then the main sheet.
+        // Curtains, back to front: a far haze sheet, a low distant one, then the main sheet.
         let curtains = [
+            Curtain(hem: 0.63, height: 0.12, gain: 0.32, spacing: 10.5, rho: 0.20, salt: 3, phase: 4.2),
             Curtain(hem: 0.55, height: 0.17, gain: 0.5, spacing: 7.5, rho: 0.3, salt: 2, phase: 2.1),
             Curtain(hem: 0.43, height: 0.36, gain: 1.0, spacing: 6.0, rho: 0.45, salt: 1, phase: 0),
         ]
         var built: [BuiltCurtain] = []
-        for c in curtains { built.append(build(c, p, top: top, sky: sky, t: tm, pulses: pulses, pal: pal)) }
+        for c in curtains {
+            built.append(build(c, p, top: top, sky: sky, t: tm, pulses: pulses, pal: pal,
+                               beatEnergy: beatEnergy, detail: detail))
+        }
 
         // Diffuse sheet light and bloom: the continuous sheets and hem, widely blurred.
         ctx.drawLayer { l in
@@ -128,11 +138,27 @@ enum AuroraFX {
                 }
                 l.fill(b.fringe, with: .color(pal.fringe.alpha(0.2 * c.gain * pal.gain).color))
                 l.fill(b.hem, with: .color(pal.hot.alpha(0.7 * c.gain * pal.gain).color))
+                l.stroke(b.filaments, with: .color(pal.hot.alpha(0.12 * c.gain * pal.gain).color),
+                         style: StrokeStyle(lineWidth: max(0.55, 0.8 * u), lineCap: .round))
             }
         }
 
-        // The line, below the curtains, filling with light as it's sung.
+        // A low aurora veil sits behind the words, so the text feels inside the light rather than
+        // pasted on top of it. It is deliberately soft: the glyphs stay the sharpest thing on screen.
         let cy = p.centreY(env, at: 0.72)
+        ctx.drawLayer { l in
+            l.blendMode = .plusLighter
+            l.addFilter(.blur(radius: 26 * u))
+            let veil = Path(ellipseIn: CGRect(x: W * 0.08, y: cy - p.lineHeight * 1.35,
+                                              width: W * 0.84, height: p.lineHeight * 2.7))
+            l.fill(veil, with: .radialGradient(Gradient(colors: [pal.glow.alpha(0.12 + 0.05 * beatEnergy).color,
+                                                                  pal.lower.alpha(0.05).color,
+                                                                  pal.glow.alpha(0).color]),
+                                               center: CGPoint(x: W / 2, y: cy), startRadius: 0, endRadius: W * 0.46))
+        }
+
+        // Ice crystals: a few behind the curtains, a few in front of the words for depth.
+        drawIce(p, top: top, sky: sky, t: tm, detail: detail, pal: pal, foreground: false, ctx: &ctx)
         var glows: [(Path, Double, Double, Double)] = []   // glyphs, clip edge, left, amount
         for s in p.onStage(t, enter: 0.55, exit: 0.7) {
             let alpha = s.presence
@@ -151,6 +177,9 @@ enum AuroraFX {
                 wipe(&ctx, glyphs, x: o.x, edge: edge, feather: feather, lit: on > 0,
                      unlit: env.colors.secondary.alpha(alpha), litColor: env.colors.text.alpha(alpha))
                 if on > 0 {
+                    // A thin aurora rim keeps the letter edge crisp against the moving curtains.
+                    ctx.stroke(glyphs, with: .color(pal.hot.alpha(0.20 * on * alpha).color),
+                               style: StrokeStyle(lineWidth: max(0.7, 1.05 * u), lineJoin: .round))
                     let g = on * (0.22 + 0.78 * exp(-age / 0.5)) * alpha
                     if g > 0.01 { glows.append((glyphs, edge, o.x, g)) }
                 }
@@ -165,6 +194,99 @@ enum AuroraFX {
                     var c = l
                     c.clip(to: Path(CGRect(x: x0 - 50, y: -1e5, width: edge - x0 + 50, height: 2e5)))
                     c.fill(path, with: .color(pal.glow.alpha(0.5 * g).color))
+                }
+            }
+        }
+        drawIce(p, top: top, sky: sky, t: tm, detail: detail, pal: pal, foreground: true, ctx: &ctx)
+    }
+
+    // MARK: Atmosphere
+
+    /// A soft, warm horizon band under the curtains. It gives the sky depth and stops the aurora
+    /// from looking like it floats on a flat black rectangle.
+    private static func drawHorizonHaze(_ p: EffectLayout, top: Double, sky: Double, t: Double,
+                                        pal: AuroraPalette, detail: Double, ctx: inout GraphicsContext) {
+        let W = p.W, u = p.unit
+        let y = top + sky * 0.66
+        ctx.drawLayer { l in
+            l.blendMode = .plusLighter
+            l.addFilter(.blur(radius: 24 * u))
+            let band = Path(CGRect(x: -W * 0.1, y: y, width: W * 1.2, height: sky * 0.24))
+            l.fill(band, with: .linearGradient(Gradient(stops: [
+                .init(color: pal.lower.alpha(0.0).color, location: 0),
+                .init(color: pal.lower.alpha(0.10 * detail).color, location: 0.42),
+                .init(color: pal.upper.alpha(0.045 * detail).color, location: 0.72),
+                .init(color: pal.lower.alpha(0.0).color, location: 1),
+            ]), startPoint: CGPoint(x: 0, y: y), endPoint: CGPoint(x: 0, y: y + sky * 0.24)))
+        }
+        // A second, very wide band breathes slowly with the scene.
+        let breathe = 0.5 + 0.5 * sin(t * 0.09 + 1.7)
+        ctx.drawLayer { l in
+            l.blendMode = .plusLighter
+            l.addFilter(.blur(radius: 42 * u))
+            l.fill(Path(ellipseIn: CGRect(x: W * 0.12, y: y - sky * 0.04, width: W * 0.76, height: sky * 0.14)),
+                   with: .color(pal.glow.alpha((0.025 + 0.025 * breathe) * detail).color))
+        }
+    }
+
+    /// A handful of brighter stars that breathe, layered over the cached static sky plate.
+    private static func drawTwinkles(_ p: EffectLayout, top: Double, sky: Double, t: Double,
+                                     detail: Double, ctx: inout GraphicsContext) {
+        let W = p.W, u = p.unit
+        let count = Int(Double(p.W > 900 ? 26 : 16) * detail)
+        guard count > 0 else { return }
+        ctx.drawLayer { l in
+            l.blendMode = .plusLighter
+            for i in 0..<count {
+                let (a, b, c) = hash3(i, 8, 41, p.seed)
+                let x = a * W
+                let y = top + sky * (0.08 + 0.52 * b)
+                let phase = t * (0.35 + 0.55 * c) + a * 6.283 + b * 3.1
+                let tw = pow(max(0, sin(phase)), 7)
+                guard tw > 0.015 else { continue }
+                let r = (0.55 + 1.15 * c * c) * u
+                let col = (b < 0.55 ? RGBA(0.82, 0.90, 1) : RGBA(1, 0.92, 0.82)).alpha(0.55 * tw * detail)
+                l.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(col.color))
+                // A tiny four-point glint on the brightest stars.
+                if tw > 0.55 {
+                    let arm = r * 4.2
+                    var glint = Path()
+                    glint.move(to: CGPoint(x: x - arm, y: y)); glint.addLine(to: CGPoint(x: x + arm, y: y))
+                    glint.move(to: CGPoint(x: x, y: y - arm)); glint.addLine(to: CGPoint(x: x, y: y + arm))
+                    l.stroke(glint, with: .color(col.alpha(0.35 * tw).color), style: StrokeStyle(lineWidth: max(0.45, 0.6 * u), lineCap: .round))
+                }
+            }
+        }
+    }
+
+    /// Slow ice crystals / snow motes. They drift sideways with the upper-air wind, catch the
+    /// aurora's colour, and give the scene a foreground and background plane.
+    private static func drawIce(_ p: EffectLayout, top: Double, sky: Double, t: Double,
+                                detail: Double, pal: AuroraPalette, foreground: Bool, ctx: inout GraphicsContext) {
+        let W = p.W, u = p.unit
+        let count = Int(Double(foreground ? 26 : 44) * detail)
+        guard count > 0, sky > 1 else { return }
+        ctx.drawLayer { l in
+            l.blendMode = .plusLighter
+            for i in 0..<count {
+                let (a, b, c) = hash3(i, foreground ? 9 : 4, 23, p.seed)
+                let speed = (foreground ? 0.020 : 0.010) + 0.014 * c
+                let drift = Double(foreground ? 12 : 7) * u * (0.4 + c)
+                var x = a * W + sin(t * (0.10 + 0.08 * b) + c * 6.283) * drift + t * 5 * u * (0.2 + c)
+                x = x.truncatingRemainder(dividingBy: W)
+                if x < 0 { x += W }
+                var y = top + (b * sky + t * speed * sky).truncatingRemainder(dividingBy: sky)
+                if y < top { y += sky }
+                let r = (foreground ? 0.75 : 0.45) * (0.55 + 1.5 * c * c) * u
+                let alpha = (foreground ? 0.26 : 0.14) * (0.45 + 0.55 * a) * detail
+                let col = RGBA(0.78, 0.90, 1.0).mix(pal.lower, 0.22).alpha(alpha)
+                l.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(col.color))
+                if foreground, c > 0.72 {
+                    // A few close crystals get a soft halo, like out-of-focus snow.
+                    let halo = r * 4.5
+                    l.fill(Path(ellipseIn: CGRect(x: x - halo, y: y - halo, width: halo * 2, height: halo * 2)),
+                           with: .radialGradient(Gradient(colors: [col.alpha(0.10).color, col.alpha(0).color]),
+                                                 center: CGPoint(x: x, y: y), startRadius: 0, endRadius: halo))
                 }
             }
         }
@@ -293,14 +415,16 @@ enum AuroraFX {
         var hem: Path
         var fringe: Path
         var sheet: [Path]     // diffuse body, nested bands from the hem up
+        var filaments: Path   // fine vertical structure inside the rays
     }
 
     private static func build(_ c: Curtain, _ p: EffectLayout, top: Double, sky: Double, t: Double,
-                              pulses: [(x: Double, a: Double, sigma: Double)], pal: AuroraPalette) -> BuiltCurtain {
+                              pulses: [(x: Double, a: Double, sigma: Double)], pal: AuroraPalette,
+                              beatEnergy: Double, detail: Double) -> BuiltCurtain {
         let W = p.W, u = p.unit
         let y0 = top + sky * c.hem
         let H0 = sky * c.height
-        let ds = max(c.spacing * u, 1.1)
+        let ds = max(c.spacing * u / max(detail, 0.5), 1.1)
         let seed = p.seed &+ UInt64(c.salt) &* 0x9E37_79B9
         // Fold modes along the sheet: (amplitude, wavelength, speed) in canvas widths. The sum of
         // amplitude x wavenumber stays below 1, so the sheet never crosses itself on screen.
@@ -313,8 +437,9 @@ enum AuroraFX {
         var fringeBottom: [CGPoint] = []
         var base: [CGPoint] = []
         var tops = [[CGPoint]](repeating: [], count: 3)
+        var filaments = Path()
         let s0 = -0.1 * W
-        let n = Int(1.2 * W / ds)
+        let n = min(Int(1.2 * W / ds), 2400)
         hemTop.reserveCapacity(n); hemBottom.reserveCapacity(n)
 
         for i in 0..<n {
@@ -339,11 +464,11 @@ enum AuroraFX {
             var swell = 0.0
             for q in pulses { let d = (x - q.x) / q.sigma; swell += q.a * exp(-d * d) }
             let env = 0.18 + 0.82 * patch
-            let bright = env * (0.45 + 0.85 * flick * flick) * (1 + 0.9 * swell)
+            let bright = env * (0.45 + 0.85 * flick * flick) * (1 + 0.9 * swell + 0.35 * beatEnergy)
 
             // Perspective: where the fold swings towards you (hem higher on screen) the rays are longer.
             let persp = min(max(1 + 1.6 * (y0 - yh) / sky, 0.6), 1.5)
-            let h = H0 * (0.42 + 0.78 * r2) * persp * (0.75 + 0.25 * env) * (1 + 0.22 * swell)
+            let h = H0 * (0.42 + 0.78 * r2) * persp * (0.75 + 0.25 * env) * (1 + 0.22 * swell + 0.16 * beatEnergy)
             let w = (1.6 + 5.5 * r3 * r3) * u * min(bright, 1.8)
 
             // The diffuse body: bands whose heights follow the light (bright patches stand taller).
@@ -373,6 +498,13 @@ enum AuroraFX {
                                                      CGPoint(x: xb + wb / 2, y: yb), CGPoint(x: xa + wa / 2, y: ya)])
                 rays[seg * Seg.levels + lv].closeSubpath()
             }
+            // Fine field-aligned filaments inside the broad rays: the vertical structure that makes
+            // a real curtain read as light through atmosphere, not a flat ribbon.
+            if i % 2 == 0 {
+                let fx = x + lean * h * 0.30
+                filaments.move(to: CGPoint(x: fx, y: yh - 0.4 * u))
+                filaments.addLine(to: CGPoint(x: fx + lean * h * 0.58, y: yh - h * 0.94))
+            }
         }
         var hem = Path()
         hem.addLines(hemTop + hemBottom.reversed())
@@ -387,7 +519,7 @@ enum AuroraFX {
             b.closeSubpath()
             sheet.append(b)
         }
-        return BuiltCurtain(rays: rays, hem: hem, fringe: fr, sheet: sheet)
+        return BuiltCurtain(rays: rays, hem: hem, fringe: fr, sheet: sheet, filaments: filaments)
     }
 
     // MARK: Text

@@ -1,0 +1,33 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/album_colors.dart';
+import '../../core/models.dart';
+import '../../core/settings.dart';
+
+/// Shared inputs for the dedicated, high-fidelity mobile style renderers.
+///
+/// Each style renderer owns its painting and animation. It receives the full lyric
+/// timeline so it can stage smooth hand-offs before and after [lineIndex].
+class EffectStageArgs {
+  const EffectStageArgs({
+    required this.lyrics,
+    required this.lineIndex,
+    required this.time,
+    required this.colors,
+    required this.albumBackground,
+    required this.canvas,
+    required this.settings,
+    required this.preview,
+  });
+
+  final Lyrics lyrics;
+  final int lineIndex;
+  final double time;
+  final LyricColors colors;
+  final AlbumBackground? albumBackground;
+  final Size canvas;
+  final AppSettings settings;
+  final bool preview;
+
+  LyricLine get line => lyrics.lines[lineIndex];
+}

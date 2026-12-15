@@ -8,6 +8,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
     case messages, money, map, japanMap, notifications
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
     case liquidGlass, halo, spatial
+    case construction, cables, hyperspace, flame, origami, mosaic
 
     var id: String { rawValue }
 
@@ -42,6 +43,12 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .liquidGlass: return "Liquid Glass"
         case .halo: return "Halo"
         case .spatial: return "Spatial"
+        case .construction: return "Construction"
+        case .cables: return "Cables"
+        case .hyperspace: return "Hyperspace"
+        case .flame: return "Flame"
+        case .origami: return "Origami"
+        case .mosaic: return "Mosaic"
         }
     }
 
@@ -52,6 +59,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .messages, .money, .map, .japanMap, .notifications: return "Phone Screens"
         case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
              .liquidGlass, .halo, .spatial: return "Visualizers"
+        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic: return "Showpieces"
         }
     }
 
@@ -86,6 +94,12 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .liquidGlass: return "A liquid-glass lens glides from word to word, magnifying each one as it lights."
         case .halo: return "Living ribbons of coloured light circle each word as it's sung."
         case .spatial: return "Glass word tiles float on a shelf and the sung word lifts into focus."
+        case .construction: return "Buildings rise from the blueprint and window lights draw each word."
+        case .cables: return "Tangled cables unwind and route themselves into glowing letters."
+        case .hyperspace: return "Turns through a wormhole bring every new word to the front."
+        case .flame: return "White-hot flame letters burn bright and surge with the beat."
+        case .origami: return "Folded paper facets unfold into sculptural words."
+        case .mosaic: return "Glass tiles swirl together into bright mosaic words."
         }
     }
 

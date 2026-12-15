@@ -2,7 +2,7 @@
 
 Word-by-word lyrics of whatever you play in **Spotify** or **Apple Music** — in **full-screen
 desktop mode**, **floating on your desktop**, or **over your Mac's lock screen** — each word
-lighting up as it's sung, in 29 styles across 4 families, with local on-device lyric generation
+lighting up as it's sung, in 35 styles across 5 families, with local on-device lyric generation
 for tracks that LRCLIB does not have timed lyrics for.
 
 ![LyricScreen word-by-word lyrics on the macOS lock screen in Visual style](docs/media/lyricscreen-hero.png)
@@ -34,11 +34,12 @@ You need **macOS 26 (Tahoe) or newer** and **Spotify** or **Apple Music**.
 
 ## Mobile (Android and iOS)
 
-A Flutter companion app lives in [`mobile/`](mobile/README.md). It adapts all 29 styles for phones,
-with word-by-word demo playback, LRCLIB search and cache, line-to-word timing, and True Match /
-Vibrant album palettes with the same readability floor.
+A Flutter companion app lives in [`mobile/`](mobile/README.md). It adapts all 35 styles for phones,
+with word-by-word demo playback, LRCLIB search and cache, line-to-word timing, True Match /
+Vibrant / True Whites & Blacks album palettes with the same readability floor, and Battery Saver /
+Balanced / Maximum playback quality tiers.
 
-- **Android:** the debug APK builds and 62 tests pass. Build it with
+- **Android:** the debug APK builds and 81 tests pass. Build it with
   `cd mobile && flutter build apk --debug`.
 - **iOS:** the Flutter iOS project is included, but it was not built here because this Mac has no
   full Xcode. Build it on a Mac with Xcode: `cd mobile && flutter build ios --no-codesign`.
@@ -71,7 +72,7 @@ See [`mobile/README.md`](mobile/README.md) for the full feature list and tests.
 
 ![LyricScreen studio window, Audio Sync status popover, and Live Lyrics settings](docs/media/lyricscreen-window-and-sync.png)
 
-## The 29 styles
+## The 35 styles
 
 | Family | Styles |
 |---|---|
@@ -79,6 +80,7 @@ See [`mobile/README.md`](mobile/README.md) for the full feature list and tests.
 | Motion scenes (7) | Codestyle, Codestyle Visual, Branches, Web, Constellation, Typeset, Typeset Inverted |
 | Phone screens (5) | Messages, Money, Map, Japan 3D (Metal Osaka relief), Notifications |
 | Visualizers (13) | Aurora, Ink, Neon, Dot Matrix, Vinyl, Stardust, Prism, Rain, Orbit, Scope, Liquid Glass, Halo, Spatial |
+| Showpieces (6) | Construction, Cables, Hyperspace, Flame, Origami, Mosaic |
 
 ![LyricScreen Kinetic Type, Motion Scenes, and Phone Screens style gallery](docs/media/lyricscreen-styles-kinetic-motion-phone.png)
 
@@ -87,11 +89,19 @@ See [`mobile/README.md`](mobile/README.md) for the full feature list and tests.
 The newest Visualizers are **Liquid Glass**, a magnifying capsule of glass that rides the line and
 settles on each word as it lights; **Halo**, living multi-colour ribbons that circle each sung word;
 and **Spatial**, floating glass word tiles where the sung word lifts into focus like an Apple TV row.
+The **Showpieces** family adds six full-stage effects: **Construction** raises buildings and lights
+their windows into letters, **Cables** untangles and routes glowing wires into words,
+**Hyperspace** flies through a wormhole with each new word large at the centre, **Flame** burns
+white-hot letters that surge with the beat, **Origami** unfolds folded-paper facets and folds finished
+lines into a crane, and **Mosaic** swirls glass tiles into each word. **Constellation**, **Web**,
+**Dot Matrix**, **Stardust**, **Ink**, **Aurora** and **Orbit** are rebuilt with deeper lighting,
+motion and line hand-offs.
 
 The window previews every style with sample text, so you can browse with no
 music playing. With **Match the album cover** on, the window's stage and tiles use the same album
-colors and backdrop as live playback. Size, font, colors (or **Color match**: True Match or
-Vibrant, the same palette rules as BeatBorder) and lock-screen options are in the panels along the
+colors and backdrop as live playback. Size, font, colors (or **Color match**: True Match, Vibrant or
+**True Whites & Blacks**, the same palette rules as BeatBorder, with pure `#FFFFFF` and `#000000`
+swatches) and lock-screen options are in the panels along the
 top. The player dots show a checklist of what LyricScreen sees, a per-song timing nudge, "Look again"
 for lyrics and "Ask for permission again".
 
@@ -127,9 +137,11 @@ for lyrics and "Ask for permission again".
   click-through, never take keyboard focus, and stay in the band between the clock and the password
   field. Because it's private API, a future macOS update could break it.
 - **Colors:** cover art is analysed in wide-gamut Display P3 OKLab and shaped with BeatBorder's
-  True Match or Vibrant rules, so the lyrics and the BeatBorder rim show the same album colors.
-  Both modes keep those hues but lift dark colors just enough for readable lyrics. True Match also
-  uses accent colors on mostly white covers like BeatBorder's white-cover accent option. The window
+  True Match, Vibrant or True Whites & Blacks rules, so the lyrics and the BeatBorder rim show the
+  same album colors. True Match and Vibrant keep those hues but lift dark colors just enough for
+  readable lyrics; True Whites & Blacks snaps near-white and near-black regions to exact white and
+  black. True Match also uses accent colors on mostly white covers like BeatBorder's white-cover
+  accent option. The window
   previews use the same palette and backdrop as live lyrics, 1:1.
 - **Styles:** each style lays a song out once, off the main thread, then draws any moment as a pure
   function of song time. Frames are paced by the display and the app sleeps between words when nothing
@@ -147,7 +159,7 @@ tools/smooth.sh visual                      # smoothness probe: pops, held frame
 tools/clocksim.sh                           # song-clock simulator: jitter, seeks, pauses
 tools/gentest.sh                            # auto-lyrics alignment, timing, coverage and store checks
 tools/fxtest.sh                             # new Visualizers: line hand-off and Liquid Glass lens timing
-tools/palettetest.sh                        # True Match / Vibrant palette contrast, hue and opacity checks
+tools/palettetest.sh                        # True Match / Vibrant / True Whites & Blacks palette checks
 tools/timingtest.sh                         # clock slew, seek, pause and onset timing checks
 ```
 

@@ -1,10 +1,11 @@
-/// The 29 LyricScreen styles, their families, descriptions and signature backdrops.
+/// The 35 LyricScreen styles, their families, descriptions and signature backdrops.
 /// Kept in the same order and wording as the macOS `StyleID` and `StagePreview.backdrop`.
 enum StyleFamily {
   kineticType('Kinetic Type'),
   motionScenes('Motion Scenes'),
   phoneScreens('Phone Screens'),
-  visualizers('Visualizers');
+  visualizers('Visualizers'),
+  showpieces('Showpieces');
 
   const StyleFamily(this.title);
   final String title;
@@ -39,7 +40,13 @@ enum StyleID {
   scope('Scope', StyleFamily.visualizers, "An oscilloscope beam sweeps the line and traces every word's waveform.", ['#020A06', '#0B2216', '#4DFF9A']),
   liquidGlass('Liquid Glass', StyleFamily.visualizers, 'A liquid-glass lens glides from word to word, magnifying each one as it lights.', ['#0B1020', '#1E2A52', '#78C8FF']),
   halo('Halo', StyleFamily.visualizers, "Living ribbons of coloured light circle each word as it's sung.", ['#070617', '#1D1446', '#FF7AD9']),
-  spatial('Spatial', StyleFamily.visualizers, 'Glass word tiles float on a shelf and the sung word lifts into focus.', ['#07111C', '#14283E', '#7DDAFF']);
+  spatial('Spatial', StyleFamily.visualizers, 'Glass word tiles float on a shelf and the sung word lifts into focus.', ['#07111C', '#14283E', '#7DDAFF']),
+  construction('Construction', StyleFamily.showpieces, 'Buildings rise from the blueprint and window lights draw each word.', ['#0B1016', '#152331', '#FFB454']),
+  cables('Cables', StyleFamily.showpieces, 'Tangled cables unwind and route themselves into glowing letters.', ['#080B10', '#13202B', '#3DE0FF']),
+  hyperspace('Hyperspace', StyleFamily.showpieces, 'Turns through a wormhole bring every new word to the front.', ['#050510', '#17113A', '#7B5CFF']),
+  flame('Flame', StyleFamily.showpieces, 'White-hot flame letters burn bright and surge with the beat.', ['#100504', '#2A0A06', '#FF6A2A']),
+  origami('Origami', StyleFamily.showpieces, 'Folded paper facets unfold into sculptural words.', ['#0E0D12', '#24202E', '#E8B6FF']),
+  mosaic('Mosaic', StyleFamily.showpieces, 'Glass tiles swirl together into bright mosaic words.', ['#08070D', '#1B1730', '#FF8AD8']);
 
   const StyleID(this.title, this.family, this.blurb, this.backdropHex);
   final String title;

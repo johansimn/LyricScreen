@@ -27,11 +27,19 @@ class LiveScreen extends StatefulWidget {
 
 class _LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
+  Duration? _lastTick;
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker((_) => widget.controller.tick())..start();
+    _ticker = createTicker(_onTick)..start();
+  }
+
+  void _onTick(Duration elapsed) {
+    final interval = Duration(microseconds: (1000000 / widget.settings.quality.fps).round());
+    if (_lastTick != null && elapsed - _lastTick! < interval) return;
+    _lastTick = elapsed;
+    widget.controller.tick();
   }
 
   @override
@@ -91,7 +99,7 @@ class _LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateM
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: controller.colors.highlight.color.withValues(alpha: 0.45)),
                       ),
-                      child: Text(settings.matchAlbum ? settings.colorMatch.title : 'Manual', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: controller.colors.text.color)),
+                      child: Text(settings.matchAlbum ? settings.colorMatch.shortTitle : 'Manual', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: controller.colors.text.color)),
                     ),
                     IconButton(
                       key: const Key('open-styles-button'),
@@ -182,20 +190,18 @@ class _LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateM
                         spacing: 6,
                         runSpacing: 2,
                         children: [
-                          ChoiceChip(
-                            key: const Key('live-true-match'),
-                            label: const Text('True Match'),
-                            selected: settings.colorMatch == ColorMatch.trueMatch,
-                            onSelected: (_) => settings.setColorMatch(ColorMatch.trueMatch),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          ChoiceChip(
-                            key: const Key('live-vibrant'),
-                            label: const Text('Vibrant'),
-                            selected: settings.colorMatch == ColorMatch.vibrant,
-                            onSelected: (_) => settings.setColorMatch(ColorMatch.vibrant),
-                            visualDensity: VisualDensity.compact,
-                          ),
+                          for (final match in ColorMatch.values)
+                            ChoiceChip(
+                              key: Key(match == ColorMatch.trueMatch
+                                  ? 'live-true-match'
+                                  : match == ColorMatch.vibrant
+                                      ? 'live-vibrant'
+                                      : 'live-trueNeutrals'),
+                              label: Text(match.shortTitle),
+                              selected: settings.colorMatch == match,
+                              onSelected: (_) => settings.setColorMatch(match),
+                              visualDensity: VisualDensity.compact,
+                            ),
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [

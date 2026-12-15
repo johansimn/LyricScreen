@@ -10,6 +10,7 @@ import 'color_utils.dart';
 
 const _colorPresets = [
   '#FFFFFF',
+  '#000000',
   '#F2F2F7',
   '#FFD60A',
   '#FF9F0A',
@@ -84,7 +85,7 @@ class SettingsScreen extends StatelessWidget {
   Widget _colorsCard(LyricColors colors) {
     return _card(
       title: 'Colors',
-      subtitle: 'Album colors or your own palette. Both modes use the same readability floor as the Mac app.',
+      subtitle: 'Album colors or your own palette. All modes use the same readability floor as the Mac app.',
       accent: colors.highlight.color,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,7 +121,7 @@ class SettingsScreen extends StatelessWidget {
                   for (final match in ColorMatch.values)
                     ButtonSegment<ColorMatch>(
                       value: match,
-                      label: Text(match.title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                      label: Text(match.shortTitle, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
                     ),
                 ],
                 selected: {settings.colorMatch},
@@ -278,8 +279,14 @@ class SettingsScreen extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text(match.title, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                const Spacer(),
+                Expanded(
+                  child: Text(
+                    match.shortTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
                 if (selected) const Icon(Icons.check_circle_rounded, size: 14),
               ],
             ),
@@ -381,9 +388,31 @@ class SettingsScreen extends StatelessWidget {
   Widget _motionCard() {
     return _card(
       title: 'Motion & feedback',
-      subtitle: 'Reduce motion stops the gallery previews and calms transitions.',
+      subtitle: 'Quality sets the frame-rate target. Reduce motion stops the gallery previews and calms transitions.',
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text('Playback quality', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.85))),
+          const SizedBox(height: 4),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<PlaybackQuality>(
+              key: const Key('settings-quality'),
+              showSelectedIcon: false,
+              segments: [
+                for (final quality in PlaybackQuality.values)
+                  ButtonSegment<PlaybackQuality>(
+                    value: quality,
+                    label: Text(quality.title, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  ),
+              ],
+              selected: {settings.quality},
+              onSelectionChanged: (selection) => settings.setQuality(selection.first),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(settings.quality.detail, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+          const SizedBox(height: 4),
           SwitchListTile.adaptive(
             key: const Key('settings-reduce-motion'),
             contentPadding: EdgeInsets.zero,
@@ -424,9 +453,9 @@ class SettingsScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: const [
-          _NoteRow(icon: Icons.check_circle_outline_rounded, text: 'Works on its own: built-in demo songs, a precise playback clock, all 29 lyric styles, LRCLIB search and timed lyrics, offline cache, album-color palettes and settings.'),
+          _NoteRow(icon: Icons.check_circle_outline_rounded, text: 'Works on its own: built-in demo songs, a precise playback clock, all 35 lyric styles, LRCLIB search and timed lyrics, offline cache, album-color palettes and settings.'),
           _NoteRow(icon: Icons.info_outline_rounded, text: 'On iOS, apps cannot draw over other apps or capture Spotify or Apple Music audio. On Android, system media-control sync is not enabled in this build.'),
-          _NoteRow(icon: Icons.palette_outlined, text: 'Colors use the same OKLab True Match / Vibrant hues and 4.5:1 readability floor as LyricScreen on Mac.'),
+          _NoteRow(icon: Icons.palette_outlined, text: 'Colors use the same OKLab True Match / Vibrant / True Whites & Blacks hues and 4.5:1 readability floor as LyricScreen on Mac.'),
         ],
       ),
     );

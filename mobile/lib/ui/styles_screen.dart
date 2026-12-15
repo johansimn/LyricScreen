@@ -92,7 +92,7 @@ class _StylesScreenState extends State<StylesScreen> with SingleTickerProviderSt
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('Styles', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
-                          Text('All 29 styles · live preview uses the current album palette', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                          Text('All 35 styles · live preview uses the current album palette', style: TextStyle(fontSize: 12, color: Colors.white60)),
                         ],
                       ),
                     ),
@@ -103,7 +103,7 @@ class _StylesScreenState extends State<StylesScreen> with SingleTickerProviderSt
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: colors.highlight.color.withValues(alpha: 0.4)),
                       ),
-                      child: Text(settings.matchAlbum ? settings.colorMatch.title : 'Manual colors', style: TextStyle(fontSize: 11, color: colors.text.color, fontWeight: FontWeight.w600)),
+                      child: Text(settings.matchAlbum ? settings.colorMatch.shortTitle : 'Manual colors', style: TextStyle(fontSize: 11, color: colors.text.color, fontWeight: FontWeight.w600)),
                     ),
                   ],
                 ),
@@ -114,7 +114,7 @@ class _StylesScreenState extends State<StylesScreen> with SingleTickerProviderSt
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                   children: [
-                    _filterChip(null, 'All (29)'),
+                    _filterChip(null, 'All (${StyleID.values.length})'),
                     for (final family in StyleFamily.values)
                       _filterChip(family, '${family.title} (${StyleID.values.where((s) => s.family == family).length})'),
                   ],

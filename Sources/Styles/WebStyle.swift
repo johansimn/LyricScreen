@@ -1,10 +1,14 @@
 import SwiftUI
 import AppKit
+import CoreText
 
-/// Web: each lyric line is spun as an orb web. Every word shoots a radial strand from the hub
-/// and lands at its tip; as soon as two neighbouring strands exist, the sector between them is
-/// filled with sagging capture threads, inner to outer. Short lines get silent frame strands so
-/// the web still reads as a web. The line's web lifts away as the next one is spun.
+/// Web: each lyric line is spun as a living silk orb web. Every word shoots a braided radial
+/// strand from the hub, lands at its tip and becomes a bright node; the sectors between landed
+/// strands fill with sagging capture silk, dew and a soft wind. The web breathes, twangs when a
+/// word lands, and lifts away as the next line is spun.
+///
+/// Pure function of song time: layout, glyph outlines, dew and motes are built once in prepare();
+/// every frame is closed-form in t, and demand() lets the stage sleep between words.
 struct WebStyle: LyricStyle {
     struct Spoke: Sendable {
         let angle: Double
@@ -13,6 +17,18 @@ struct WebStyle: LyricStyle {
         let word: Int?                   // index into Web.words, nil = silent frame strand
         let rungs: [Double]              // capture-thread radii, fraction of length, inner -> outer
     }
+    struct Dew: Sendable {
+        let p: CGPoint
+        let r: Double
+        let phase: Double
+        let tint: Double
+    }
+    struct Mote: Sendable {
+        let p: CGPoint
+        let r: Double
+        let phase: Double
+        let tint: Double
+    }
     struct Web: Sendable {
         let center: CGPoint
         let radius: Double
@@ -20,6 +36,9 @@ struct WebStyle: LyricStyle {
         let words: [LyricWord]
         let starts: [Double]
         let labelSizes: [CGSize]
+        let glyphs: [Path]               // silk letter outlines behind the labels
+        let glyphWidths: [Double]
+        let dew: [Dew]
         let enter: Double, exit: Double  // visibility window (exit = next line's enter)
         let phase: Double                // per-web wind phase
     }
@@ -30,6 +49,7 @@ struct WebStyle: LyricStyle {
         let eventTimes: [Double]         // every strand/rung/label start, sorted (for demand)
         let starts: [Double]
         let silk: [Path]
+        let motes: [Mote]
         let haze: CGImage?
     }
 
@@ -40,6 +60,7 @@ struct WebStyle: LyricStyle {
 
     func prepare(_ tl: LyricsTimeline, env: StyleEnvironment) -> Prepared {
         let immersive = env.surface == .fullScreen
+        let detail = env.lowPower ? 0.58 : 1.0
         let unit = max(min(env.canvas.width / 1512, env.canvas.height / 560, env.maxContentScale), 0.25)
         let size = max(9, (34 * unit * env.sizeScale).rounded())
         let ns = env.font.nsFont(size: size)
@@ -49,7 +70,7 @@ struct WebStyle: LyricStyle {
         for (li, line) in tl.lines.enumerated() {
             var rng = SeededRandom(env.seed, UInt64(li) + 1)
             let n = line.words.count
-            let count = max(n, immersive ? 15 : 10)
+            let count = max(n, Int((immersive ? 15 : 10) * detail))
             let base = -Double.pi / 2 + rng.range(-0.35, 0.35)
             let step = 2 * Double.pi / Double(count)
             // Word k sits on spoke slot(k): spread evenly, silent strands fill the gaps.
@@ -63,8 +84,10 @@ struct WebStyle: LyricStyle {
                 let angle = base + Double(j) * step + rng.range(-0.22, 0.22) * step
                 let length = radius * rng.range(0.82, 1.1)
                 let appear = wordAt[j].map { line.words[$0].start - Self.shoot } ?? (enter + 0.05 * Double(j))
-                let ringCount = immersive ? 13 : 8
-                let rungs = (0..<ringCount).map { m in 0.26 + 0.66 * Double(m) / Double(ringCount - 1) + rng.range(-0.025, 0.025) }
+                let ringCount = max(5, Int((immersive ? 13 : 8) * detail))
+                let rungs = (0..<ringCount).map { m in
+                    0.26 + 0.66 * Double(m) / Double(max(ringCount - 1, 1)) + rng.range(-0.025, 0.025)
+                }
                 spokes.append(Spoke(angle: angle, length: length, appear: appear, word: wordAt[j], rungs: rungs))
                 events.append(appear)
             }
@@ -77,13 +100,35 @@ struct WebStyle: LyricStyle {
             let sizes = line.words.map { w -> CGSize in
                 let m = measure(w.text, ns); return CGSize(width: m.width, height: m.ascent + m.descent)
             }
-            webs.append(Web(center: center, radius: radius, spokes: spokes, words: line.words, starts: line.words.map(\.start), labelSizes: sizes,
+            let glyphs = line.words.map { Self.glyphPath($0.text, ns).path }
+            let glyphWidths = line.words.map { Self.glyphPath($0.text, ns).width }
+            var dew: [Dew] = []
+            // Dew sits where capture silk meets radial silk, plus a few beads along the radials.
+            for j in 0..<count {
+                let a = spokes[j], b = spokes[(j + 1) % count]
+                for (k, (ra, rb)) in zip(a.rungs, b.rungs).enumerated() where (j + k) % 2 == 0 {
+                    let pa = CGPoint(x: cos(a.angle) * ra * a.length, y: sin(a.angle) * ra * a.length)
+                    let pb = CGPoint(x: cos(b.angle) * rb * b.length, y: sin(b.angle) * rb * b.length)
+                    let mid = (pa + pb) * 0.5
+                    let sag = mid * (-0.07 - 0.015 * sin(Double(j) + Double(k)))
+                    for f in [0.27, 0.63] {
+                        let q = pa + (pb - pa) * f + sag * (1 - abs(f - 0.5) * 2)
+                        dew.append(Dew(p: q, r: rng.range(0.7, 1.9), phase: rng.range(0, 6.28), tint: rng.unit()))
+                    }
+                }
+                for f in [0.34, 0.71] {
+                    let q = CGPoint(x: cos(a.angle) * a.length * f, y: sin(a.angle) * a.length * f)
+                    dew.append(Dew(p: q, r: rng.range(0.55, 1.45), phase: rng.range(0, 6.28), tint: rng.unit()))
+                }
+            }
+            webs.append(Web(center: center, radius: radius, spokes: spokes, words: line.words, starts: line.words.map(\.start),
+                            labelSizes: sizes, glyphs: glyphs, glyphWidths: glyphWidths, dew: dew,
                             enter: enter, exit: exit, phase: rng.range(0, 6.28)))
             events.append(exit)
         }
         var silk = Array(repeating: Path(), count: 3)
         var rng = SeededRandom(env.seed, 0x53494C4B)
-        for i in 0..<(immersive ? 76 : 23) {
+        for i in 0..<max(8, Int((immersive ? 76 : 23) * detail)) {
             let rise = rng.range(-0.48, 1.38) * H
             let drift = rng.range(-0.66, 0.66) * H
             silk[i % 3].move(to: CGPoint(x: -W * 0.07, y: rise))
@@ -91,9 +136,15 @@ struct WebStyle: LyricStyle {
                                  control1: CGPoint(x: W * 0.16, y: rise - rng.range(0.10, 0.62) * H),
                                  control2: CGPoint(x: W * 0.72, y: rise + drift + rng.range(0.16, 0.84) * H))
         }
-        let haze = immersive ? NebulaTexture.make(size: env.canvas, seed: env.seed ^ 0xEB551, accent: env.colors.highlight) : nil
+        var moteRng = SeededRandom(env.seed, 0x4D4F5445)
+        let motes = (0..<max(12, Int((immersive ? 92 : 34) * detail))).map { _ in
+            Mote(p: CGPoint(x: moteRng.range(0, W), y: moteRng.range(0, H)),
+                 r: moteRng.range(0.45, 1.7) * max(unit, 0.5),
+                 phase: moteRng.range(0, 6.28), tint: moteRng.unit())
+        }
+        let haze = NebulaTexture.make(size: env.canvas, seed: env.seed ^ 0xEB551, accent: env.colors.highlight)
         return Prepared(webs: webs, font: Font(ns as CTFont), fontSize: size, eventTimes: events.sorted(),
-                        starts: webs.map(\.enter), silk: silk, haze: haze)
+                        starts: webs.map(\.enter), silk: silk, motes: motes, haze: haze)
     }
 
     @MainActor
@@ -104,6 +155,14 @@ struct WebStyle: LyricStyle {
                 fog.opacity = 0.61
                 fog.draw(Image(decorative: haze, scale: 1), in: CGRect(origin: .zero, size: env.canvas))
             }
+            // A soft moonlit pool behind the web, so the silk has atmosphere to sit in.
+            let glowCenter = CGPoint(x: env.canvas.width * 0.5, y: env.canvas.height * 0.46)
+            let glowR = min(env.canvas.width, env.canvas.height) * 0.62
+            ctx.fill(Path(ellipseIn: CGRect(x: glowCenter.x - glowR, y: glowCenter.y - glowR,
+                                            width: glowR * 2, height: glowR * 2)),
+                     with: .radialGradient(Gradient(colors: [env.colors.highlight.alpha(0.075).color,
+                                                             env.colors.secondary.alpha(0.035).color, .clear]),
+                                           center: glowCenter, startRadius: 0, endRadius: glowR))
             for (i, filaments) in p.silk.enumerated() {
                 var ribbon = ctx
                 let k = Double(i + 1)
@@ -115,6 +174,7 @@ struct WebStyle: LyricStyle {
                                                                 endPoint: CGPoint(x: env.canvas.width, y: env.canvas.height * 0.44)),
                               lineWidth: 0.32 + 0.20 * k)
             }
+            Self.drawMotes(p.motes, t: t, env: env, ctx: &ctx)
             let current = PhoneKit.lastIndex(p.starts, atOrBefore: t)
             if current > 0 { Self.draw(p.webs[current - 1], p: p, t: t, env: env, ctx: &ctx) }
             if current >= 0 { Self.draw(p.webs[current], p: p, t: t, env: env, ctx: &ctx) }
@@ -163,7 +223,6 @@ struct WebStyle: LyricStyle {
         // 1. Capture threads: a sector fills once both of its strands have landed. All rungs go in
         // one path and one stroke call.
         var rungs = Path()
-        var dew: [(p: CGPoint, id: Int, k: Double)] = []   // id is stable (sector, rung): beads never re-pick
         for j in 0..<n {
             let a = spokes[j], b = spokes[(j + 1) % n]
             let ready = max(a.appear, b.appear) + shoot
@@ -181,9 +240,10 @@ struct WebStyle: LyricStyle {
                 let q1 = pa + (ctl - pa) * e, q2 = ctl + (pb - ctl) * e
                 let end = q1 + (q2 - q1) * e
                 rungs.move(to: pa); rungs.addQuadCurve(to: end, control: q1)
-                if local >= 1 { dew.append((pa, j * a.rungs.count + k, smoothstep(1, 1 + 0.12 / rungDraw, local))) }
             }
         }
+        // A dark silk shadow gives the web depth before the lit threads go over it.
+        g.stroke(rungs, with: .color(.black.opacity(0.28)), lineWidth: 3.4)
         var back = g
         back.scaleBy(x: 1.18, y: 0.81)
         back.rotate(by: .radians(-0.24 + m * sin(t * 0.32) * 0.09))
@@ -196,6 +256,10 @@ struct WebStyle: LyricStyle {
         g.stroke(rungs, with: .conicGradient(Gradient(colors: [thread.alpha(0.28).color, frost.alpha(0.61).color,
                                                                c.highlight.alpha(0.85).color, thread.alpha(0.28).color]),
                                              center: .zero, angle: .radians(web.phase + m * t * 0.28)), lineWidth: 1.12)
+        // A fine specular filament offset from the main silk catches the light.
+        var sheen = g
+        sheen.translateBy(x: 0.55, y: -0.45)
+        sheen.stroke(rungs, with: .color(frost.alpha(0.24).color), lineWidth: 0.42)
 
         if m > 0 {
             let active = PhoneKit.lastIndex(web.starts, atOrBefore: t)
@@ -214,21 +278,39 @@ struct WebStyle: LyricStyle {
             let age = t - s.appear - shoot
             let twang = age > 0 ? 9 * exp(-age / 0.2) * sin(2 * Double.pi * 10 * age) * m : 0
             let normal = CGPoint(x: -d.y, y: d.x)
+            let wind = m * 1.8 * sin(t * 0.9 + s.angle * 3.1 + web.phase)
             var path = Path()
             path.move(to: from)
-            path.addQuadCurve(to: to, control: (from + to) * 0.5 + normal * twang)
+            path.addQuadCurve(to: to, control: (from + to) * 0.5 + normal * (twang + wind))
             var lit = 0.0
             if let k = s.word {
                 let w = web.words[k]
                 lit = t <= w.end ? onset(w, t) : 1 - smoothstep(w.end, w.end + 0.8, t)
             }
             let col = thread.alpha(s.word == nil ? 0.45 : 0.85).mix(c.highlight, lit)
+            // Shadow, braided body, then a thin specular edge.
+            g.stroke(path, with: .color(.black.opacity(0.34)), lineWidth: 3.2)
             if lit > 0.01 {
                 var gl = g
                 gl.addFilter(.shadow(color: c.highlight.alpha(0.8 * lit).color, radius: 6))
                 gl.stroke(path, with: .color(col.color), lineWidth: 1.2 + 1.0 * lit)
             } else {
                 g.stroke(path, with: .color(col.alpha(0.66).color), lineWidth: s.word == nil ? 0.9 : 1.2)
+            }
+            var braid = g
+            braid.translateBy(x: normal.x * 0.62, y: normal.y * 0.62)
+            braid.stroke(path, with: .color(frost.alpha(0.28 + 0.28 * lit).color), lineWidth: 0.42)
+            // Anchor knot at the tip, with a short silk tail toward the label.
+            if let k = s.word, t >= s.appear + shoot * 0.75 {
+                let knot = to
+                let r = 1.7 + 1.4 * lit
+                g.fill(Path(ellipseIn: CGRect(x: knot.x - r, y: knot.y - r, width: r * 2, height: r * 2)),
+                       with: .color(frost.mix(c.highlight, 0.5).alpha(0.72).color))
+                var tail = Path()
+                tail.move(to: knot)
+                tail.addQuadCurve(to: knot + d * (p.fontSize * 0.42),
+                                  control: knot + d * (p.fontSize * 0.2) + normal * (2.2 * sin(t * 1.3 + Double(k))))
+                g.stroke(tail, with: .color(thread.alpha(0.42).color), lineWidth: 0.62)
             }
             if m > 0, let k = s.word {
                 let w = web.words[k]
@@ -265,17 +347,18 @@ struct WebStyle: LyricStyle {
             g.stroke(hubPath, with: .color(thread.alpha(0.7).color), lineWidth: 0.8)
         }
 
-        // 4. Dew: tiny beads on the threads, glinting as the light moves (only while visible).
-        for (pt, i, k) in dew where i % 3 == 0 {
-            let glint = pow(max(0, sin(t * 2.3 * m + Double(i) * 1.7 + web.phase)), 9)
-            let r = (1.3 + 1.2 * glint) * (0.4 + 0.6 * k)
-            g.fill(Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: 2 * r, height: 2 * r)),
-                   with: .color(frost.mix(c.highlight, glint).alpha((0.36 + 0.64 * glint) * k).color))
-            if glint > 0.73 {
+        // 4. Dew: beads on the threads, glinting as the light moves.
+        for bead in web.dew {
+            let glint = m > 0 ? pow(max(0, sin(t * 2.3 + bead.phase)), 9) : 0.35
+            let r = bead.r * (0.82 + 0.5 * glint)
+            let tint = frost.mix(c.highlight, bead.tint * 0.55 + glint * 0.35)
+            g.fill(Path(ellipseIn: CGRect(x: bead.p.x - r, y: bead.p.y - r, width: r * 2, height: r * 2)),
+                   with: .color(tint.alpha(0.34 + 0.58 * glint).color))
+            if glint > 0.72 {
                 var cross = Path()
-                cross.addLines([CGPoint(x: pt.x - r * 2.2, y: pt.y), CGPoint(x: pt.x + r * 2.2, y: pt.y)])
-                cross.move(to: CGPoint(x: pt.x, y: pt.y - r * 2.7)); cross.addLine(to: CGPoint(x: pt.x, y: pt.y + r * 2.7))
-                g.stroke(cross, with: .color(frost.alpha(glint * 0.62 * k).color), lineWidth: 0.8)
+                cross.addLines([CGPoint(x: bead.p.x - r * 2.2, y: bead.p.y), CGPoint(x: bead.p.x + r * 2.2, y: bead.p.y)])
+                cross.move(to: CGPoint(x: bead.p.x, y: bead.p.y - r * 2.7)); cross.addLine(to: CGPoint(x: bead.p.x, y: bead.p.y + r * 2.7))
+                g.stroke(cross, with: .color(frost.alpha(glint * 0.62).color), lineWidth: 0.8)
             }
         }
 
@@ -299,9 +382,39 @@ struct WebStyle: LyricStyle {
             let col = c.text.mix(c.highlight, t < w.end ? 0.35 + 0.65 * on : 1 - smoothstep(w.end, w.end + 0.9, t))
             var gt = g
             gt.opacity = g.opacity * appear             // keep the web's own enter/exit fade
+            // A silk glyph outline behind the label: the web literally traces the letters.
+            if k < web.glyphs.count, web.glyphWidths[k] > 0 {
+                var silkGlyph = gt
+                silkGlyph.translateBy(x: tip.x - web.glyphWidths[k] / 2, y: tip.y + p.fontSize * 0.34)
+                silkGlyph.stroke(web.glyphs[k], with: .color(thread.alpha(0.16 + 0.24 * on).color), lineWidth: 0.62)
+                if glow > 0.01 {
+                    var hotGlyph = silkGlyph
+                    hotGlyph.addFilter(.shadow(color: c.highlight.alpha(0.5 * glow).color, radius: 3))
+                    hotGlyph.stroke(web.glyphs[k], with: .color(c.highlight.alpha(0.22 * glow).color), lineWidth: 0.8)
+                }
+            }
             gt.addFilter(.shadow(color: .black.opacity(0.83), radius: 2.2))
             if glow > 0.01 { gt.addFilter(.shadow(color: c.highlight.alpha(0.72 * glow).color, radius: p.fontSize * 0.22)) }
             gt.draw(Text(w.text).font(p.font).foregroundStyle(col.color), at: tip, anchor: .center)
+        }
+    }
+
+    private static func drawMotes(_ motes: [Mote], t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
+        let ice = RGBA(0.64, 0.86, 1.0)
+        let rose = RGBA(1.0, 0.58, 0.8).mix(env.colors.highlight, 0.22)
+        for mote in motes {
+            let drift: Double = env.reduceMotion ? 0 : 1
+            let x = Double(mote.p.x) + sin(t * 0.21 + mote.phase) * 7 * drift
+            let y = Double(mote.p.y) + cos(t * 0.17 + mote.phase * 1.3) * 5 * drift
+            let pulse: Double = env.reduceMotion ? 0.55 : 0.5 + 0.5 * sin(t * 1.1 + mote.phase)
+            let tint = ice.mix(rose, mote.tint)
+            let r = mote.r * (0.7 + 0.6 * pulse)
+            let center = CGPoint(x: x, y: y)
+            ctx.fill(Path(ellipseIn: CGRect(x: x - r * 3, y: y - r * 3, width: r * 6, height: r * 6)),
+                     with: .radialGradient(Gradient(colors: [tint.alpha(0.18 * pulse).color, .clear]),
+                                           center: center, startRadius: 0, endRadius: r * 3))
+            ctx.fill(Path(ellipseIn: CGRect(x: x - r * 0.5, y: y - r * 0.5, width: r, height: r)),
+                     with: .color(tint.alpha(0.38 + 0.42 * pulse).color))
         }
     }
 
@@ -347,6 +460,31 @@ struct WebStyle: LyricStyle {
         var lo = 0, hi = a.count
         while lo < hi { let m = (lo + hi) / 2; if a[m] < x { lo = m + 1 } else { hi = m } }
         return lo
+    }
+
+    /// The word's letters as one vector path, for the fine silk outline behind each label.
+    static func glyphPath(_ text: String, _ font: NSFont) -> (path: Path, width: Double) {
+        let attr = NSAttributedString(string: text, attributes: [.font: font])
+        let line = CTLineCreateWithAttributedString(attr)
+        var path = Path()
+        var width: Double = 0
+        guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { return (path, 0) }
+        for run in runs {
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0 else { continue }
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRangeMake(0, count), &glyphs)
+            CTRunGetPositions(run, CFRangeMake(0, count), &positions)
+            let attrs = CTRunGetAttributes(run) as NSDictionary
+            let runFont = attrs[kCTFontAttributeName as String] as? NSFont ?? font
+            for i in 0..<count {
+                guard let glyph = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
+                path.addPath(Path(glyph).applying(CGAffineTransform(translationX: positions[i].x, y: positions[i].y)))
+            }
+            width += CTRunGetTypographicBounds(run, CFRangeMake(0, count), nil, nil, nil)
+        }
+        return (path, width)
     }
 }
 
