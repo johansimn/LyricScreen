@@ -42,7 +42,8 @@ enum PreparedStage: Sendable {
         case .map: return .map(MapStyle().prepare(tl, env: env))
         case .japanMap: return .districtMap(DistrictMapStyle().prepare(tl, env: env))
         case .notifications: return .notifications(NotificationsStyle().prepare(tl, env: env))
-        case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope:
+        case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
+             .liquidGlass, .halo, .spatial:
             return .effect(EffectsStyle(kind: EffectKind(rawValue: id.rawValue)!).prepare(tl, env: env))
         }
     }

@@ -33,6 +33,9 @@ extension StyleID {
         case .rain: return [c("#0B1218"), c("#1C2A35"), c("#8FB7CF")]
         case .orbit: return [c("#0B0814"), c("#24163C"), c("#FFB86B")]
         case .scope: return [c("#020A06"), c("#0B2216"), c("#4DFF9A")]
+        case .liquidGlass: return [c("#0B1020"), c("#1E2A52"), c("#78C8FF")]
+        case .halo: return [c("#070617"), c("#1D1446"), c("#FF7AD9")]
+        case .spatial: return [c("#07111C"), c("#14283E"), c("#7DDAFF")]
         }
     }
 }

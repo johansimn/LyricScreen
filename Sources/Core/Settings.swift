@@ -7,6 +7,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
     case codestyle, codestyleVisual, branches, web, constellation, typeset, typesetInverted
     case messages, money, map, japanMap, notifications
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
+    case liquidGlass, halo, spatial
 
     var id: String { rawValue }
 
@@ -38,6 +39,9 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .rain: return "Rain"
         case .orbit: return "Orbit"
         case .scope: return "Scope"
+        case .liquidGlass: return "Liquid Glass"
+        case .halo: return "Halo"
+        case .spatial: return "Spatial"
         }
     }
 
@@ -46,7 +50,8 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .ship, .fisheye, .visual, .fisheyeVisual: return "Kinetic Type"
         case .codestyle, .codestyleVisual, .branches, .web, .constellation, .typeset, .typesetInverted: return "Motion Scenes"
         case .messages, .money, .map, .japanMap, .notifications: return "Phone Screens"
-        case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope: return "Visualizers"
+        case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
+             .liquidGlass, .halo, .spatial: return "Visualizers"
         }
     }
 
@@ -78,6 +83,9 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .rain: return "Lyrics wiped onto a fogged window while the rain runs down."
         case .orbit: return "The words ride a tilted ring that turns each one to the front as it's sung."
         case .scope: return "An oscilloscope beam sweeps the line and traces every word's waveform."
+        case .liquidGlass: return "A liquid-glass lens glides from word to word, magnifying each one as it lights."
+        case .halo: return "Living ribbons of coloured light circle each word as it's sung."
+        case .spatial: return "Glass word tiles float on a shelf and the sung word lifts into focus."
         }
     }
 

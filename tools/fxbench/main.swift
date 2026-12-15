@@ -9,7 +9,7 @@ let args = Array(CommandLine.arguments.dropFirst())
 let seconds = Double(args.first ?? "") ?? 6
 let dims = (args.count > 1 ? args[1] : "1512x949").split(separator: "x").compactMap { Double($0) }
 let size = CGSize(width: dims[0], height: dims[1])
-let styleArgs = args.count > 2 ? Array(args[2...]) : ["aurora","ink","neon","matrix","vinyl","stardust","prism","rain","orbit","scope"]
+let styleArgs = args.count > 2 ? Array(args[2...]) : ["aurora","ink","neon","matrix","vinyl","stardust","prism","rain","orbit","scope","liquidGlass","halo","spatial"]
 let styles = styleArgs.compactMap { StyleID(rawValue: $0) }
 
 @MainActor @Observable final class BenchClock { var t = 0.0 }
