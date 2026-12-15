@@ -15,13 +15,7 @@ import SwiftUI
 enum LiquidGlassFX {
     static let options = EffectBuilder.Options(baseSize: 58, wrap: 0.70, lineSpacing: 1.46)
 
-    static let enter = 0.55, exit = 0.75
-    /// The first word's glass grows in over this long before the word starts.
-    private static let leadIn = 0.5
-    /// A later line's glass swells in on its first word as that line arrives.
-    private static let lineLead = 0.13
-    /// The glide from the previous word to the next ends on the next word's start.
-    private static let glideMin = 0.16, glideMax = 0.44
+    static let enter = LiquidGlassTiming.enter, exit = LiquidGlassTiming.exit
     /// Optical magnification inside the glass.
     private static let magnification = 1.12
     /// Padding around a word inside the glass, in font sizes.
@@ -34,7 +28,7 @@ enum LiquidGlassFX {
         for l in d.lines {
             out.append(EffectSpan(from: l.start - enter - 0.02, to: l.start + 0.12, fps: 120))
             for w in l.words {
-                let T = glide(prev, w.start)
+                let T = LiquidGlassTiming.glide(prev, w.start)
                 out.append(EffectSpan(from: w.start - T - 0.03, to: max(w.end, w.start + 0.1) + 0.48, fps: 120))
                 prev = w.start
             }
@@ -42,11 +36,6 @@ enum LiquidGlassFX {
             out.append(EffectSpan(from: leaveAt - 0.03, to: leaveAt + exit + 0.03, fps: 120))
         }
         return out
-    }
-
-    @inline(__always) private static func glide(_ prev: Double?, _ start: Double) -> Double {
-        guard let prev else { return leadIn }
-        return min(max((start - prev) * 0.55, glideMin), glideMax)
     }
 
     /// Gentle overshoot at the end of a glide: the glass arrives, rocks forward a hair and settles.
@@ -57,7 +46,7 @@ enum LiquidGlassFX {
     /// Line hand-off: the arriving line shows once it is nearly settled, and the leaving line is
     /// gone before it arrives, so the two lines never ghost through each other.
     @inline(__always) private static func show(_ s: OnStage) -> Double {
-        smoothstep(0.86, 1, s.appear) * (1 - smoothstep(0, 0.10, s.leave))
+        LineHandoff.show(appear: s.appear, leave: s.leave)
     }
 
     // MARK: Geometry
@@ -74,79 +63,50 @@ enum LiquidGlassFX {
         }
     }
 
-    /// Where the glass is at song time t: between the previous word and the current word while it
-    /// glides (ending on the current word's start), and fading with its line as the line leaves.
+    /// Where the glass is at song time t: timing and alpha come from `LiquidGlassTiming` (shared
+    /// with the tests); geometry is built only for the active word and the word it glides from.
     private static func lens(_ p: EffectLayout, t: Double, stage: [OnStage], cy: Double, env: StyleEnvironment) -> Lens? {
         let fs = p.fontSize
         let pad = fs * padX
         let height = fs * lensHeight
-        func gate(_ line: Int) -> Double {
-            for s in stage where s.line.index == line { return show(s) }
-            return 0
+        let timingLines = p.lines.map { l in
+            LiquidGlassTiming.Line(start: l.start, end: l.end, words: l.words.map(\.start))
         }
+        guard let a = LiquidGlassTiming.lens(at: t, lines: timingLines) else { return nil }
+
         func rise(_ line: Int) -> Double {
             for s in stage where s.line.index == line { return s.shift(p.lineHeight * 0.92) }
             return 0
         }
-
-        var previous: Spot?
-        var prevStart: Double?
-        // `fresh`: the first word of a line. The glass swells in on that word as the line arrives
-        // instead of gliding over from the line before, so a fading lens never cuts a hole in the
-        // outgoing line and the two lines never share the glass.
-        var active: (cur: Spot, prev: Spot?, T: Double, from: Double, first: Bool, fresh: Bool)?
-        var activeFrom = -Double.infinity
-        var count = 0
-        for l in p.lines {
-            for (wi, w) in l.words.enumerated() {
-                let fresh = wi == 0
-                let T = fresh ? (count == 0 ? leadIn : lineLead) : glide(prevStart, w.start)
-                let from = w.start - T
-                // Centre and size the glass on the inked glyphs (words can carry a trailing space).
-                let shape = p.shape(l, wi)
-                let x0 = shape?.letters.first?.x0 ?? 0
-                let x1 = shape?.letters.last?.x1 ?? w.width
-                let glyphW = max(x1 - x0, 1)
-                let spot = Spot(line: l.index, cx: p.W / 2 + w.x + (x0 + x1) / 2,
-                                cy: p.rowY(l, w.row, cy: cy) + rise(l.index), width: glyphW + 2 * pad, height: height)
-                if from <= t, from >= activeFrom {
-                    activeFrom = from
-                    active = (spot, previous, T, from, count == 0, fresh)
-                }
-                previous = spot
-                prevStart = w.start
-                count += 1
-            }
+        func spot(_ lineIndex: Int, _ wordIndex: Int) -> Spot {
+            let l = p.lines[lineIndex]
+            let w = l.words[wordIndex]
+            // Centre and size the glass on the inked glyphs (words can carry a trailing space).
+            let shape = p.shape(l, wordIndex)
+            let x0 = shape?.letters.first?.x0 ?? 0
+            let x1 = shape?.letters.last?.x1 ?? w.width
+            let glyphW = max(x1 - x0, 1)
+            return Spot(line: l.index, cx: p.W / 2 + w.x + (x0 + x1) / 2,
+                        cy: p.rowY(l, w.row, cy: cy) + rise(l.index), width: glyphW + 2 * pad, height: height)
         }
-        guard let a = active else { return nil }
 
-        let cur = a.cur
-        let u = clamp01((t - a.from) / max(a.T, 0.001))
+        let cur = spot(a.line, a.word)
+        let u = a.travel
         let e = env.reduceMotion ? smoothstep(0, 1, u) : travelEase(u)
         let from: Spot
         if a.fresh {
             // First word of a line: the glass swells open from a small bead on that word.
             let wK = a.first ? 0.52 : 0.80, hK = a.first ? 0.72 : 0.88
             from = Spot(line: cur.line, cx: cur.cx, cy: cur.cy, width: cur.width * wK, height: cur.height * hK)
-        } else if let prev = a.prev {
-            from = prev
+        } else if a.word > 0 {
+            from = spot(a.line, a.word - 1)
         } else {
             from = cur
         }
         let w = max(fs * 0.5, lerp(from.width, cur.width, e))
         let h = max(fs * 0.5, lerp(from.height, cur.height, e))
-        let alpha: Double
-        if a.first {
-            alpha = smoothstep(0, 0.55, u) * gate(cur.line)
-        } else if a.fresh {
-            // Fade in and out with the line.
-            alpha = gate(cur.line)
-        } else {
-            alpha = clamp01(lerp(gate(from.line), gate(cur.line), smoothstep(0, 1, u)))
-        }
-        guard alpha > 0.002 else { return nil }
         return Lens(cx: lerp(from.cx, cur.cx, e), cy: lerp(from.cy, cur.cy, e), width: w, height: h,
-                    alpha: alpha, travel: u)
+                    alpha: a.alpha, travel: u)
     }
 
     // MARK: Drawing
@@ -200,14 +160,14 @@ enum LiquidGlassFX {
         }
 
         // 4. Everything outside the glass: crisp text, with the lens area cut out of it so the
-        //    magnified copy inside the glass never doubles up with the original. The cut-out is
-        //    always fully opaque, even while the lens fades, so the base word never shows beneath
-        //    the fading glass.
+        //    magnified copy inside the glass never doubles up with the original. The cut-out stays
+        //    fully opaque even while the lens fades (see LiquidGlassTiming.cutoutOpacity), so the
+        //    base word never shows beneath the fading glass.
         var base = ctx
         base.clipToLayer { m in
             m.fill(Path(CGRect(x: -fs * 2, y: -fs * 2, width: p.W + fs * 4, height: p.H + fs * 4)), with: .color(.white))
             m.blendMode = .destinationOut
-            m.fill(shape, with: .color(.white))
+            m.fill(shape, with: .color(.white.opacity(LiquidGlassTiming.cutoutOpacity(lensAlpha: lens.alpha))))
         }
         drawText(&base, p, stage, t: t, env: env, cy: cy, lensed: false)
 

@@ -15,7 +15,7 @@ import SwiftUI
 enum SpatialFX {
     static let options = EffectBuilder.Options(baseSize: 52, wrap: 0.66, lineSpacing: 1.62)
 
-    static let enter = 0.55, exit = 0.7
+    static let enter = 0.55, exit = 0.75
     private static let glideMin = 0.15, glideMax = 0.4
 
     static func spans(_ d: EffectLayoutDraft) -> [EffectSpan] {
@@ -101,7 +101,7 @@ enum SpatialFX {
     /// Line hand-off: the arriving line shows once it is nearly settled, and the leaving line is
     /// gone before it arrives, so the two lines never ghost through each other.
     @inline(__always) private static func show(_ s: OnStage) -> Double {
-        smoothstep(0.86, 1, s.appear) * (1 - smoothstep(0, 0.10, s.leave))
+        LineHandoff.show(appear: s.appear, leave: s.leave)
     }
 
     /// Inked horizontal bounds of a word relative to its left edge. Words may carry a trailing

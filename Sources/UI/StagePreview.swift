@@ -147,7 +147,7 @@ struct StylePreview: View {
                         } else {
                             TimelineView(.animation(minimumInterval: 1 / Double(maxFPS ?? 60))) { ctx in
                                 StageFrame(stage: prepared.stage, env: prepared.environment,
-                                           t: StyleSample.time(at: ctx.date.timeIntervalSinceReferenceDate))
+                                           t: PreviewDebug.frozenTime ?? StyleSample.time(at: ctx.date.timeIntervalSinceReferenceDate))
                             }
                         }
                     }
@@ -213,7 +213,7 @@ private struct PreviewFrame: View {
 /// The per-frame state of one preview. `t` is the demo-song time of its frame on screen.
 @MainActor @Observable
 final class PreviewTicker {
-    fileprivate(set) var t = 0.0
+    fileprivate(set) var t = PreviewDebug.frozenTime ?? 0.0
 
     @ObservationIgnored let label: String
     @ObservationIgnored let maxFPS: Float?
@@ -397,6 +397,24 @@ final class PreviewClock: NSObject {
 
     private func tick(timestamp: Double, target host: Double) {
         let interval = max(host - timestamp, 1.0 / 240)
+        // Debug freeze: publish the fixed demo time once, then pause the link until a preview asks
+        // for a redraw (new view, style change, back in view).
+        if let frozen = PreviewDebug.frozenTime {
+            frame &+= 1
+            log?.tickBegan(timestamp: timestamp)
+            wakeTimer?.cancel(); wakeTimer = nil
+            for k in tickers where k.inViewport && windowVisible && PreviewDebug.drives(k) {
+                k.sleepUntil = nil
+                k.due = false
+                if k.t != frozen {
+                    k.t = frozen
+                    log?.published(k)
+                }
+            }
+            log?.tickEnded(timestamp: timestamp, interval: interval, stageAnimating: false)
+            setRunning(false)
+            return
+        }
         let t = StyleSample.time(at: host)
         let ceiling = self.ceiling
         frame &+= 1
@@ -459,12 +477,25 @@ final class PreviewClock: NSObject {
     }
 }
 
-/// Measurement switches, read once (all off by default):
+/// Measurement and debugging switches, read once (all off by default):
 ///   LYRICSCREEN_PREVIEW_CEILING=120   ignore the power source / Low Power Mode ceiling
 ///   LYRICSCREEN_PREVIEW_FORCE_VISIBLE=1 keep animating while the window is covered
+///   LYRICSCREEN_PREVIEW_T=8.108       freeze every preview at this demo-loop time (seconds)
+///   LYRICSCREEN_PREVIEW_FRAME=973     freeze at this 120 fps frame (t = frame / 120); T wins if both set
 enum PreviewDebug {
     static let ceiling: Float? = ProcessInfo.processInfo.environment["LYRICSCREEN_PREVIEW_CEILING"].flatMap(Float.init)
     static let forceVisible = ProcessInfo.processInfo.environment["LYRICSCREEN_PREVIEW_FORCE_VISIBLE"] == "1"
+    /// The frozen demo time, or nil when previews run live. The value wraps at the 32 s loop length.
+    static let frozenTime: Double? = {
+        let env = ProcessInfo.processInfo.environment
+        if let raw = env["LYRICSCREEN_PREVIEW_T"], let t = Double(raw), t.isFinite, t >= 0 {
+            return t.truncatingRemainder(dividingBy: StyleSample.length)
+        }
+        if let raw = env["LYRICSCREEN_PREVIEW_FRAME"], let frame = Int(raw), frame >= 0 {
+            return (Double(frame) / 120).truncatingRemainder(dividingBy: StyleSample.length)
+        }
+        return nil
+    }()
     ///   LYRICSCREEN_TILE_FPS=N              tiles' frame-rate cap
     static let tileFPS: Float? = ProcessInfo.processInfo.environment["LYRICSCREEN_TILE_FPS"].flatMap(Float.init)
     ///   LYRICSCREEN_PREVIEW_ONLY=stage|tiles  animate only the stage, or only the throttled previews
