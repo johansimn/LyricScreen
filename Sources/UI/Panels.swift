@@ -119,7 +119,7 @@ struct ColorsPanel: View {
             Toggle(isOn: $s.matchAlbum) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Match the album cover")
-                    Text("Use cover colors for backgrounds and lyrics. Color match follows BeatBorder. Maps keep their navigation palette.")
+                    Text("Use cover colors for backgrounds and lyrics, in the window and live. Color match follows BeatBorder. Maps keep their navigation palette.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

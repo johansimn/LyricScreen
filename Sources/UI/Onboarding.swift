@@ -32,7 +32,7 @@ struct Onboarding: View {
     private var intro: some View {
         VStack(spacing: 16) {
             ZStack {
-                StyleBackdrop(style: .visual)
+                WindowBackdrop(style: .visual)
                 StylePreview(style: .visual)
             }
             .frame(height: 220)

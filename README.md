@@ -73,7 +73,8 @@ settles on each word as it lights; **Halo**, living multi-colour ribbons that ci
 and **Spatial**, floating glass word tiles where the sung word lifts into focus like an Apple TV row.
 
 The window previews every style with sample text, so you can browse with no
-music playing. Size, font, colors (or "match the album cover" with **Color match**: True Match or
+music playing. With **Match the album cover** on, the window's stage and tiles use the same album
+colors and backdrop as live playback. Size, font, colors (or **Color match**: True Match or
 Vibrant, the same palette rules as BeatBorder) and lock-screen options are in the panels along the
 top. The player dots show a checklist of what LyricScreen sees, a per-song timing nudge, "Look again"
 for lyrics and "Ask for permission again".
@@ -111,8 +112,9 @@ for lyrics and "Ask for permission again".
   field. Because it's private API, a future macOS update could break it.
 - **Colors:** cover art is analysed in wide-gamut Display P3 OKLab and shaped with BeatBorder's
   True Match or Vibrant rules, so the lyrics and the BeatBorder rim show the same album colors.
-  True Match keeps those hues but lifts dark colors just enough for readable lyrics, and uses
-  accent colors on mostly white covers like BeatBorder's white-cover accent option.
+  Both modes keep those hues but lift dark colors just enough for readable lyrics. True Match also
+  uses accent colors on mostly white covers like BeatBorder's white-cover accent option. The window
+  previews use the same palette and backdrop as live lyrics, 1:1.
 - **Styles:** each style lays a song out once, off the main thread, then draws any moment as a pure
   function of song time. Frames are paced by the display and the app sleeps between words when nothing
   moves.
@@ -129,6 +131,7 @@ tools/smooth.sh visual                      # smoothness probe: pops, held frame
 tools/clocksim.sh                           # song-clock simulator: jitter, seeks, pauses
 tools/gentest.sh                            # auto-lyrics alignment, timing, coverage and store checks
 tools/fxtest.sh                             # new Visualizers: line hand-off and Liquid Glass lens timing
+tools/palettetest.sh                        # True Match / Vibrant palette contrast, hue and opacity checks
 ```
 
 `build.sh` uses the macOS 26.5 SDK: in the 27 SDK, SwiftUI's `@State` is a macro whose plugin ships

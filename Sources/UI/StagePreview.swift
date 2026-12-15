@@ -57,6 +57,19 @@ struct StyleBackdrop: View {
     }
 }
 
+/// The window stage and tiles use the same album-lit backdrop as Full Screen when album colors are
+/// active, so the main window matches live lyrics 1:1. Manual colors keep the style backdrop.
+struct WindowBackdrop: View {
+    let style: StyleID
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var live = LiveStage.shared
+
+    var body: some View {
+        FullScreenBackdrop(style: style,
+                           album: live.palette(matchAlbum: settings.matchAlbum, match: settings.colorMatch)?.background)
+    }
+}
+
 /// Static grain sampled at one texel per backing pixel. The two noise bands wrap together,
 /// so the same texture can be tiled on any display without visible edges.
 struct FilmGrainView: View {
@@ -116,6 +129,7 @@ struct StylePreview: View {
     /// Spreads throttled previews over the display's frames (e.g. the tile index).
     var stagger = 0
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var live = LiveStage.shared
     @Environment(\.previewClock) private var clock
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var prepared: PreviewScene?
@@ -188,8 +202,10 @@ struct StylePreview: View {
         var env = StyleEnvironment(canvas: size)
         env.font = settings.font.choice
         env.sizeScale = settings.textScale
-        env.colors = LyricColors(text: RGBA(settings.textColor), highlight: RGBA(settings.highlightColor),
-                                 secondary: RGBA(settings.secondaryColor))
+        let album = live.palette(matchAlbum: settings.matchAlbum, match: settings.colorMatch)
+        env.colors = album?.lyrics ?? LyricColors(text: RGBA(settings.textColor), highlight: RGBA(settings.highlightColor),
+                                                  secondary: RGBA(settings.secondaryColor))
+        env.albumBackground = style.isMap ? nil : album?.background
         env.surface = .preview
         env.reduceMotion = reduceMotion
         env.seed = stableHash("style-preview")

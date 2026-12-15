@@ -23,14 +23,15 @@ enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
     var detail: String {
         switch self {
         case .trueMatch: return "Faithful album colors like BeatBorder's True Match, lifted for readable lyrics."
-        case .vibrant: return "Vivid color boost, the same as BeatBorder's Vibrant."
+        case .vibrant: return "Vivid color boost like BeatBorder's Vibrant, lifted for readable lyrics."
         }
     }
 }
 
 /// Lyric colors taken from album art. Uses BeatBorder's Display P3 OKLab analysis and True Match /
-/// Vibrant shaping, so the lyrics and the BeatBorder rim show the same album colors. The palette is
-/// turned into readable lyric text, highlight, secondary and backdrop colours.
+/// Vibrant shaping, so the lyrics and the BeatBorder rim show the same album colors. Both modes
+/// keep BeatBorder's hues and lift dark highlight and secondary colours to a readable contrast
+/// against the lyric backdrop.
 enum AlbumColors {
     struct Palette: Sendable {
         let lyrics: LyricColors
@@ -95,7 +96,7 @@ enum AlbumColors {
         // Like BeatBorder's accent option for white covers, drop dominant whites for True Match when
         // real accent colours are present so the palette stays colourful and legible.
         let trueRegions = accentRegions(for: lights(from: regions, style: .trueMatch))
-        let trueMatch = palette(from: trueRegions, liftForReadability: true)
+        let trueMatch = palette(from: trueRegions)
         let vibrant = palette(from: lights(from: regions, style: .vibrant))
         return Palettes(trueMatch: trueMatch, vibrant: vibrant)
     }
@@ -399,7 +400,7 @@ enum AlbumColors {
 
     // MARK: Lyric colours from the shaped palette
 
-    private static func palette(from regions: [Region], liftForReadability: Bool = false) -> Palette {
+    private static func palette(from regions: [Region]) -> Palette {
         guard let first = regions.first else { return fallback }
         let primary = first.lab
         let second = regions.count > 1 ? regions[1].lab : primary
@@ -414,14 +415,10 @@ enum AlbumColors {
         let light = OKLab.lch(max(0.54, min(0.66, accent.L)), min(max(accent.chroma * 0.75, 0.035), 0.13), accent.hue).gamutMapped(.srgb)
         let background = AlbumBackground(shadow: toRGBA(shadow), surface: toRGBA(surface), light: toRGBA(light))
 
-        var highlight = primary
-        var secondary = second
-        if liftForReadability {
-            // True Match keeps BeatBorder's hue, but lifts dark colours just enough to read on the
-            // dark lyric backdrop. Secondary is a softer tint and keeps its existing 62% opacity.
-            highlight = legible(primary, over: background.surface, minContrast: 4.5)
-            secondary = legible(second, over: background.surface, alpha: 0.62, minContrast: 4.5, chromaCap: 0.085)
-        }
+        // Both modes keep BeatBorder's hue, but lift dark colours just enough to read on the dark
+        // lyric backdrop. Secondary is a softer tint and keeps its existing 62% opacity.
+        let highlight = legible(primary, over: background.surface, minContrast: 4.5)
+        let secondary = legible(second, over: background.surface, alpha: 0.62, minContrast: 4.5, chromaCap: 0.085)
         return Palette(
             lyrics: LyricColors(text: toRGBA(text), highlight: toRGBA(highlight), secondary: toRGBA(secondary, alpha: 0.62)),
             background: background

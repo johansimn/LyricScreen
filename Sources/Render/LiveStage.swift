@@ -99,7 +99,9 @@ final class StageWindow {
 /// Decides what shows where: lock-screen windows while locked, desktop windows while unlocked
 /// (if enabled), nothing when lyrics are off, the display is switched off, or there are no lyrics.
 @MainActor
-final class LiveStage {
+final class LiveStage: ObservableObject {
+    /// One instance for the app; the window previews read its album palette so they match live colors.
+    static let shared = LiveStage()
     private let np = NowPlaying.shared
     private let settings = AppSettings.shared
     private let lockSpace = LockScreenSpace()
@@ -110,7 +112,7 @@ final class LiveStage {
     private var timeline: LyricsTimeline?
     private static let sceneOverview = LyricsTimeline(songID: "scene-overview", lines: [], duration: DistrictMapStyle.ambientDuration)
     private var timelineRevision: UInt64 = 0
-    private var albumPalettes: AlbumColors.Palettes?
+    @Published private var albumPalettes: AlbumColors.Palettes?
     private enum Artwork: Equatable { case remote(URL), appleMusic(String) }
     private var artwork: Artwork?
     private var artworkTask: Task<Void, Never>?
@@ -217,10 +219,16 @@ final class LiveStage {
         return AlbumColors.palettes(from: data)
     }
 
+    /// The palette selected by the Colors panel, or nil when colours are manual. The live stage
+    /// and the main window previews both call this, so their colors match 1:1.
+    func palette(matchAlbum: Bool, match: ColorMatch) -> AlbumColors.Palette? {
+        guard matchAlbum, let albumPalettes else { return nil }
+        return albumPalettes[match]
+    }
+
     /// The album palette selected by the Colors panel, or nil when colours are manual.
     private var activeAlbumPalette: AlbumColors.Palette? {
-        guard settings.matchAlbum, let palettes = albumPalettes else { return nil }
-        return palettes[settings.colorMatch]
+        palette(matchAlbum: settings.matchAlbum, match: settings.colorMatch)
     }
 
     /// The colours the styles draw with right now.
