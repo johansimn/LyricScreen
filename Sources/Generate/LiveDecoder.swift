@@ -1,5 +1,50 @@
 import Foundation
 
+/// Cleaning for final recognizer results. Final words are confirmed lyric cues, so this drops
+/// isolated low-confidence tokens, long low-confidence filler repeats, and words that overlap an
+/// earlier final. Kept words are shifted forward to stay monotonic. It is Foundation-only so
+/// `tools/livetest` can exercise it offline.
+enum FinalWords {
+    /// `lastEnd` is the start of the last emitted final word plus a small step. It is updated in
+    /// place so calls for consecutive final results stay ordered.
+    static func filter(_ words: [GenWord], after lastEnd: inout Double) -> [GenWord] {
+        guard !words.isEmpty else { return [] }
+        var kept: [GenWord] = []
+        kept.reserveCapacity(words.count)
+        var i = 0
+        while i < words.count {
+            let norm = VolatileTracker.cleanNorm(words[i].text)
+            var j = i + 1
+            while j < words.count && !norm.isEmpty && VolatileTracker.cleanNorm(words[j].text) == norm {
+                j += 1
+            }
+            let runLen = j - i
+            let runMaxConf = words[i..<j].map(\.confidence).max() ?? 1
+            if runLen >= 4 && runMaxConf < 0.34 {
+                i = j
+                continue
+            }
+            for k in i..<j {
+                let w = words[k]
+                if w.confidence < 0.08 { continue }
+                kept.append(w)
+            }
+            i = j
+        }
+        var out: [GenWord] = []
+        out.reserveCapacity(kept.count)
+        for w in kept {
+            if w.start < lastEnd - 0.12 { continue }
+            let clampedStart = max(w.start, lastEnd)
+            let clampedEnd = max(clampedStart + 0.035, w.end)
+            let adjusted = GenWord(text: w.text, start: clampedStart, end: clampedEnd, confidence: w.confidence)
+            out.append(adjusted)
+            lastEnd = adjusted.start + 0.01
+        }
+        return out
+    }
+}
+
 /// Real-time decoder for volatile recognizer text. It aligns each partial transcript against the
 /// active utterance, keeps already shown words stable, and stamps newly revealed words near the
 /// audio that was just fed. It is Foundation-only so `tools/livetest` can exercise it offline.

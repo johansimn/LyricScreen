@@ -8,19 +8,26 @@ need a macOS 26 / Xcode run.
 ## What is already verified on Linux
 
 - `tools/fxtest` pure logic (line hand-off, Liquid Glass lens timing): **90 checks passed**.
-- `tools/livetest` pure decoder and caption queues (`VolatileTracker` + `LiveCaptions`):
-  **107 checks passed**.
+- `tools/livetest` pure decoder, speech post-processing and caption queues: **7,249 checks
+  passed**. This includes a deterministic simulated speech stream (24 phrases, 199 volatile
+  drafts, wrong drafts, beam shortenings, retractions and finals) and direct tests of
+  `VolatileTracker`, `FinalWords.filter`, `TranscriptTiming` and `LiveCaptions`.
 - All `Sources/**/*.swift` files parse with `swiftc -parse -swift-version 5`.
 - Liquid Glass / Halo / Spatial effect files typecheck with `-warnings-as-errors` against
   local SwiftUI stubs.
+- The `NSLock.withLock` call shape used by `GenTranscriber` for `FinalWords.filter` was
+  typechecked against Linux Foundation.
 - `tools/livetest.sh`, `tools/fxtest.sh` and existing scripts were only read for syntax;
   they were not run with zsh.
 - `git diff --check` is clean.
 
-## Latest changes in this pass
+## Latest changes
 
-- `Sources/Generate/LiveDecoder.swift` (new): `VolatileTracker`, moved out of
-  `GenTranscriber.swift` so it is Foundation-only and testable.
+First commit `806b837` pushed this handoff and the decoder changes to GitHub before the
+follow-up work below.
+
+- `Sources/Generate/LiveDecoder.swift` (new): `VolatileTracker` and `FinalWords` are
+  Foundation-only and testable, moved out of `GenTranscriber.swift`.
   - New volatile words are timed near `fedSeconds - recognitionLag` (0.18 s), not glued
     to the previous word's end. A pause therefore starts the next word near the new audio,
     and a multi-word burst spreads back over the recent window with gaps 0.05-0.26 s.
@@ -28,13 +35,17 @@ need a macOS 26 / Xcode run.
     prefix; a final resets the tracker through the final end.
   - Removed dead burst state (`burstAnchor`, `prevBurstFed`, `burstFed`, `burstStartIndex`).
   - `GenTranscriber.resultsTask` now reads `fedSeconds` under the same lock as the tracker
-    update.
-- `Sources/Generate/LiveCaptions.swift`: a volatile draft that matches a confirmed word no
-  longer rewrites that word's text or audio times. Only a final result can repair a
-  confirmed word. This was found and covered by the new livetest cases.
+    update, and filters final words under the lock through `FinalWords.filter`.
+- `Sources/Generate/LiveCaptions.swift`:
+  - A volatile draft that matches a confirmed word no longer rewrites that word's text or
+    audio times. Only a final result can repair a confirmed word.
+  - Consecutive omitted words inserted by a final keep their incoming order (stable sort).
+  - Catch-up spacing counts only words actually scheduled, so skipped echo duplicates do
+    not delay the rest of a burst.
 - `tools/livetest.sh` + `tools/livetest/main.swift` + `tools/livetest/Support.swift`
-  (new): offline tests for the decoder and caption queue. `Support.swift` only provides a
-  stand-in `FrameDemand` for the standalone test compile; it is not in the app build.
+  (new): offline tests for the decoder, final-word filter, transcript fragment timing,
+  caption queue and a simulated volatile/final speech stream. `Support.swift` only provides
+  a stand-in `FrameDemand` for the standalone test compile; it is not in the app build.
 
 ## 1. First check: build the real app
 
@@ -44,8 +55,8 @@ Linux could not compile the real targets or link the app.
 2. Fix any compile errors in the files changed on Linux:
    - `Sources/Generate/LiveDecoder.swift` (new file; `build.sh` should pick it up with
      `Sources`, but confirm it is in the compile list if the script enumerates files).
-   - `Sources/Generate/GenTranscriber.swift` (old private tracker removed; new call site
-     uses the shared lock).
+   - `Sources/Generate/GenTranscriber.swift` (old private tracker and final filter removed;
+     both now come from `LiveDecoder.swift` and are called under the shared lock).
    - `Sources/Generate/LiveCaptions.swift` (confirmed-word guard).
    - `Sources/Generate/GenTiming.swift`, `Sources/Core/Lyrics.swift` (unchanged here).
    - `Sources/UI/StagePreview.swift`, `Sources/App/main.swift` (Preview freeze).
@@ -126,10 +137,14 @@ volatile/final behavior are not. Do a real session with music or speech:
 
 ## 4. Other known limits / follow-ups
 
-- `LiveCaptions` alignment heuristics and DP scoring are now partly covered by offline tests,
-  but real correction/insertion cases depend on Speech output and may need tuning.
-- `GenTranscriber.filterFinalWords` heuristics (dedupe, overlap, minimum length) are still
-  unverified against real finals.
+- `LiveCaptions` alignment heuristics and DP scoring are now covered by offline tests and a
+  simulated stream, but real correction/insertion cases depend on Speech output and may
+  need tuning.
+- `FinalWords.filter` heuristics (low-confidence drops, filler repeats, overlap clamping)
+  are tested offline against synthetic finals; real Speech confidence values and timings
+  are still unverified.
+- `TranscriptTiming.words` is tested with timed, un-timed, punctuation and zero-duration
+  fragments; the `SpeechTranscriber.Result` adapter around it is still unverified.
 - `GenPipeline` onset snapping and final-timing paths were not exercised here.
 - `StagePreview.swift` and `App/main.swift` were not typechecked against real SwiftUI/AppKit
   on Linux; only parsed.

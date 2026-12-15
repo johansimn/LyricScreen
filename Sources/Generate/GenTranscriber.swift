@@ -60,7 +60,7 @@ final class GenTranscriber: @unchecked Sendable {
     private var bytesPerFrame = 2
     private var outRate = 16_000.0
 
-    // Shared between push and the pump, under `lock`.
+    // Shared across push, the pump and the results task, under `lock`.
     private let lock = NSLock()
     private var held = Data()                         // converted audio not yet given to the analyzer
     private var heldStart: Int64 = 0                  // analyzer frame index of held[0]
@@ -156,7 +156,9 @@ final class GenTranscriber: @unchecked Sendable {
                     guard result.isFinal || preview != nil else { continue }
                     if result.isFinal {
                         let rawWords = Self.words(of: result)
-                        let words = Self.filterFinalWords(rawWords, after: &self.lastEmittedFinalEnd, lock: self.lock)
+                        let words = self.lock.withLock {
+                            FinalWords.filter(rawWords, after: &self.lastEmittedFinalEnd)
+                        }
                         let end = result.range.end.seconds
                         self.lock.withLock {
                             if end.isFinite {
@@ -387,46 +389,6 @@ final class GenTranscriber: @unchecked Sendable {
             return TranscriptTiming.Fragment(text: piece, range: range, confidence: confidence)
         }
         return TranscriptTiming.words(fragments, in: start..<end)
-    }
-
-    private static func filterFinalWords(_ words: [GenWord], after lastEnd: inout Double, lock: NSLock) -> [GenWord] {
-        guard !words.isEmpty else { return [] }
-        // Drop ultra-low-confidence isolated hallucinations and long low-confidence filler repeats (e.g. "like, like, like...").
-        var kept: [GenWord] = []
-        kept.reserveCapacity(words.count)
-        var i = 0
-        while i < words.count {
-            let norm = VolatileTracker.cleanNorm(words[i].text)
-            var j = i + 1
-            while j < words.count && !norm.isEmpty && VolatileTracker.cleanNorm(words[j].text) == norm {
-                j += 1
-            }
-            let runLen = j - i
-            let runMaxConf = words[i..<j].map(\.confidence).max() ?? 1
-            if runLen >= 4 && runMaxConf < 0.34 {
-                i = j
-                continue
-            }
-            for k in i..<j {
-                let w = words[k]
-                if w.confidence < 0.08 { continue }
-                kept.append(w)
-            }
-            i = j
-        }
-        return lock.withLock {
-            var out: [GenWord] = []
-            out.reserveCapacity(kept.count)
-            for w in kept {
-                if w.start < lastEnd - 0.12 { continue }
-                let clampedStart = max(w.start, lastEnd)
-                let clampedEnd = max(clampedStart + 0.035, w.end)
-                let adjusted = GenWord(text: w.text, start: clampedStart, end: clampedEnd, confidence: w.confidence)
-                out.append(adjusted)
-                lastEnd = adjusted.start + 0.01
-            }
-            return out
-        }
     }
 }
 
