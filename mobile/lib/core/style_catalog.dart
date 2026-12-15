@@ -1,0 +1,87 @@
+/// The 29 LyricScreen styles, their families, descriptions and signature backdrops.
+/// Kept in the same order and wording as the macOS `StyleID` and `StagePreview.backdrop`.
+enum StyleFamily {
+  kineticType('Kinetic Type'),
+  motionScenes('Motion Scenes'),
+  phoneScreens('Phone Screens'),
+  visualizers('Visualizers');
+
+  const StyleFamily(this.title);
+  final String title;
+}
+
+enum StyleID {
+  ship('Ship', StyleFamily.kineticType, 'Words land one by one on a wall that drifts in 3D.', ['#0B1B33', '#0E4A5C', '#E07A3A']),
+  fisheye('Fisheye', StyleFamily.kineticType, 'Three words at a time, swelling through a lens.', ['#1A0B2E', '#4B1260', '#D9468F']),
+  visual('Visual', StyleFamily.kineticType, 'A centred stack with an icon beside every word that has one.', ['#14141C', '#2B2A55', '#F2B54A']),
+  fisheyeVisual('Fisheye Visual', StyleFamily.kineticType, 'Fisheye, with icons.', ['#0D0B26', '#3A1E73', '#8F7BFF']),
+  codestyle('Codestyle', StyleFamily.motionScenes, 'The lyric typed out as code under a blinking cursor.', ['#07090F', '#121A2C', '#E5484D']),
+  codestyleVisual('Codestyle Visual', StyleFamily.motionScenes, 'Codestyle, with icons.', ['#07090F', '#0F2430', '#2FC7B4']),
+  branches('Branches', StyleFamily.motionScenes, 'A line grows, and each word lights a node on it.', ['#06170F', '#0F3B27', '#7BE0AE']),
+  web('Web', StyleFamily.motionScenes, 'Each line spun into a web, one strand per word.', ['#1A1009', '#4A2A12', '#F0A33A']),
+  constellation('Constellation', StyleFamily.motionScenes, 'Each line traced across the sky, star by star.', ['#080A22', '#251B5A', '#A98BFF']),
+  typeset('Typeset', StyleFamily.motionScenes, 'Lyrics build one word at a time in a centered block of type.', ['#FBFAF7', '#EDE8DF', '#FDFCFA']),
+  typesetInverted('Typeset Inverted', StyleFamily.motionScenes, 'Light album-colored type on a dark canvas.', ['#121318', '#22242B', '#373A47']),
+  messages('Messages', StyleFamily.phoneScreens, 'The song as a message thread, a bubble per line.', ['#06122E', '#0E3B8C', '#3B8BFF']),
+  money('Money', StyleFamily.phoneScreens, 'The song as a run of payments, one per line.', ['#05170D', '#0F3D22', '#B6F04A']),
+  map('Map', StyleFamily.phoneScreens, 'A night walk through the city, with a pin for every lyric line.', ['#080809', '#141416', '#242429']),
+  japanMap('Japan 3D', StyleFamily.phoneScreens, 'Follow the lyric route in a dark, three-dimensional city.', ['#151B25', '#253142', '#235071']),
+  notifications('Notifications', StyleFamily.phoneScreens, 'Lines arrive as notifications, stacks and widgets.', ['#2A0E45', '#B0306E', '#F28A3A']),
+  aurora('Aurora', StyleFamily.visualizers, "Northern lights in the album's colours, surging on every sung word.", ['#04121A', '#0E3B4A', '#5FE3B5']),
+  ink('Ink', StyleFamily.visualizers, 'Each word blooms as a drop of ink that bleeds into the page.', ['#0E0C12', '#2A2430', '#E8584A']),
+  neon('Neon', StyleFamily.visualizers, "Glass tubes bent into the words, striking on with a flicker as they're sung.", ['#0A0710', '#1C1230', '#FF3FA4']),
+  matrix('Dot Matrix', StyleFamily.visualizers, 'A departures board of LEDs that flips to each new line.', ['#0A0A08', '#1A1810', '#FFB020']),
+  vinyl('Vinyl', StyleFamily.visualizers, "The lyrics ride a record's groove and light as they pass under the needle.", ['#120E0C', '#2B211B', '#D9A066']),
+  stardust('Stardust', StyleFamily.visualizers, 'Words condense out of drifting dust and blow away after.', ['#05061A', '#191B45', '#9DB4FF']),
+  prism('Prism', StyleFamily.visualizers, 'Each word waits split into spectrum and converges into white light when sung.', ['#07070C', '#16182A', '#7FE7FF']),
+  rain('Rain', StyleFamily.visualizers, 'Lyrics wiped onto a fogged window while the rain runs down.', ['#0B1218', '#1C2A35', '#8FB7CF']),
+  orbit('Orbit', StyleFamily.visualizers, "The words ride a tilted ring that turns each one to the front as it's sung.", ['#0B0814', '#24163C', '#FFB86B']),
+  scope('Scope', StyleFamily.visualizers, "An oscilloscope beam sweeps the line and traces every word's waveform.", ['#020A06', '#0B2216', '#4DFF9A']),
+  liquidGlass('Liquid Glass', StyleFamily.visualizers, 'A liquid-glass lens glides from word to word, magnifying each one as it lights.', ['#0B1020', '#1E2A52', '#78C8FF']),
+  halo('Halo', StyleFamily.visualizers, "Living ribbons of coloured light circle each word as it's sung.", ['#070617', '#1D1446', '#FF7AD9']),
+  spatial('Spatial', StyleFamily.visualizers, 'Glass word tiles float on a shelf and the sung word lifts into focus.', ['#07111C', '#14283E', '#7DDAFF']);
+
+  const StyleID(this.title, this.family, this.blurb, this.backdropHex);
+  final String title;
+  final StyleFamily family;
+  final String blurb;
+  final List<String> backdropHex;
+
+  bool get isMap => this == StyleID.map || this == StyleID.japanMap;
+  bool get drawsWithoutLyrics => this == StyleID.japanMap;
+
+  static StyleID fromName(String name) =>
+      StyleID.values.firstWhere((s) => s.name == name, orElse: () => StyleID.visual);
+}
+
+enum LyricFontChoice {
+  sfPro('SF Pro'),
+  sfRounded('SF Rounded'),
+  newYork('New York'),
+  helvetica('Helvetica Neue'),
+  avenir('Avenir Next'),
+  futura('Futura'),
+  didot('Didot');
+
+  const LyricFontChoice(this.title);
+  final String title;
+
+  /// Flutter font family hint. Uses system fonts where available and falls back gracefully.
+  String? get family => switch (this) {
+        LyricFontChoice.sfPro => null,
+        LyricFontChoice.sfRounded => 'SF Pro Rounded',
+        LyricFontChoice.newYork => 'New York',
+        LyricFontChoice.helvetica => 'Helvetica Neue',
+        LyricFontChoice.avenir => 'Avenir Next',
+        LyricFontChoice.futura => 'Futura',
+        LyricFontChoice.didot => 'Didot',
+      };
+
+  static LyricFontChoice fromName(String name) =>
+      LyricFontChoice.values.firstWhere((f) => f.name == name, orElse: () => LyricFontChoice.sfPro);
+}
+
+int colorFromHex(String hex) {
+  final s = hex.replaceFirst('#', '');
+  return int.parse('FF$s', radix: 16);
+}

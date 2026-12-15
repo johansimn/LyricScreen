@@ -109,7 +109,7 @@ final class LyricsClock {
         } else {
             coarseReadings.removeAll(keepingCapacity: true)
         }
-        let quantum = wholeSecondRun >= 3 ? 1.0 : 0.0
+        let quantum = wholeSecondRun >= 2 ? 1.0 : 0.0
 
         func snap(_ result: ClockUpdate = .snapped) -> ClockUpdate {
             let previous = anchor.settledSongTime(atHost: host)
@@ -118,7 +118,11 @@ final class LyricsClock {
             if forceSnap || !hasReading || max(position - previous, previous - upper) > 1.25 + uncertainty {
                 captureEpoch &+= 1
             }
-            anchor = PlaybackAnchor(songTime: position, hostTime: host,
+            // A floored whole-second position spans [position, position + 1); snap a quarter in so
+            // the worst-case error is at most 0.75 s, while most phases stay slightly behind the
+            // player and still converge as the next floor reading crosses the clock.
+            let snapped = playing && quantum > 0 ? position + 0.25 : position
+            anchor = PlaybackAnchor(songTime: snapped, hostTime: host,
                                     rate: playing ? 1 : 0, slewRate: 1, slewEnd: host)
             suspect = nil
             coarseReadings.removeAll(keepingCapacity: true)
@@ -136,6 +140,7 @@ final class LyricsClock {
             let ahead = shown - position                  // > 0: we ran on past the pause point
             if wasPlaying {
                 suspect = nil
+                coarseReadings.removeAll(keepingCapacity: true)
                 pausedPosition = position
                 guard ahead >= -0.05, ahead <= quantum + Self.holdLimit else { return snap(.stopped) }
                 anchor = PlaybackAnchor(songTime: max(shown, position), hostTime: now, rate: 0)
@@ -154,6 +159,7 @@ final class LyricsClock {
         // Resume: start from the frozen time; if that is ahead of the player, hold until it catches up.
         if !wasPlaying {
             suspect = nil
+            coarseReadings.removeAll(keepingCapacity: true)
             let frozen = anchor.songTime
             let projected = position + now - host
             let target = min(max(frozen, projected), projected + quantum)
@@ -183,7 +189,11 @@ final class LyricsClock {
         }
         let band = Self.deadBand + uncertainty
         if lo - band <= 0, hi + band >= 0 { suspect = nil; return .unchanged }
-        let seekish = rawLo > Self.snapForward || rawHi < -Self.holdLimit
+        // A whole-second floor reading spans a full second; only call it a seek when even that
+        // uncertainty cannot explain the move. Smaller misses slew smoothly instead of snapping.
+        let seekish = quantum > 0
+            ? lo > Self.snapForward + 0.5 || hi < -Self.holdLimit - 0.5
+            : rawLo > Self.snapForward || rawHi < -Self.holdLimit
         let nudged = lo > 0 ? lo + min(quantum, 0.1) / 2 : hi - min(quantum, 0.1) / 2
         let error = seekish ? (rawLo > 0 ? rawLo : rawHi) : nudged
         let reading = (error, host, uncertainty, seekish)

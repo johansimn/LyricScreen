@@ -32,6 +32,22 @@ You need **macOS 26 (Tahoe) or newer** and **Spotify** or **Apple Music**.
    paid Apple developer account. Click Done, open **System Settings → Privacy & Security**, scroll
    down and click **Open Anyway** next to LyricScreen. You only do this once.
 
+## Mobile (Android and iOS)
+
+A Flutter companion app lives in [`mobile/`](mobile/README.md). It adapts all 29 styles for phones,
+with word-by-word demo playback, LRCLIB search and cache, line-to-word timing, and True Match /
+Vibrant album palettes with the same readability floor.
+
+- **Android:** the debug APK builds and 62 tests pass. Build it with
+  `cd mobile && flutter build apk --debug`.
+- **iOS:** the Flutter iOS project is included, but it was not built here because this Mac has no
+  full Xcode. Build it on a Mac with Xcode: `cd mobile && flutter build ios --no-codesign`.
+- **Platform limits:** iOS cannot draw over other apps or capture Spotify/Apple Music audio.
+  Android system media sync is not enabled yet. The mobile app is a standalone lyric player and
+  LRCLIB browser, not a system-wide overlay.
+
+See [`mobile/README.md`](mobile/README.md) for the full feature list and tests.
+
 ## Using it
 
 - Open LyricScreen. The first time, it walks you through connecting your player (macOS asks once per
@@ -132,6 +148,7 @@ tools/clocksim.sh                           # song-clock simulator: jitter, seek
 tools/gentest.sh                            # auto-lyrics alignment, timing, coverage and store checks
 tools/fxtest.sh                             # new Visualizers: line hand-off and Liquid Glass lens timing
 tools/palettetest.sh                        # True Match / Vibrant palette contrast, hue and opacity checks
+tools/timingtest.sh                         # clock slew, seek, pause and onset timing checks
 ```
 
 `build.sh` uses the macOS 26.5 SDK: in the 27 SDK, SwiftUI's `@State` is a macro whose plugin ships
