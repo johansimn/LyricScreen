@@ -67,6 +67,9 @@ final class LiveCaptions {
                 let slot = candSlots[ci]
                 let v = valid[ii]
                 var existing = changed[slot.line].words[slot.word]
+                // A volatile draft may match a confirmed word, but it must not rewrite it.
+                // Only a final result can repair a confirmed word's text or audio times.
+                if existing.confirmed, !final { continue }
                 if existing.text != v.text || (final && !existing.confirmed) { touched = true }
                 existing.text = v.text
                 existing.audio = v
