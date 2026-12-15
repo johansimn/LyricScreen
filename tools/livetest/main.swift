@@ -133,6 +133,74 @@ for n in 1...stream.count {
     previous = out
 }
 
+// MARK: - Speech result post-processing: final words and transcript timing
+
+// 14. Final word filter drops very low-confidence words and long low-confidence filler runs.
+var finalEnd = -0.5
+let filtered = FinalWords.filter([
+    GenWord(text: "hello", start: 1.0, end: 1.2, confidence: 0.9),
+    GenWord(text: "noise", start: 1.3, end: 1.4, confidence: 0.05),
+    GenWord(text: "like", start: 1.5, end: 1.6, confidence: 0.2),
+    GenWord(text: "like", start: 1.7, end: 1.8, confidence: 0.25),
+    GenWord(text: "like", start: 1.9, end: 2.0, confidence: 0.15),
+    GenWord(text: "like", start: 2.1, end: 2.2, confidence: 0.3),
+    GenWord(text: "world", start: 2.3, end: 2.5, confidence: 0.8)
+], after: &finalEnd)
+check(filtered.map(\.text) == ["hello", "world"], "final filter removes low-confidence noise and filler runs")
+check(abs(finalEnd - (2.3 + 0.01)) < 1e-9, "final filter tracks the last emitted word start")
+
+// 15. Real repeated lyrics with enough confidence stay; short low-confidence repeats stay too.
+var repeatEnd = -0.5
+let repeats = FinalWords.filter([
+    GenWord(text: "la", start: 0.2, end: 0.3, confidence: 0.8),
+    GenWord(text: "la", start: 0.4, end: 0.5, confidence: 0.8),
+    GenWord(text: "la", start: 0.6, end: 0.7, confidence: 0.8),
+    GenWord(text: "la", start: 0.8, end: 0.9, confidence: 0.8),
+    GenWord(text: "oh", start: 1.0, end: 1.1, confidence: 0.2),
+    GenWord(text: "oh", start: 1.2, end: 1.3, confidence: 0.2),
+    GenWord(text: "oh", start: 1.4, end: 1.5, confidence: 0.2)
+], after: &repeatEnd)
+check(repeats.map(\.text) == ["la", "la", "la", "la", "oh", "oh", "oh"], "final filter keeps sung repeats")
+
+// 16. Final filter drops words overlapping the previous final and clamps late-but-overlapping starts.
+var overlapEnd = 1.0
+let overlaps = FinalWords.filter([
+    GenWord(text: "stale", start: 0.5, end: 0.8, confidence: 0.9),
+    GenWord(text: "edge", start: 0.95, end: 1.05, confidence: 0.9),
+    GenWord(text: "next", start: 1.005, end: 1.2, confidence: 0.9)
+], after: &overlapEnd)
+check(overlaps.map(\.text) == ["edge", "next"], "final filter drops stale overlap and keeps edge words")
+if overlaps.count == 2 {
+    check(overlaps[0].start == 1.0 && overlaps[0].end == 1.05, "edge word is clamped to the previous final end")
+    check(overlaps[1].start == 1.01 && overlaps[1].end == 1.2, "next word start is clamped monotonic")
+}
+
+// 17. TranscriptTiming splits timed runs into words, keeps punctuation, and times un-timed runs.
+let timed = TranscriptTiming.words([
+    .init(text: "Hello world", range: 1.0..<2.0, confidence: 0.9),
+    .init(text: ",", range: nil, confidence: 0.9),
+    .init(text: "again", range: 2.5..<3.0, confidence: 0.8)
+], in: 1.0..<3.2)
+check(timed.map(\.text) == ["Hello", "world,", "again"], "timed runs keep punctuation with the previous word")
+if timed.count == 3 {
+    check(abs(timed[0].start - 1.0) < 1e-9 && abs(timed[0].end - 1.5) < 1e-9, "long word gets proportional time")
+    check(abs(timed[1].start - 1.5) < 1e-9 && abs(timed[1].end - 2.0) < 1e-9, "short word gets proportional time")
+    check(timed[2].start >= 2.0, "pending punctuation does not push the next run backward")
+}
+let untimed = TranscriptTiming.words([
+    .init(text: "bare", range: nil, confidence: 0.7),
+    .init(text: "words", range: nil, confidence: 0.7)
+], in: 4.0..<5.0)
+check(untimed.map(\.text) == ["bare", "words"], "un-timed trailing words are still emitted")
+if untimed.count == 2 {
+    check(untimed[0].start >= 4.0 && untimed[1].end <= 5.0 && untimed[0].start < untimed[1].start, "un-timed words fit inside the result range")
+}
+let zeroRange = TranscriptTiming.words([.init(text: "nothing", range: 1.0..<1.0, confidence: 1)], in: 1.0..<2.0)
+check(zeroRange.count == 1 && zeroRange[0].start == 1.0 && zeroRange[0].end == 2.0,
+      "zero-duration timed fragment falls back to the result span")
+let noFragments = TranscriptTiming.words([], in: 1.0..<2.0)
+check(noFragments.isEmpty, "empty transcript has no words")
+
 // MARK: - LiveCaptions: volatile drafts and final repairs
 
 @MainActor func liveCaptionTests() {
@@ -181,6 +249,26 @@ for n in 1...stream.count {
     check(repeatOK, "shrunk volatile draft updates the line")
     check(c4.lines.flatMap(\.words).map(\.text) == ["one", "two"], "provisional tail is removed without duplicates")
 
+    // 12b. Consecutive omitted words inserted by a final keep their incoming order.
+    let c6 = LiveCaptions()
+    _ = c6.append([GenWord(text: "start", start: 0.5, end: 0.65), GenWord(text: "end", start: 0.95, end: 1.1)], at: 1.2)
+    _ = c6.append([GenWord(text: "start", start: 0.5, end: 0.65), GenWord(text: "one", start: 0.68, end: 0.78),
+                   GenWord(text: "two", start: 0.8, end: 0.9), GenWord(text: "end", start: 0.95, end: 1.1)], at: 1.3, final: true)
+    let c6Words = c6.lines.flatMap(\.words)
+    check(c6Words.map(\.text) == ["start", "one", "two", "end"], "final inserts two omitted words in order")
+    check(c6Words.allSatisfy(\.confirmed), "both inserted words are confirmed")
+
+    // 12c. A batch of overdue words is caught up inside a short window.
+    let c7 = LiveCaptions()
+    _ = c7.append([GenWord(text: "one", start: 0.2, end: 0.35), GenWord(text: "two", start: 0.45, end: 0.6),
+                   GenWord(text: "three", start: 0.7, end: 0.85)], at: 5.0)
+    let c7Words = c7.lines.flatMap(\.words)
+    check(c7Words.count == 3, "overdue batch shows every word")
+    if c7Words.count == 3 {
+        check(c7Words[0].start >= 5.0 && c7Words[2].start <= 5.10, "overdue batch starts now and finishes inside 0.1 s")
+        check(c7Words[0].start < c7Words[1].start && c7Words[1].start < c7Words[2].start, "overdue batch keeps display order")
+    }
+
     // 13. A long audio gap starts a new caption line, scheduled at the arrival time.
     let c5 = LiveCaptions()
     _ = c5.append([GenWord(text: "one", start: 0.5, end: 0.65)], at: 1.0)
@@ -192,7 +280,133 @@ for n in 1...stream.count {
     }
 }
 
-MainActor.assumeIsolated { liveCaptionTests() }
+// MARK: - Simulated speech stream (tracker + caption queue)
+
+struct TestLCG {
+    var state: UInt64
+    mutating func next() -> Double {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return Double(state >> 11) / Double(1 << 53)
+    }
+}
+
+@MainActor func speechStreamSimulation() {
+    let hostOrigin = 2000.0
+    let outputLatency = 0.20
+    let lead = 0.05
+    let heardAt = hostOrigin + outputLatency - lead
+    let pool = ["we", "were", "dancing", "in", "the", "dark", "love", "light",
+                "ooh", "yeah", "la", "night", "falling", "stars", "hold", "on"]
+    let captions = LiveCaptions()
+    var tracker = VolatileTracker()
+    var rng = TestLCG(state: 0x5EED1234)
+    var previousEnd = 0.2
+    var draftCount = 0
+
+    func placed(_ words: [GenWord]) -> [GenWord] {
+        words.map { GenWord(text: $0.text, start: heardAt + $0.start, end: heardAt + $0.end, confidence: $0.confidence) }
+    }
+    func invariants(_ stage: String) {
+        let all = captions.lines.flatMap(\.words)
+        let ids = all.map(\.id)
+        check(Set(ids).count == ids.count, "\(stage): word IDs are unique")
+        check(captions.lines.count <= 4, "\(stage): visible lines are bounded (got \(captions.lines.count))")
+        var lastAudio = -Double.infinity
+        var lastLineStart = -Double.infinity
+        for (li, line) in captions.lines.enumerated() {
+            check(!line.words.isEmpty, "\(stage): line \(li) is not empty")
+            if let first = line.words.first {
+                check(line.start == first.start, "\(stage): line \(li) starts at its first word")
+            }
+            check(line.start >= lastLineStart, "\(stage): line \(li) is ordered after the previous line")
+            lastLineStart = line.start
+            for (wi, word) in line.words.enumerated() {
+                check(word.start.isFinite && word.end.isFinite && word.end > word.start,
+                      "\(stage): word \(li)/\(wi) has a finite positive display span")
+                check(word.audio.start.isFinite && word.audio.end > word.audio.start,
+                      "\(stage): word \(li)/\(wi) has finite audio times")
+                check(word.audio.start >= lastAudio - 1e-9,
+                      "\(stage): word \(li)/\(wi) audio time is ordered (\(fmt(word.audio.start)) after \(fmt(lastAudio)))")
+                lastAudio = word.audio.start
+            }
+        }
+    }
+
+    let phraseCount = 24
+    for phraseIndex in 0..<phraseCount {
+        let pause = 0.5 + rng.next() * 1.5
+        let phraseStart = previousEnd + pause
+        let count = 3 + Int(rng.next() * 2.999) // 3...5 words; keeps the phrase inside the 4 s window
+        var words: [GenWord] = []
+        var t = phraseStart + 0.1
+        for _ in 0..<count {
+            let text = pool[Int(rng.next() * Double(pool.count)) % pool.count]
+            let dur = 0.18 + rng.next() * 0.12
+            words.append(GenWord(text: text, start: t, end: t + dur, confidence: 0.8))
+            t += dur + 0.10 + rng.next() * 0.25
+        }
+        let phraseEnd = words.last!.end
+        let finalThrough = phraseEnd + 0.45
+
+        var fed = phraseStart + 0.12
+        var stepCount = 0
+        while fed <= phraseEnd + 0.35 {
+            let revealed = words.filter { $0.start + 0.18 <= fed }
+            if !revealed.isEmpty {
+                var texts = revealed.map(\.text)
+                let r = rng.next()
+                if texts.count >= 3 && r < 0.10 {
+                    texts.removeLast() // partial retraction/truncation
+                } else if texts.count >= 2 && r < 0.27 {
+                    texts[texts.count - 1] = texts.last == "ooh" ? "yeah" : "ooh" // wrong draft
+                } else if let last = texts.last, last.count >= 3, r < 0.42 {
+                    texts[texts.count - 1] = String(last.prefix(max(1, last.count / 2))) // beam shortening
+                }
+                let partial = texts.joined(separator: " ")
+                let now = hostOrigin + fed + 0.05
+                let tracked = tracker.update(text: partial, rangeStart: phraseStart, fedSeconds: fed)
+                check(!tracked.isEmpty, "phrase \(phraseIndex) step \(stepCount): tracker returned words")
+                for (i, word) in tracked.enumerated() where i < words.count {
+                    check(abs(word.start - words[i].start) < 1.0,
+                          "phrase \(phraseIndex) step \(stepCount): word \(i) start \(fmt(word.start)) stays near true \(fmt(words[i].start))")
+                    check(word.start <= fed + 0.05,
+                          "phrase \(phraseIndex) step \(stepCount): word \(i) is not ahead of fed audio")
+                }
+                if !tracked.isEmpty {
+                    let ok = captions.append(placed(tracked), at: now, final: false)
+                    check(ok || stepCount > 0, "phrase \(phraseIndex) step \(stepCount): caption accepted draft")
+                }
+                invariants("phrase \(phraseIndex) step \(stepCount) volatile")
+                draftCount += 1
+                stepCount += 1
+            }
+            fed += 0.22
+        }
+
+        // Final result: true words and times. It must settle the visible phrase exactly.
+        tracker.reset(through: finalThrough)
+        let finalNow = hostOrigin + finalThrough + 0.10
+        let accepted = captions.append(placed(words), at: finalNow, final: true)
+        check(accepted, "phrase \(phraseIndex): final caption accepted")
+        invariants("phrase \(phraseIndex) final")
+
+        let lo = heardAt + phraseStart - 0.2
+        let hi = heardAt + phraseEnd + 0.7
+        let shown = captions.lines.flatMap(\.words).filter {
+            $0.confirmed && $0.audio.start >= lo && $0.audio.start <= hi
+        }
+        check(shown.map(\.text) == words.map(\.text),
+              "phrase \(phraseIndex): final shows exact words once\n  want \(words.map(\.text))\n  got  \(shown.map(\.text))")
+        check(shown.allSatisfy(\.confirmed), "phrase \(phraseIndex): phrase words are confirmed")
+        previousEnd = finalThrough
+    }
+    print("livetest simulation: \(phraseCount) phrases, \(draftCount) volatile drafts settled")
+}
+
+MainActor.assumeIsolated {
+    liveCaptionTests()
+    speechStreamSimulation()
+}
 
 print(failures == 0 ? "livetest: \(checks) checks passed" : "livetest: \(failures) of \(checks) checks FAILED")
 exit(failures == 0 ? 0 : 1)
