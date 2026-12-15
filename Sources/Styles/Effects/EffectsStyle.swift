@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Visualizers family as one LyricStyle: `kind` picks the effect. All ten share the layout in
+/// The Visualizers family as one LyricStyle: `kind` picks the effect. All share the layout in
 /// EffectKit and draw into a single Canvas, as a pure function of song time.
 ///
 /// Standards every effect meets:
@@ -25,6 +25,9 @@ struct EffectsStyle: LyricStyle {
         case .rain: return EffectBuilder.build(kind, tl, env: env, options: RainFX.options, spans: RainFX.spans)
         case .orbit: return EffectBuilder.build(kind, tl, env: env, options: OrbitFX.options, spans: OrbitFX.spans)
         case .scope: return EffectBuilder.build(kind, tl, env: env, options: ScopeFX.options, spans: ScopeFX.spans)
+        case .liquidGlass: return EffectBuilder.build(kind, tl, env: env, options: LiquidGlassFX.options, spans: LiquidGlassFX.spans)
+        case .halo: return EffectBuilder.build(kind, tl, env: env, options: HaloFX.options, spans: HaloFX.spans)
+        case .spatial: return EffectBuilder.build(kind, tl, env: env, options: SpatialFX.options, spans: SpatialFX.spans)
         }
     }
 
@@ -42,14 +45,17 @@ struct EffectsStyle: LyricStyle {
             case .rain: RainFX.draw(p, t: t, env: env, ctx: &ctx)
             case .orbit: OrbitFX.draw(p, t: t, env: env, ctx: &ctx)
             case .scope: ScopeFX.draw(p, t: t, env: env, ctx: &ctx)
+            case .liquidGlass: LiquidGlassFX.draw(p, t: t, env: env, ctx: &ctx)
+            case .halo: HaloFX.draw(p, t: t, env: env, ctx: &ctx)
+            case .spatial: SpatialFX.draw(p, t: t, env: env, ctx: &ctx)
             }
         }
         .frame(width: env.canvas.width, height: env.canvas.height)
     }
 
     func demand(_ p: EffectLayout, at t: Double, env: StyleEnvironment) -> FrameDemand {
-        // Aurora, Rain and Vinyl are living scenes: they keep moving between words.
-        let ambient: Float? = kind == .aurora || kind == .rain || kind == .vinyl ? 120 : nil
+        // Aurora, Rain, Vinyl and Halo are living scenes: they keep moving between words.
+        let ambient: Float? = kind == .aurora || kind == .rain || kind == .vinyl || kind == .halo ? 120 : nil
         return EffectTiming.demand(p, at: t, ambient: ambient, reduceMotion: env.reduceMotion)
     }
 }

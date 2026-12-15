@@ -2,7 +2,7 @@
 
 Word-by-word lyrics of whatever you play in **Spotify** or **Apple Music** — in **full-screen
 desktop mode**, **floating on your desktop**, or **over your Mac's lock screen** — each word
-lighting up as it's sung, in 26 styles across 4 families.
+lighting up as it's sung, in 29 styles across 4 families.
 
 ![LyricScreen word-by-word lyrics on the macOS lock screen in Visual style](docs/media/lyricscreen-hero.png)
 
@@ -50,18 +50,22 @@ You need **macOS 26 (Tahoe) or newer** and **Spotify** or **Apple Music**.
 
 ![LyricScreen studio window, Audio Sync status popover, and Live Lyrics settings](docs/media/lyricscreen-window-and-sync.png)
 
-## The 26 styles
+## The 29 styles
 
 | Family | Styles |
 |---|---|
 | Kinetic type (4) | Ship, Fisheye, Visual, Fisheye Visual |
 | Motion scenes (7) | Codestyle, Codestyle Visual, Branches, Web, Constellation, Typeset, Typeset Inverted |
 | Phone screens (5) | Messages, Money, Map, Japan 3D (Metal Osaka relief), Notifications |
-| Visualizers (10) | Aurora, Ink, Neon, Dot Matrix, Vinyl, Stardust, Prism, Rain, Orbit, Scope |
+| Visualizers (13) | Aurora, Ink, Neon, Dot Matrix, Vinyl, Stardust, Prism, Rain, Orbit, Scope, Liquid Glass, Halo, Spatial |
 
 ![LyricScreen Kinetic Type, Motion Scenes, and Phone Screens style gallery](docs/media/lyricscreen-styles-kinetic-motion-phone.png)
 
 ![LyricScreen Visualizers gallery: Aurora, Ink, Neon, Dot Matrix, Vinyl, Stardust, Prism, Rain, Orbit, and Scope](docs/media/lyricscreen-styles-visualizers.png)
+
+The newest Visualizers are **Liquid Glass**, a magnifying capsule of glass that rides the line and
+settles on each word as it lights; **Halo**, living multi-colour ribbons that circle each sung word;
+and **Spatial**, floating glass word tiles where the sung word lifts into focus like an Apple TV row.
 
 The window previews every style with sample text, so you can browse with no
 music playing. Size, font, colors (or "match the album cover") and lock-screen options are in the

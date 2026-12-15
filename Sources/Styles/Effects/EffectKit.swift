@@ -7,6 +7,7 @@ import CoreText
 /// for demand()). Every effect is drawn in a single Canvas as a pure function of song time.
 enum EffectKind: String, Sendable, CaseIterable {
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
+    case liquidGlass, halo, spatial
 }
 
 struct EWord: Sendable {

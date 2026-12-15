@@ -10,7 +10,10 @@ KINDS = [("aurora","Aurora","Northern lights in the album's colours, surging on 
          ("prism","Prism","Each word waits split into spectrum and converges into white light when sung.", ["#07070C","#16182A","#7FE7FF"]),
          ("rain","Rain","Lyrics wiped onto a fogged window while the rain runs down.", ["#0B1218","#1C2A35","#8FB7CF"]),
          ("orbit","Orbit","The words ride a tilted ring that turns each one to the front as it's sung.", ["#0B0814","#24163C","#FFB86B"]),
-         ("scope","Scope","An oscilloscope beam sweeps the line and traces every word's waveform.", ["#020A06","#0B2216","#4DFF9A"])]
+         ("scope","Scope","An oscilloscope beam sweeps the line and traces every word's waveform.", ["#020A06","#0B2216","#4DFF9A"]),
+         ("liquidGlass","Liquid Glass","A liquid-glass lens glides from word to word, magnifying each one as it lights.", ["#0B1020","#1E2A52","#78C8FF"]),
+         ("halo","Halo","Living ribbons of coloured light circle each word as it's sung.", ["#070617","#1D1446","#FF7AD9"]),
+         ("spatial","Spatial","Glass word tiles float on a shelf and the sung word lifts into focus.", ["#07111C","#14283E","#7DDAFF"])]
 
 def patch(path, fn):
     s = open(path).read(); n = fn(s)
