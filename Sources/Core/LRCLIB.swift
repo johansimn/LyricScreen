@@ -77,7 +77,7 @@ actor LRCLIBClient {
             self.session = session
         } else {
             let config = URLSessionConfiguration.ephemeral
-            config.httpAdditionalHeaders = ["User-Agent": "Lockline/1.0 (https://github.com/johansimn)"]
+            config.httpAdditionalHeaders = ["User-Agent": "LyricScreen/1.0 (https://github.com/johansimn)"]
             config.timeoutIntervalForRequest = 8
             config.timeoutIntervalForResource = 15
             self.session = URLSession(configuration: config)

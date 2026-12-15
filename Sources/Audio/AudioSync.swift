@@ -3,7 +3,7 @@ import Combine
 import QuartzCore
 
 /// Lines the lyrics up with the actual singing. Lyric databases are hand-timed and often a few hundred
-/// milliseconds off (two copies of the same song can disagree by half a second), so Lockline listens
+/// milliseconds off (two copies of the same song can disagree by half a second), so LyricScreen listens
 /// to the player's own sound (on this Mac only; nothing is recorded or sent), finds where sung words
 /// start, and measures how far the lyric timings sit from them:
 ///   - the song's offset, as soon as several sung lines agree on it, eased into the clock;
@@ -67,7 +67,7 @@ final class AudioSync: ObservableObject {
     private var silenceBackoff = AudioSync.silenceRestart
     private static let silenceRestart = 6.0
     private var bag = Set<AnyCancellable>()
-    /// `defaults write local.lockline.app syncLog -bool YES` -> ~/Library/Logs/Lockline/sync.log
+    /// `defaults write local.lyricscreen.app syncLog -bool YES` -> ~/Library/Logs/LyricScreen/sync.log
     private var log: SyncLog? { SyncLog.shared }
 
     private init() {
@@ -393,7 +393,7 @@ final class AudioSync: ObservableObject {
 /// Runs the onset detector on its own queue and hands finished frames to the main actor in batches.
 /// Core Audio can wait for the output device during setup and teardown.
 private final class TapWorker: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "lockline.audio-tap-lifecycle", qos: .utility)
+    private let queue = DispatchQueue(label: "lyricscreen.audio-tap-lifecycle", qos: .utility)
     private var tap: PlayerTap?
 
     func start(bundleID: String, analyzer: Analyzer, completion: @escaping @Sendable (Result<Double, Error>) -> Void) {
@@ -420,7 +420,7 @@ private final class TapWorker: @unchecked Sendable {
 }
 
 private final class Analyzer: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "lockline.vocal-onsets", qos: .utility)
+    private let queue = DispatchQueue(label: "lyricscreen.vocal-onsets", qos: .utility)
     private let lock = NSLock()
     private var detector: VocalOnsets?
     private var rate = 0.0
@@ -548,7 +548,7 @@ final class PlayerPrior {
 
 // MARK: - Store
 
-/// What audio sync learned per song (and per lyric version), in ~/Library/Caches/Lockline/Sync.
+/// What audio sync learned per song (and per lyric version), in ~/Library/Caches/LyricScreen/Sync.
 enum SyncStore {
     struct Entry: Codable {
         var global: Double?
@@ -577,7 +577,7 @@ enum SyncStore {
 
     static let directory: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("Lockline/Sync", isDirectory: true)
+        let dir = base.appendingPathComponent("LyricScreen/Sync", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -610,11 +610,11 @@ final class SyncLog: @unchecked Sendable {
     private let handle: FileHandle
     static func make() -> SyncLog? {
         guard UserDefaults.standard.bool(forKey: "syncLog") else { return nil }
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Lockline", isDirectory: true)
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/LyricScreen", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("sync.log")
         if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
-        // O_APPEND: every write lands at the end even when another Lockline process appends too.
+        // O_APPEND: every write lands at the end even when another LyricScreen process appends too.
         let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
         guard fd >= 0 else { return nil }
         return SyncLog(handle: FileHandle(fileDescriptor: fd, closeOnDealloc: true))

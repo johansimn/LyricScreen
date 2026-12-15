@@ -343,7 +343,7 @@ final class LiveStage {
             guard let denied = PlayerKind.allCases.first(where: { np.status[$0]?.accessDenied == true }) else {
                 return .waitingForPlayback
             }
-            return .status("Allow Lockline to read \(denied.title) in System Settings.")
+            return .status("Allow LyricScreen to read \(denied.title) in System Settings.")
         }
         switch np.lyricsState {
         case .idle, .loading: return .status("Looking for lyrics…")

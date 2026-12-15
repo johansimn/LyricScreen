@@ -16,7 +16,7 @@ final class GenPipeline: @unchecked Sendable {
     /// The recognizer's starts sit this much late on average (gentest: median raw error).
     static let defaultBias = 0.0
 
-    private let queue = DispatchQueue(label: "lockline.generate.pipeline", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "lyricscreen.generate.pipeline", qos: .userInitiated)
     private let onsetDetector: VocalOnsets
     private var onsets = OnsetCurve()
     private var captured = 0                  // input samples pushed

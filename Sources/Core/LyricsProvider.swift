@@ -19,7 +19,7 @@ actor LyricsProvider {
     init(client: LRCLIBClient = LRCLIBClient(), cacheDirectory: URL? = nil) {
         self.client = client
         cacheDir = cacheDirectory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Lockline/Lyrics", isDirectory: true)
+            .appendingPathComponent("LyricScreen/Lyrics", isDirectory: true)
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
     }
 

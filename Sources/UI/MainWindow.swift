@@ -32,7 +32,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             w.contentView = host
             clock.attach(to: host)
             w.center()
-            w.setFrameAutosaveName("LocklineMain")
+            w.setFrameAutosaveName("LyricScreenMain")
             window = w
             self.clock = clock
         }

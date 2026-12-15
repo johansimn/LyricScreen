@@ -77,8 +77,8 @@ struct PlayerStatusView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 check(s.running, "\(kind.title) is open",
-                      detail: playerInstalled(kind) ? "Lockline follows it while it runs." : "\(kind.title) isn't installed on this Mac.")
-                check(s.running && !s.accessDenied, "Lockline can read what's playing",
+                      detail: playerInstalled(kind) ? "LyricScreen follows it while it runs." : "\(kind.title) isn't installed on this Mac.")
+                check(s.running && !s.accessDenied, "LyricScreen can read what's playing",
                       detail: s.accessDenied ? "Access was turned down. Use “Ask for permission again” below." : nil)
                 check(s.track != nil, s.track.map { "\(s.playing ? "Playing" : "Paused") “\($0.title)”" } ?? "Nothing playing",
                       detail: s.track?.artist)
@@ -197,7 +197,7 @@ struct PlayerStatusView: View {
         case .remembered(let lag):
             return (String(format: "Using this song's timing from last time (%+.2f s).", -lag), latency, false)
         case .noAudio:
-            return ("Lockline can't hear the music. Allow it under Screen & System Audio Recording.", nil, true)
+            return ("LyricScreen can't hear the music. Allow it under Screen & System Audio Recording.", nil, true)
         case .unavailable:
             return ("This player's sound can't be heard right now.", latency, true)
         }
@@ -217,11 +217,11 @@ struct PlayerStatusView: View {
         .labelStyle(.iconOnly)
     }
 
-    /// Clears Lockline's Automation access (for both players: macOS stores it per app) and asks again.
+    /// Clears LyricScreen's Automation access (for both players: macOS stores it per app) and asks again.
     private func askAgain() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        p.arguments = ["reset", "AppleEvents", Bundle.main.bundleIdentifier ?? "local.lockline.app"]
+        p.arguments = ["reset", "AppleEvents", Bundle.main.bundleIdentifier ?? "local.lyricscreen.app"]
         try? p.run()
         p.waitUntilExit()
         np.requestPermission(kind)

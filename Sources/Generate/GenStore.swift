@@ -16,7 +16,7 @@ actor GenStore {
 
     init(directory: URL? = nil) {
         self.directory = directory ?? URL.applicationSupportDirectory
-            .appending(path: "Lockline/GeneratedLyrics", directoryHint: .isDirectory)
+            .appending(path: "LyricScreen/GeneratedLyrics", directoryHint: .isDirectory)
     }
 
     func load(_ track: TrackInfo) -> Lyrics? {

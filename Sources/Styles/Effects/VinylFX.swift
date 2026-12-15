@@ -110,7 +110,7 @@ enum VinylFX {
                                                                     center: CGPoint(x: C.x - 2 * u, y: C.y - 2 * u), startRadius: 0, endRadius: labelR * 0.12))
         ctx.fill(FX.circle(C, labelR * 0.05), with: .color(.black))
         // Printing on the label, turning with the record.
-        let print = "LOCKLINE  ·  SIDE A  ·  33⅓ RPM  ·  STEREO  ·  "
+        let print = "LYRICSCREEN  ·  SIDE A  ·  33⅓ RPM  ·  STEREO  ·  "
         let chars = Array(print)
         let printR = labelR * 0.84
         let printFont = Font.system(size: max(5, labelR * 0.085), weight: .semibold)
@@ -125,7 +125,7 @@ enum VinylFX {
         var titleCtx = ctx
         titleCtx.translateBy(x: C.x, y: C.y)
         titleCtx.rotate(by: .radians(spin))
-        titleCtx.draw(Text("LOCKLINE").font(.system(size: max(6, labelR * 0.17), weight: .heavy)).tracking(labelR * 0.012)
+        titleCtx.draw(Text("LYRICSCREEN").font(.system(size: max(6, labelR * 0.17), weight: .heavy)).tracking(labelR * 0.012)
                         .foregroundColor(ink.alpha(0.85).color), at: CGPoint(x: 0, y: -labelR * 0.36), anchor: .center)
 
         // Lyrics in the groove. Arc position 0 is the stylus; words arrive from the right.

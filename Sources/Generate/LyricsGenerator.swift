@@ -268,7 +268,7 @@ final class LyricsGenerator: ObservableObject {
             return
         }
         let tap = PlayerTap(bundleID: source.bundle, processes: selected)
-        let worker = tapWorkers[source.bundle] ?? DispatchQueue(label: "lockline.generate.tap-control", qos: .userInitiated)
+        let worker = tapWorkers[source.bundle] ?? DispatchQueue(label: "lyricscreen.generate.tap-control", qos: .userInitiated)
         tapWorkers[source.bundle] = worker
         let receiver = Mutex(StartupAudio())
         let consume: @Sendable ([Float], Double, Double) -> Void = { samples, host, rate in

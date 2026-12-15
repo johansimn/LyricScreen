@@ -33,7 +33,7 @@ enum GenAudioApps {
         }
     }
 
-    /// Apps producing sound now (kAudioProcessPropertyIsRunningOutput), Lockline excluded, helper
+    /// Apps producing sound now (kAudioProcessPropertyIsRunningOutput), LyricScreen excluded, helper
     /// processes folded into their app. Safari's (and every WebKit app's) sound comes from the
     /// shared WebKit GPU process: listed as "Safari" when Safari runs, else "Web content".
     static func producingAudio() -> [App] {

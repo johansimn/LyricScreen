@@ -259,7 +259,7 @@ final class PreviewClock: NSObject {
     private var tickers: [PreviewTicker] = []
     private var link: CADisplayLink?
     private weak var view: NSView?
-    /// Measurement only (LOCKLINE_PREVIEW_FORCE_VISIBLE): a covered window gets no display-link
+    /// Measurement only (LYRICSCREEN_PREVIEW_FORCE_VISIBLE): a covered window gets no display-link
     /// callbacks, so a timer stands in for it to keep the main-thread work measurable.
     private var debugTimer: DispatchSourceTimer?
     private var wakeTimer: DispatchSourceTimer?
@@ -457,15 +457,15 @@ final class PreviewClock: NSObject {
 }
 
 /// Measurement switches, read once (all off by default):
-///   LOCKLINE_PREVIEW_CEILING=120   ignore the power source / Low Power Mode ceiling
-///   LOCKLINE_PREVIEW_FORCE_VISIBLE=1 keep animating while the window is covered
+///   LYRICSCREEN_PREVIEW_CEILING=120   ignore the power source / Low Power Mode ceiling
+///   LYRICSCREEN_PREVIEW_FORCE_VISIBLE=1 keep animating while the window is covered
 enum PreviewDebug {
-    static let ceiling: Float? = ProcessInfo.processInfo.environment["LOCKLINE_PREVIEW_CEILING"].flatMap(Float.init)
-    static let forceVisible = ProcessInfo.processInfo.environment["LOCKLINE_PREVIEW_FORCE_VISIBLE"] == "1"
-    ///   LOCKLINE_TILE_FPS=N              tiles' frame-rate cap
-    static let tileFPS: Float? = ProcessInfo.processInfo.environment["LOCKLINE_TILE_FPS"].flatMap(Float.init)
-    ///   LOCKLINE_PREVIEW_ONLY=stage|tiles  animate only the stage, or only the throttled previews
-    private static let only = ProcessInfo.processInfo.environment["LOCKLINE_PREVIEW_ONLY"]
+    static let ceiling: Float? = ProcessInfo.processInfo.environment["LYRICSCREEN_PREVIEW_CEILING"].flatMap(Float.init)
+    static let forceVisible = ProcessInfo.processInfo.environment["LYRICSCREEN_PREVIEW_FORCE_VISIBLE"] == "1"
+    ///   LYRICSCREEN_TILE_FPS=N              tiles' frame-rate cap
+    static let tileFPS: Float? = ProcessInfo.processInfo.environment["LYRICSCREEN_TILE_FPS"].flatMap(Float.init)
+    ///   LYRICSCREEN_PREVIEW_ONLY=stage|tiles  animate only the stage, or only the throttled previews
+    private static let only = ProcessInfo.processInfo.environment["LYRICSCREEN_PREVIEW_ONLY"]
     /// Keeps App Nap from throttling the stand-in timer of a covered window while measuring.
     @MainActor private static var activity: NSObjectProtocol?
     @MainActor static func holdActivityIfForced() {
@@ -481,7 +481,7 @@ enum PreviewDebug {
     }
 }
 
-// MARK: - Frame log (LOCKLINE_FRAME_LOG=1)
+// MARK: - Frame log (LYRICSCREEN_FRAME_LOG=1)
 
 /// Opt-in, once a second: the stage preview's frames and the gaps between them (a gap over 1.5x
 /// the display link's frame interval is a dropped frame), frames published by the other previews,
@@ -489,7 +489,7 @@ enum PreviewDebug {
 @MainActor
 final class PreviewFrameLog {
     static func make() -> PreviewFrameLog? {
-        ProcessInfo.processInfo.environment["LOCKLINE_FRAME_LOG"] == "1" ? PreviewFrameLog() : nil
+        ProcessInfo.processInfo.environment["LYRICSCREEN_FRAME_LOG"] == "1" ? PreviewFrameLog() : nil
     }
 
     private var windowStart = CACurrentMediaTime()

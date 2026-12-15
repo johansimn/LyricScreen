@@ -1,12 +1,12 @@
 import Foundation
 
 // Audio-sync harness: tools/synctest.sh [lyrics.json] [trueLag] [vocalLevel] [seed]
-// Synthesises a song from real word timings (a Lockline lyrics cache file): a sung tone per word,
+// Synthesises a song from real word timings (a LyricScreen lyrics cache file): a sung tone per word,
 // heard at (word time - trueLag) plus per-line and per-word jitter, over drums, bass and chord pads
 // whose onsets ignore the words. Runs it through VocalOnsets + LyricAligner exactly as the app does
 // and reports each line's measured lag and the song lag against the truth.
 let args = CommandLine.arguments
-let path = args.count > 1 ? args[1] : NSHomeDirectory() + "/Library/Caches/Lockline/Lyrics/the_chainsmokers_roses_223.json"
+let path = args.count > 1 ? args[1] : NSHomeDirectory() + "/Library/Caches/LyricScreen/Lyrics/the_chainsmokers_roses_223.json"
 let trueLag = args.count > 2 ? Double(args[2]) ?? 0.42 : 0.42
 let vocalLevel = args.count > 3 ? Float(args[3]) ?? 0.5 : 0.5
 var seed = UInt64(args.count > 4 ? Int(args[4]) ?? 7 : 7)

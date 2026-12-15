@@ -1,4 +1,4 @@
-// Lockline: lock-screen presence via a private SkyLight space. Our own implementation; signatures
+// LyricScreen: lock-screen presence via a private SkyLight space. Our own implementation; signatures
 // checked against SkyLight's arm64e disassembly on macOS 27.0.1 (26A434).
 import AppKit
 import Darwin
@@ -160,7 +160,7 @@ final class DisplayAwake {
         if on, !held {
             held = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                                                IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                               "Lockline is showing lyrics" as CFString, &id) == kIOReturnSuccess
+                                               "LyricScreen is showing lyrics" as CFString, &id) == kIOReturnSuccess
         } else if !on, held {
             IOPMAssertionRelease(id); held = false
         }

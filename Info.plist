@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Lockline</string>
+	<string>LyricScreen</string>
 	<key>CFBundleExecutable</key>
-	<string>Lockline</string>
+	<string>LyricScreen</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.lockline.app</string>
+	<string>local.lyricscreen.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Lockline</string>
+	<string>LyricScreen</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,9 +27,9 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Lockline reads what Spotify or Apple Music is playing (song, artist and playback position) so it can show the lyrics word by word.</string>
+	<string>LyricScreen reads what Spotify or Apple Music is playing (song, artist and playback position) so it can show the lyrics word by word.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Lockline listens to Spotify, Apple Music or an app you select to sync or generate lyrics. Audio is processed on this Mac and is never saved or uploaded.</string>
+	<string>LyricScreen listens to Spotify, Apple Music or an app you select to sync or generate lyrics. Audio is processed on this Mac and is never saved or uploaded.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSPrefersDisplaySafeAreaCompatibilityMode</key>

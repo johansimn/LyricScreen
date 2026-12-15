@@ -49,7 +49,7 @@ final class AppleEventPlayer: @unchecked Sendable {
 
     init(kind: PlayerKind) {
         self.kind = kind
-        queue = DispatchQueue(label: "local.lockline.player.\(kind.rawValue)", qos: .userInitiated)
+        queue = DispatchQueue(label: "local.lyricscreen.player.\(kind.rawValue)", qos: .userInitiated)
     }
 
     private static let options = NSAppleEventDescriptor.SendOptions([.waitForReply])
