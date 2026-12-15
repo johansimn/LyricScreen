@@ -153,6 +153,40 @@ volatile/final behavior are not. Do a real session with music or speech:
 - On macOS, if any script relies on `build/` artifacts, do not commit `build/`; it is
   generated output.
 
+## Ranked follow-up ideas (not started)
+
+1. **Replay real SpeechAnalyzer results in `tools/livetest`.** Save real volatile and final
+   results from macOS as fixture files, then replay them through the decoder and captions.
+   Reason: synthetic streams cannot show real latency, confidence values, or correction
+   patterns.
+2. **Add an automated macOS audio-file test.** Feed known audio clips through `GenPipeline`
+   and check words, start times, duplicates, drops, and delay. Reason: this tests the real
+   Speech framework and gives measured numbers to tune constants.
+3. **Extract the `resultsTask` flow into a pure state machine.** Cover final and volatile
+   order, final resets, cuts, bad ranges, and lock timing in `tools/livetest`. Reason: this
+   ordering is currently untested on Linux and can cause missing or repeated words.
+4. **Log `LiveCaptions` decisions behind `GEN_DEBUG=1`.** Count rejected drafts, inserted
+   words, confirmed words, and stale words. Reason: a real session can then show why a word
+   was dropped or flickered.
+5. **Add harder property tests.** Use more seeds, many phrases in a row, long phrases over
+   4 seconds, duplicate words, Unicode, bad timestamps, and an end-of-stream cut. Reason:
+   the current simulation uses one seed and short phrases, so rare alignment bugs can hide.
+6. **Test caption line limits and the 4-second final window.** Check long utterances, line
+   trimming, and finals that span several lines. Reason: the current stream test keeps every
+   phrase inside the final window and does not stress line removal.
+7. **Measure memory and CPU for multi-minute sessions.** Check `VolatileTracker` growth,
+   `LiveCaptions` alignment cost, and onset-curve trimming. Reason: a full song or a long
+   continuous vocal can run much longer than the current tests.
+8. **Tune `FinalWords.filter` and `TranscriptTiming` with real data.** Use real confidence
+   and timing fixtures to check false drops of quiet sung words and kept noise. Reason: the
+   current thresholds are guesses checked only against synthetic values.
+9. **Test live caption display state at 120 fps.** Cover word entrance, catch-up spacing,
+   line changes, and fades using a pure display-state helper or frame snapshots. Reason:
+   schedule tests do not prove the motion is smooth or free of flicker.
+10. **Test session lifecycle and saved lyrics.** Cover pause, resume, seek, cancel, finish,
+    audio gaps, and compare the saved final words with the live confirmed words. Reason:
+    these paths run in the app but are not exercised by the offline tests.
+
 ## Suggested order for the next agent
 
 1. `./build.sh` until the real app compiles.
