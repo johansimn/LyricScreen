@@ -22,10 +22,10 @@ enum HaloFX {
         EffectTiming.standard(d, enter: enter, wordAfter: 0.85, exit: exit)
     }
 
-    /// Line hand-off: the arriving line shows once it is nearly settled, and the leaving line fades
-    /// over the first part of its exit, so the two lines never ghost through each other.
+    /// Line hand-off: the arriving line shows once it is nearly settled, and the leaving line is
+    /// gone before it arrives, so the two lines never ghost through each other.
     @inline(__always) private static func show(_ s: OnStage) -> Double {
-        smoothstep(0.86, 1, s.appear) * (1 - smoothstep(0, 0.36, s.leave))
+        smoothstep(0.86, 1, s.appear) * (1 - smoothstep(0, 0.10, s.leave))
     }
 
     // MARK: Palette
