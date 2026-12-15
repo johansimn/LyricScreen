@@ -2,22 +2,21 @@ import SwiftUI
 
 // MARK: - Stardust
 
-/// Words condense out of drifting dust. A line's grains first hang loose and out of focus around
-/// where it will be; word by word they rush in (each grain on its own delay, streaking as it moves)
-/// and lock into the letters, coming into focus, before the word is sung. As it is sung, the voice
-/// runs through the grains left to right: each grain ignites on the frame the voice reaches it,
-/// flares (the brightest throw a soft four-point diffraction glint) and settles to a steady glow.
-/// Each new line pushes the old one up; when a line is over a breeze lifts it apart and it drifts
-/// out of focus. Behind everything a few true bokeh discs (flat, with a brighter rim) drift by.
+/// Words condense out of a living cosmic dust field.
 ///
-/// Physical model, all cheap:
+/// The scene has three depth planes: slow nebula clouds and parallax stars behind, a lens-like
+/// bokeh layer in the middle, and the lyric grains in front. Every lyric grain is born in a loose
+/// gravitational orbit around its word, spirals inward, locks onto a glyph sample, then shimmers
+/// while the voice crosses the word. When the line ends the grains are caught by a spiral breeze
+/// and blown out through the depth planes.
+///
+/// The physical model stays cheap:
 ///   grains     jittered off the sampling grid, power-law sizes and magnitudes, three colour
-///              temperatures; tiny ones are squares (sub-pixel, the eye can't tell), the rest discs
-///   focus      a grain's circle of confusion grows with its distance from the focal plane (loose /
-///              blown); defocused grains are larger, dimmer discs, like real out-of-focus points
-///   motion     a grain is drawn from where it was a shutter ago to where it is: a streak, its light
-///              spread over its length
-///   bloom      only lit, bright light blooms: a tight and a wide layer fed by lit grains and lit letters
+///              temperatures; tiny ones are squares, the rest discs
+///   focus      a grain's circle of confusion grows with its distance from the focal plane
+///   motion     a grain is drawn from where it was a shutter ago to where it is: a light streak
+///   depth      grains are batched into far / middle / near paths and drawn back to front
+///   bloom      only lit, bright light blooms: a tight and a wide layer fed by lit grains and letters
 enum StardustFX {
     static let options = EffectBuilder.Options(baseSize: 56, wrap: 0.74, lineSpacing: 1.3, dotPitch: 0.066)
 
@@ -29,7 +28,11 @@ enum StardustFX {
     static let blowTime = 1.25, blowSpread = 0.45
 
     static func spans(_ d: EffectLayoutDraft) -> [EffectSpan] {
-        d.lines.map { EffectSpan(from: $0.start - enter - 0.02, to: $0.end + 2.0, fps: 120) }
+        let end = d.lines.last?.end ?? 0
+        var out = d.lines.map { EffectSpan(from: $0.start - enter - 0.02, to: $0.end + 2.0, fps: 120) }
+        // The dust field keeps breathing between lines, at a lower rate.
+        if end > 0 { out.append(EffectSpan(from: 0, to: end + 2, fps: 60)) }
+        return out
     }
 
     /// When a line starts to come apart: just after its last word, or shortly before it hands off.
@@ -37,13 +40,14 @@ enum StardustFX {
         min(l.end, max(l.lastWordEnd - 0.1, l.end - 0.4))
     }
 
-    // Batching: grains go into (state, temperature, level) buckets, a few dozen fills per frame.
+    // Batching: grains go into (depth, state, temperature, level) buckets.
     private static let levels = 16
     private static let temps = 3
+    private static let depths = 3
 
     static func draw(_ p: EffectLayout, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
         let fs = p.fontSize, u = p.unit
-        let motion = env.reduceMotion ? 0.3 : 1.0
+        let motion = env.reduceMotion ? 0.28 : 1.0
         let pitch = (options.dotPitch ?? 0.066) * fs
         let cy = p.centreY(env)
         let shutter = 1.0 / 60 * motion
@@ -58,6 +62,8 @@ enum StardustFX {
         let litCol = [flare.mix(white, 0.55).mix(cool, 0.12), flare.mix(white, 0.5), flare.mix(white, 0.42).mix(warm, 0.14)]
         let haloCol = flare
         let bokehBase = env.albumBackground.map { $0.light.mix(flare, 0.5) } ?? flare.mix(white, 0.35)
+        let nebulaA = env.albumBackground.map { $0.light.mix(flare, 0.35) } ?? flare.mix(cool, 0.35)
+        let nebulaB = env.albumBackground.map { $0.surface.mix(flare, 0.28) } ?? flare.mix(warm, 0.25)
 
         // Lines on stage.
         let last = p.line(at: t, lead: enter)
@@ -73,20 +79,90 @@ enum StardustFX {
         }
         guard !stage.isEmpty else { return }
 
+        // MARK: Volumetric nebula clouds (behind everything)
+        if sceneVis > 0.01 {
+            ctx.drawLayer { l in
+                l.blendMode = .plusLighter
+                for i in 0..<4 {
+                    let (a, b, c) = hash3(i, 701, 4, p.seed)
+                    let (d, e, _) = hash3(i, 702, 4, p.seed)
+                    let R = (p.W * (0.22 + 0.22 * c) + p.H * 0.1) * (env.surface == .fullScreen ? 1.15 : 1)
+                    let drift = t * (0.008 + 0.012 * d) * motion
+                    let x = p.W * (0.12 + 0.76 * a) + sin(drift + e * 9) * p.W * 0.06
+                    let y = cy + (b - 0.5) * p.H * 0.55 + cos(drift * 0.8 + c * 7) * p.H * 0.04
+                    let tint = i.isMultiple(of: 2) ? nebulaA : nebulaB
+                    let alpha = (0.045 + 0.045 * e) * sceneVis * (env.lowPower ? 0.7 : 1)
+                    let ctr = CGPoint(x: x, y: y)
+                    let g = Gradient(stops: [
+                        .init(color: tint.alpha(alpha * 0.9).color, location: 0),
+                        .init(color: tint.alpha(alpha * 0.55).color, location: 0.35),
+                        .init(color: tint.alpha(alpha * 0.18).color, location: 0.72),
+                        .init(color: tint.alpha(0).color, location: 1),
+                    ])
+                    l.fill(FX.circle(ctr, R), with: .radialGradient(g, center: ctr, startRadius: 0, endRadius: R))
+                }
+            }
+        }
+
+        // MARK: Parallax star field + rare shooting stars
+        if sceneVis > 0.01 {
+            let starCount = env.lowPower ? 90 : 220
+            var stars = [Path](repeating: Path(), count: depths * 4)
+            for i in 0..<starCount {
+                let (a, b, c) = hash3(i, 811, 5, p.seed)
+                let (d, e, g) = hash3(i, 812, 5, p.seed)
+                let depth = min(depths - 1, Int(e * Double(depths)))
+                let speed = (0.8 + 2.8 * d) * motion
+                let span = p.W + 40
+                let x = (a * span + t * speed * u).truncatingRemainder(dividingBy: span) - 20
+                let y = cy + (b - 0.5) * p.H * 1.05 + sin(t * (0.12 + 0.2 * c) * motion + g * 18) * (2 + 4 * Double(depth)) * u
+                let twinkle = 0.55 + 0.45 * sin(t * (0.9 + 2.1 * d) * motion + c * 37)
+                let alpha = (0.12 + 0.38 * c) * twinkle * sceneVis * (0.55 + 0.15 * Double(depth))
+                let r = (0.35 + 1.1 * c * c) * u * (0.65 + 0.25 * Double(depth))
+                let lv = min(3, Int(alpha * 4))
+                if alpha > 0.02 { stars[depth * 4 + lv].addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)) }
+            }
+            ctx.drawLayer { l in
+                l.blendMode = .plusLighter
+                for depth in 0..<depths {
+                    for lv in 1..<4 where !stars[depth * 4 + lv].isEmpty {
+                        l.fill(stars[depth * 4 + lv], with: .color(white.mix(cool, 0.18).alpha(Double(lv) / 4 * 0.55).color))
+                    }
+                }
+                // Two slow shooting stars, each with a long tapered tail.
+                for i in 0..<2 {
+                    let (a, b, c) = hash3(i, 821, 2, p.seed)
+                    let phase = (t * (0.045 + 0.025 * a) + b * 0.73 + Double(i) * 0.41).truncatingRemainder(dividingBy: 1)
+                    guard phase < 0.11 else { continue }
+                    let k = phase / 0.11
+                    let x0 = p.W * (0.08 + 0.84 * c), y0 = cy - p.H * (0.18 + 0.25 * a)
+                    let dx = p.W * 0.22, dy = p.H * 0.1
+                    let head = CGPoint(x: x0 + dx * k, y: y0 + dy * k)
+                    let tail = CGPoint(x: head.x - dx * 0.22, y: head.y - dy * 0.22)
+                    var path = Path()
+                    path.move(to: tail)
+                    path.addLine(to: head)
+                    l.stroke(path, with: .linearGradient(Gradient(colors: [white.alpha(0).color, white.alpha(0.55 * sceneVis).color]),
+                                                         startPoint: tail, endPoint: head), lineWidth: 1.1 * u)
+                }
+            }
+        }
+
         // MARK: Bokeh behind: flat discs with a brighter rim and a short soft edge (a real lens), not blurs.
         if sceneVis > 0.01 {
-            for i in 0..<9 {
+            let count = env.lowPower ? 7 : 14
+            for i in 0..<count {
                 let (a, b, c) = hash3(i, 911, 3, p.seed)
                 let (d, e, _) = hash3(i, 912, 3, p.seed)
-                let R = (9 + 30 * c * c) * u * (env.surface == .fullScreen ? 1.25 : 1)
+                let R = (7 + 34 * c * c) * u * (env.surface == .fullScreen ? 1.25 : 1)
                 let span = p.W + 4 * R
-                let x = (a * span + t * (2.5 + 5 * d) * u * motion).truncatingRemainder(dividingBy: span) - 2 * R
-                let y = cy + (b - 0.5) * min(p.H * 0.9, fs * 9) + sin(t * 0.21 * motion + e * 12) * 8 * u
+                let x = (a * span + t * (1.8 + 5.5 * d) * u * motion).truncatingRemainder(dividingBy: span) - 2 * R
+                let y = cy + (b - 0.5) * min(p.H * 0.95, fs * 10) + sin(t * 0.21 * motion + e * 12) * 10 * u
                 let tint = e < 0.33 ? bokehBase.mix(cool, 0.35) : (e > 0.7 ? bokehBase.mix(warm, 0.35) : bokehBase)
-                let a0 = (0.035 + 0.05 * b * (1 - c)) * sceneVis
+                let a0 = (0.04 + 0.07 * b * (1 - c)) * sceneVis
                 let g = Gradient(stops: [
-                    .init(color: tint.alpha(a0 * 0.62).color, location: 0),
-                    .init(color: tint.alpha(a0 * 0.78).color, location: 0.78),
+                    .init(color: tint.alpha(a0 * 0.58).color, location: 0),
+                    .init(color: tint.alpha(a0 * 0.72).color, location: 0.76),
                     .init(color: tint.alpha(a0 * 1.0).color, location: 0.93),
                     .init(color: tint.alpha(0).color, location: 1),
                 ])
@@ -96,15 +172,17 @@ enum StardustFX {
         }
 
         // MARK: Grains
-        var unlit = [Path](repeating: Path(), count: temps * levels)
-        var lit = [Path](repeating: Path(), count: temps * levels)
+        var unlit = [Path](repeating: Path(), count: depths * temps * levels)
+        var lit = [Path](repeating: Path(), count: depths * temps * levels)
         var bloom = [Path](repeating: Path(), count: 8)
         var bodyLit = [Path](repeating: Path(), count: 8)
         var haze = Path()
         var hazeAlpha = 0.0
         var glints: [(CGPoint, Double, Double)] = []
+        var wells: [(CGPoint, Double, Double)] = []
 
         @inline(__always) func level(_ a: Double) -> Int { min(levels - 1, Int(a * Double(levels - 1) + 0.5)) }
+        @inline(__always) func bucket(_ depth: Int, _ temp: Int, _ lv: Int) -> Int { (depth * temps + temp) * levels + lv }
 
         /// Adds a grain (a dot or, when it moved during the shutter, a streak) to a path.
         @inline(__always) func grain(_ path: inout Path, _ p1: CGPoint, _ p0: CGPoint, _ r: Double) {
@@ -154,6 +232,8 @@ enum StardustFX {
                 let formEnd = min(w.start - 0.04, l.start + 0.1 + 0.14 * Double(wi))
                 let lead = 0.3 * fs                       // the first letter lights on the word's first frame
                 let span = max(w.width - lead, 1)
+                let wordCenter = CGPoint(x: ox + w.width / 2, y: oy)
+                wells.append((wordCenter, w.width, appear))
 
                 // Word-level haze (the unresolved fine dust): makes the letterforms cohere.
                 let fWord = Ease.inOutCubic((t - (formEnd - 0.45)) / 0.45)
@@ -169,67 +249,80 @@ enum StardustFX {
                     }
                 }
 
+                // A core grain on every glyph sample, plus two orbiting satellites per sample.
+                let satellites = env.lowPower ? 1 : 2
                 for (i, pt) in shape.points.enumerated() {
-                    let (a, b, c) = hash3(li, wi, i, p.seed)
-                    let (d, e, g) = hash3(li, wi, i, p.seed ^ 0x5D5D_A3A3)
-                    // Off the sampling grid: dust, not an LED panel.
-                    let hx = pt.x + (d - 0.5) * pitch * 0.95, hy = pt.y + (e - 0.5) * pitch * 0.95
-                    // Power-law size / magnitude: most grains are fine, a few are bright.
-                    let s = min(pow(1 - g * 0.995, -0.42), 3.0)
-                    let mag = min((s - 1) / 1.4, 1)
-                    let tb = c < 0.3 ? 0 : (c > 0.72 ? 2 : 1)
-                    let ang = a * 2 * .pi, dist = fs * (0.55 + 2.0 * b)
-                    let looseX = cos(ang) * dist * 1.25, looseY = sin(ang) * dist * 0.5 + fs * 0.5
-                    let g0 = formEnd - 0.78 + 0.32 * c
-                    let blow0 = ds + blowSpread * a
-                    let depth = (1.2 + 3.2 * e) * u
+                    for s in 0...satellites {
+                        let salt = UInt64(s) &* 0x9E3779B97F4A7C15
+                        let (a, b, c) = hash3(li, wi, i &+ s &* 7919, p.seed &+ salt)
+                        let (d, e, g) = hash3(li, wi, i &+ s &* 7919, p.seed ^ 0x5D5D_A3A3 &+ salt)
+                        // Off the sampling grid: dust, not an LED panel. Satellites orbit the core.
+                        let orbit = s == 0 ? 0 : pitch * (0.35 + 0.55 * d)
+                        let orbitAngle = a * 2 * .pi + t * (0.25 + 0.35 * b) * motion
+                        let hx = pt.x + cos(orbitAngle) * orbit + (d - 0.5) * pitch * 0.55
+                        let hy = pt.y + sin(orbitAngle) * orbit * 0.8 + (e - 0.5) * pitch * 0.55
+                        // Power-law size / magnitude: most grains are fine, a few are bright.
+                        let size = min(pow(1 - g * 0.995, -0.42), 3.0) * (s == 0 ? 1 : 0.62)
+                        let mag = min((size - 1) / 1.4, 1)
+                        let tb = c < 0.3 ? 0 : (c > 0.72 ? 2 : 1)
+                        let ang = a * 2 * .pi
+                        let g0 = formEnd - 0.78 + 0.32 * c
+                        let blow0 = ds + blowSpread * a
+                        let depth = (1.2 + 3.2 * e) * u
+                        let depthBucket = min(depths - 1, Int(e * Double(depths)))
 
-                    // Where the grain is at song time tt, its focus offset, formation and breeze.
-                    @inline(__always) func place(_ tt: Double) -> (CGPoint, Double, Double) {
-                        let f = Ease.inOutCubic((tt - g0) / 0.46)
-                        let drift = tt * motion
-                        let wx = sin(drift * (0.45 + 0.4 * c) + a * 20) * 6 * u * (1 - f * 0.92)
-                        let wy = cos(drift * (0.38 + 0.35 * b) + c * 17) * 5 * u * (1 - f * 0.92)
-                        let bl = smoothstep(blow0, blow0 + blowTime, tt)
-                        let b2 = bl * bl
-                        let curl = sin(bl * 3.4 + a * 11) * fs * 0.35 * bl
-                        let x = ox + hx + looseX * (1 - f) + wx + b2 * fs * (1.6 + 2.6 * b) * motion + curl * 0.4
-                        let y = oy + hy + looseY * (1 - f) + wy - b2 * fs * (0.7 + 1.9 * c) * motion + curl
-                        return (CGPoint(x: x, y: y), f, bl)
-                    }
-                    let (p1, f, bl) = place(t)
-                    if bl >= 1 { continue }
-                    let vis = appear * (1 - bl) * (1 - bl) * (0.3 + 0.7 * smoothstep(-0.3, 0.4, f))
-                    guard vis > 0.01 else { continue }
-                    let p0 = place(t - shutter).0
+                        // Where the grain is at song time tt, its focus offset, formation and breeze.
+                        @inline(__always) func place(_ tt: Double) -> (CGPoint, Double, Double) {
+                            let f = Ease.inOutCubic((tt - g0) / 0.46)
+                            // Gravitational swirl: the loose dust orbits the word centre as it falls in.
+                            let swirl = (1 - f) * (1.1 + 1.8 * b) + tt * 0.12 * motion
+                            let looseR = (1 - f) * (0.55 + 1.9 * b)
+                            let wx = cos(ang + swirl) * fs * looseR * 1.35
+                            let wy = sin(ang + swirl) * fs * looseR * 0.62 + fs * 0.35 * (1 - f)
+                            let bl = smoothstep(blow0, blow0 + blowTime, tt)
+                            let b2 = bl * bl
+                            // The breeze is a spiral, not a straight explosion.
+                            let blowAng = ang + bl * (2.4 + 1.8 * c)
+                            let blowR = b2 * fs * (1.4 + 2.8 * b) * motion
+                            let curl = sin(bl * 3.4 + a * 11) * fs * 0.28 * bl
+                            let x = ox + hx + wx + cos(blowAng) * blowR + curl * 0.4
+                            let y = oy + hy + wy + sin(blowAng) * blowR * 0.62 - b2 * fs * (0.6 + 1.8 * c) * motion + curl
+                            return (CGPoint(x: x, y: y), f, bl)
+                        }
+                        let (p1, f, bl) = place(t)
+                        if bl >= 1 { continue }
+                        let vis = appear * (1 - bl) * (1 - bl) * (0.28 + 0.72 * smoothstep(-0.3, 0.4, f))
+                        guard vis > 0.01 else { continue }
+                        let p0 = place(t - shutter).0
 
-                    // Light: ignites on the frame the voice reaches this grain, flares, settles.
-                    let tr = w.start + dur * clamp01((hx - lead) / span)
-                    let L = Attack.light(t - tr, tau: 0.03)
-                    let heat = L * exp(-max(t - tr, 0) / 0.3)
+                        // Light: ignites on the frame the voice reaches this grain, flares, settles.
+                        let tr = w.start + dur * clamp01((hx - lead) / span)
+                        let L = Attack.light(t - tr, tau: 0.03)
+                        let heat = L * exp(-max(t - tr, 0) / 0.3)
+                        let shimmer = 0.86 + 0.14 * sin(t * (1.5 + 2.4 * b) * motion + a * 40 + (hx + hy) * 0.018)
 
-                    // Depth of field: loose or blown grains are off the focal plane.
-                    let coc = depth * ((1 - f) + bl * 1.4)
-                    let r0 = 0.48 * u * s * (1 + 0.35 * heat)
-                    let r = (r0 * r0 + coc * coc).squareRoot()
-                    let focus = (r0 * r0 + 0.25) / (r * r + 0.25)
-                    let dim = 0.25 + 0.75 * focus
-                    let twinkle = 0.86 + 0.14 * sin(t * (1.7 + 2.6 * b) * motion + a * 40)
+                        // Depth of field: loose or blown grains are off the focal plane.
+                        let coc = depth * ((1 - f) + bl * 1.4)
+                        let r0 = 0.62 * u * size * (0.72 + 0.22 * Double(depthBucket)) * (1 + 0.35 * heat)
+                        let r = (r0 * r0 + coc * coc).squareRoot()
+                        let focus = (r0 * r0 + 0.25) / (r * r + 0.25)
+                        let dim = 0.22 + 0.78 * focus
 
-                    if L < 0.985 {
-                        let aU = (0.36 + 0.4 * mag) * vis * dim * twinkle * (1 - L)
-                        if aU > 0.02 { grain(&unlit[tb * levels + level(aU)], p1, p0, r) }
-                    }
-                    if L > 0.015 {
-                        let aL = min(1, 0.78 + 0.22 * mag + 0.3 * heat) * vis * dim * L
-                        if aL > 0.02 { grain(&lit[tb * levels + level(aL)], p1, p0, r) }
-                        let bAmt = L * (0.3 + 0.35 * mag + 0.7 * heat) * vis * focus
-                        if bAmt > 0.06 { grain(&bloom[min(7, Int(bAmt * 7 + 0.5))], p1, p0, r * 1.7) }
-                        // A rare, bright grain throws a diffraction glint as it flares, or now and then.
-                        if d < 0.04, s > 1.25, glints.count < 28 {
-                            let tw = pow(max(0, sin(t * (0.8 + 1.3 * e) * motion + a * 50)), 40)
-                            let gi = (heat * 1.15 + L * tw * 0.7) * vis * focus
-                            if gi > 0.05 { glints.append((p1, gi, s)) }
+                        if L < 0.985 {
+                            let aU = (0.40 + 0.46 * mag) * vis * dim * shimmer * (1 - L)
+                            if aU > 0.02 { grain(&unlit[bucket(depthBucket, tb, level(aU))], p1, p0, r) }
+                        }
+                        if L > 0.015 {
+                            let aL = min(1, 0.88 + 0.24 * mag + 0.35 * heat) * vis * dim * L * shimmer
+                            if aL > 0.02 { grain(&lit[bucket(depthBucket, tb, level(aL))], p1, p0, r) }
+                            let bAmt = L * (0.28 + 0.38 * mag + 0.7 * heat) * vis * focus
+                            if bAmt > 0.06 { grain(&bloom[min(7, Int(bAmt * 7 + 0.5))], p1, p0, r * 2.0) }
+                            // A rare, bright grain throws a diffraction glint as it flares, or now and then.
+                            if d < 0.035, size > 1.2, glints.count < 36 {
+                                let tw = pow(max(0, sin(t * (0.8 + 1.3 * e) * motion + a * 50)), 40)
+                                let gi = (heat * 1.15 + L * tw * 0.7) * vis * focus
+                                if gi > 0.05 { glints.append((p1, gi, size)) }
+                            }
                         }
                     }
                 }
@@ -237,6 +330,22 @@ enum StardustFX {
         }
 
         // MARK: Composite
+        // A soft gravitational well behind each word: the dust has somewhere to fall into.
+        if !wells.isEmpty {
+            ctx.drawLayer { l in
+                l.blendMode = .plusLighter
+                for (c, width, vis) in wells where vis > 0.02 {
+                    let R = max(width * 0.7, fs * 2.2)
+                    let g = Gradient(stops: [
+                        .init(color: haloCol.alpha(0.055 * vis).color, location: 0),
+                        .init(color: haloCol.alpha(0.028 * vis).color, location: 0.55),
+                        .init(color: haloCol.alpha(0).color, location: 1),
+                    ])
+                    l.fill(FX.circle(c, R), with: .radialGradient(g, center: c, startRadius: 0, endRadius: R))
+                }
+            }
+        }
+
         // Wide bloom: lit letters glow faintly as a whole, plus the lit grains: light, not a filter.
         let anyLit = bloom.contains { !$0.isEmpty } || bodyLit.contains { !$0.isEmpty }
         if anyLit {
@@ -244,25 +353,30 @@ enum StardustFX {
                 l.blendMode = .plusLighter
                 l.addFilter(.blur(radius: fs * 0.3))
                 for (i, path) in bodyLit.enumerated() where !path.isEmpty {
-                    l.fill(path, with: .color(haloCol.alpha(0.2 * Double(i) / 7).color))
+                    l.fill(path, with: .color(haloCol.alpha(0.34 * Double(i) / 7).color))
                 }
                 for (i, path) in bloom.enumerated() where !path.isEmpty {
-                    l.fill(path, with: .color(haloCol.alpha(0.5 * Double(i) / 7).color))
+                    l.fill(path, with: .color(haloCol.alpha(0.75 * Double(i) / 7).color))
                 }
             }
         }
         // Haze: the fine dust between the grains.
         if hazeAlpha > 0.01 {
-            ctx.fill(haze, with: .color(text.alpha(0.07 * hazeAlpha).color))
+            ctx.fill(haze, with: .color(text.alpha(0.12 * hazeAlpha).color))
         }
-        for k in 0..<temps {
-            for lv in 1..<levels where !unlit[k * levels + lv].isEmpty {
-                ctx.fill(unlit[k * levels + lv], with: .color(unlitCol[k].alpha(Double(lv) / Double(levels - 1)).color))
+        // Far to near, so the depth planes read.
+        for depth in 0..<depths {
+            for k in 0..<temps {
+                for lv in 1..<levels where !unlit[bucket(depth, k, lv)].isEmpty {
+                    ctx.fill(unlit[bucket(depth, k, lv)], with: .color(unlitCol[k].alpha(Double(lv) / Double(levels - 1) * (0.68 + 0.16 * Double(depth))).color))
+                }
             }
         }
-        for k in 0..<temps {
-            for lv in 1..<levels where !lit[k * levels + lv].isEmpty {
-                ctx.fill(lit[k * levels + lv], with: .color(litCol[k].alpha(Double(lv) / Double(levels - 1)).color))
+        for depth in 0..<depths {
+            for k in 0..<temps {
+                for lv in 1..<levels where !lit[bucket(depth, k, lv)].isEmpty {
+                    ctx.fill(lit[bucket(depth, k, lv)], with: .color(litCol[k].alpha(Double(lv) / Double(levels - 1) * (0.82 + 0.14 * Double(depth))).color))
+                }
             }
         }
         if anyLit {
@@ -271,7 +385,7 @@ enum StardustFX {
                 l.blendMode = .plusLighter
                 l.addFilter(.blur(radius: max(1, fs * 0.05)))
                 for (i, path) in bloom.enumerated() where !path.isEmpty {
-                    l.fill(path, with: .color(haloCol.mix(white, 0.3).alpha(0.75 * Double(i) / 7).color))
+                    l.fill(path, with: .color(haloCol.mix(white, 0.3).alpha(0.95 * Double(i) / 7).color))
                 }
             }
         }

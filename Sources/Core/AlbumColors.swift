@@ -9,7 +9,7 @@ struct AlbumBackground: Hashable, Sendable {
 
 /// Matches BeatBorder's Color match setting when lyrics follow the album cover.
 enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
-    case trueMatch, vibrant
+    case trueMatch, vibrant, trueNeutrals
 
     var id: String { rawValue }
 
@@ -17,6 +17,15 @@ enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .trueMatch: return "True Match"
         case .vibrant: return "Vibrant"
+        case .trueNeutrals: return "True Whites & Blacks"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .trueMatch: return "True Match"
+        case .vibrant: return "Vibrant"
+        case .trueNeutrals: return "True B&W"
         }
     }
 
@@ -24,6 +33,7 @@ enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .trueMatch: return "Faithful album colors like BeatBorder's True Match, lifted for readable lyrics."
         case .vibrant: return "Vivid color boost like BeatBorder's Vibrant, lifted for readable lyrics."
+        case .trueNeutrals: return "True Whites & Blacks: keeps album whites and blacks pure while preserving vivid colors."
         }
     }
 }
@@ -42,9 +52,14 @@ enum AlbumColors {
     struct Palettes: Sendable {
         let trueMatch: Palette
         let vibrant: Palette
+        let trueNeutrals: Palette
 
         subscript(match: ColorMatch) -> Palette {
-            match == .trueMatch ? trueMatch : vibrant
+            switch match {
+            case .trueMatch: return trueMatch
+            case .vibrant: return vibrant
+            case .trueNeutrals: return trueNeutrals
+            }
         }
     }
 
@@ -92,13 +107,16 @@ enum AlbumColors {
 
     static func palettes(from cg: CGImage) -> Palettes? {
         let regions = analyse(cg)
-        guard !regions.isEmpty else { return Palettes(trueMatch: fallback, vibrant: fallback) }
+        guard !regions.isEmpty else {
+            return Palettes(trueMatch: fallback, vibrant: fallback, trueNeutrals: fallback)
+        }
         // Like BeatBorder's accent option for white covers, drop dominant whites for True Match when
         // real accent colours are present so the palette stays colourful and legible.
         let trueRegions = accentRegions(for: lights(from: regions, style: .trueMatch))
-        let trueMatch = palette(from: trueRegions)
-        let vibrant = palette(from: lights(from: regions, style: .vibrant))
-        return Palettes(trueMatch: trueMatch, vibrant: vibrant)
+        let trueMatch = palette(from: trueRegions, match: .trueMatch)
+        let vibrant = palette(from: lights(from: regions, style: .vibrant), match: .vibrant)
+        let trueNeutrals = palette(from: lights(from: regions, style: .trueNeutrals), match: .trueNeutrals)
+        return Palettes(trueMatch: trueMatch, vibrant: vibrant, trueNeutrals: trueNeutrals)
     }
 
     /// Legacy helpers used by tools/clocksim: vibrant is the closest match to the old vivid colours.
@@ -259,6 +277,8 @@ enum AlbumColors {
             return shapeTrueMatch(picked: picked, chromaticShare: chromaticShare, dominantChromatic: dominantChromatic)
         case .vibrant:
             return shapeVibrant(picked: picked, chromatic: chromatic, chromaticShare: chromaticShare)
+        case .trueNeutrals:
+            return shapeTrueNeutrals(picked: picked, chromaticShare: chromaticShare, dominantChromatic: dominantChromatic)
         }
     }
 
@@ -312,6 +332,67 @@ enum AlbumColors {
             }
             return Region(lab: color, share: share, isWhite: c.L >= 0.80 && c.chroma < 0.045)
         }
+    }
+
+    /// Keeps true album whites and blacks pure, while coloured regions use the same faithful
+    /// True Match shaping. Unlike True Match, neutral regions are not down-weighted away: a
+    /// mostly white or mostly black cover should read as true white or true black.
+    private static func shapeTrueNeutrals(picked: [Region], chromaticShare: Float, dominantChromatic: Region?) -> [Region] {
+        let total = max(picked.reduce(Float(0)) { $0 + $1.share }, 1e-6)
+        let shaped = picked.map { region -> Region in
+            let share = region.share / total
+            let c = region.lab
+            if isSourcePureWhite(c) {
+                return Region(lab: OKLab(L: 1, a: 0, b: 0), share: share, isWhite: true)
+            }
+            if isSourcePureBlack(c) {
+                return Region(lab: OKLab(L: 0, a: 0, b: 0), share: share)
+            }
+            let color: OKLab
+            if c.chroma < 0.035 {
+                if let tint = dominantChromatic, chromaticShare >= 0.04 {
+                    let h = tint.lab.hue
+                    if c.L < 0.35 {
+                        let L = max(0.22, min(0.34, 0.18 + c.L * 0.42))
+                        let C = min(OKLab.maxChroma(L: L, h: h, gamut: .displayP3), max(c.chroma, 0.045))
+                        color = OKLab.lch(L, C, h).gamutMapped(.displayP3)
+                    } else {
+                        let L = min(0.52, max(0.32, c.L * 0.56))
+                        let C = min(OKLab.maxChroma(L: L, h: h, gamut: .displayP3), max(c.chroma, 0.055))
+                        color = OKLab.lch(L, C, h).gamutMapped(.displayP3)
+                    }
+                } else {
+                    let L = max(0.26, min(0.56, 0.22 + c.L * 0.38))
+                    color = OKLab.lch(L, max(c.chroma, 0.035), 4.25).gamutMapped(.displayP3)
+                }
+            } else {
+                let h = c.hue
+                var L = c.L
+                if L < 0.30 { L = 0.24 + (L / 0.30) * 0.10 }
+                if L > 0.78 { L = 0.78 - (L - 0.78) * 0.40 }
+                let room = OKLab.maxChroma(L: L, h: h, gamut: .displayP3)
+                let C = min(room, max(c.chroma * 1.12, c.chroma))
+                color = OKLab.lch(L, C, h).gamutMapped(.displayP3)
+            }
+            return Region(lab: color, share: share, isWhite: c.L >= 0.80 && c.chroma < 0.045)
+        }
+        return sortAroundHueWheel(shaped)
+    }
+
+    private static func isSourcePureWhite(_ c: OKLab) -> Bool {
+        c.L >= 0.982 && c.chroma <= 0.008
+    }
+
+    private static func isSourcePureBlack(_ c: OKLab) -> Bool {
+        c.L <= 0.018 && c.chroma <= 0.008
+    }
+
+    private static func isExactWhite(_ c: OKLab) -> Bool {
+        c.L >= 0.999 && c.chroma <= 0.002
+    }
+
+    private static func isExactBlack(_ c: OKLab) -> Bool {
+        c.L <= 0.001 && c.chroma <= 0.002
     }
 
     /// BeatBorder's accent palette for mostly white covers (its "Use accent colors on white covers" option).
@@ -400,7 +481,8 @@ enum AlbumColors {
 
     // MARK: Lyric colours from the shaped palette
 
-    private static func palette(from regions: [Region]) -> Palette {
+    private static func palette(from regions: [Region], match: ColorMatch = .trueMatch) -> Palette {
+        if match == .trueNeutrals { return trueNeutralPalette(from: regions) }
         guard let first = regions.first else { return fallback }
         let primary = first.lab
         let second = regions.count > 1 ? regions[1].lab : primary
@@ -423,6 +505,95 @@ enum AlbumColors {
             lyrics: LyricColors(text: toRGBA(text), highlight: toRGBA(highlight), secondary: toRGBA(secondary, alpha: 0.62)),
             background: background
         )
+    }
+
+    /// True Whites & Blacks: a mostly white cover gets a clean pure-white backdrop with dark ink;
+    /// a mostly black cover gets a pure-black backdrop with pure-white text. Colored regions keep
+    /// their faithful album hue, and mixed covers choose light or dark from their dominant neutral.
+    private static func trueNeutralPalette(from regions: [Region]) -> Palette {
+        guard !regions.isEmpty else { return fallback }
+        let whiteShare = regions.filter { isExactWhite($0.lab) }.reduce(Float(0)) { $0 + $1.share }
+        let blackShare = regions.filter { isExactBlack($0.lab) }.reduce(Float(0)) { $0 + $1.share }
+        var colors = regions.filter {
+            !isExactWhite($0.lab) && !isExactBlack($0.lab) && $0.lab.chroma >= 0.035
+        }
+        // Put the strongest real accent first; the rest keep their hue-wheel order so colored
+        // covers match True Match exactly. This avoids a tiny blended edge becoming the accent.
+        if let primaryIndex = colors.indices.max(by: { colors[$0].share < colors[$1].share }) {
+            let primaryRegion = colors.remove(at: primaryIndex)
+            colors.insert(primaryRegion, at: 0)
+        }
+        let lightMode = whiteShare >= 0.5
+        let pureBlackMode = !lightMode && blackShare >= 0.5
+        if lightMode {
+            let background = AlbumBackground(shadow: RGBA(1, 1, 1), surface: RGBA(1, 1, 1), light: RGBA(1, 1, 1))
+            let text = RGBA(0, 0, 0)
+            let highlight: OKLab
+            let secondary: OKLab
+            if let first = colors.first {
+                let second = colors.dropFirst().first?.lab ?? first.lab
+                highlight = legibleDark(first.lab, over: background.surface, minContrast: 4.5)
+                secondary = legibleDark(second, over: background.surface, alpha: 0.62, minContrast: 4.5, chromaCap: 0.085)
+            } else {
+                highlight = OKLab(L: 0, a: 0, b: 0)
+                secondary = OKLab(L: 0, a: 0, b: 0)
+            }
+            return Palette(
+                lyrics: LyricColors(text: text, highlight: toRGBA(highlight), secondary: toRGBA(secondary, alpha: 0.62)),
+                background: background
+            )
+        }
+        if pureBlackMode {
+            let background = AlbumBackground(shadow: RGBA(0, 0, 0), surface: RGBA(0, 0, 0), light: RGBA(0, 0, 0))
+            let text = RGBA(1, 1, 1)
+            let highlight: OKLab
+            let secondary: OKLab
+            if let first = colors.first {
+                let second = colors.dropFirst().first?.lab ?? first.lab
+                highlight = legible(first.lab, over: background.surface, minContrast: 4.5)
+                secondary = legible(second, over: background.surface, alpha: 0.62, minContrast: 4.5, chromaCap: 0.085)
+            } else {
+                highlight = OKLab(L: 1, a: 0, b: 0)
+                secondary = OKLab(L: 1, a: 0, b: 0)
+            }
+            return Palette(
+                lyrics: LyricColors(text: text, highlight: toRGBA(highlight), secondary: toRGBA(secondary, alpha: 0.62)),
+                background: background
+            )
+        }
+        // Colored cover with no dominant pure neutral: keep the dark album-tinted backdrop and
+        // pure-white text, but use faithful True Match hues for the accents.
+        let primary = colors.first?.lab ?? regions.first!.lab
+        let second = colors.dropFirst().first?.lab ?? (regions.count > 1 ? regions[1].lab : primary)
+        let accentBase: OKLab = colors.count > 1
+            ? second
+            : OKLab.lch(min(primary.L + 0.18, 0.86), primary.chroma * 0.85, primary.hue).gamutMapped(.srgb)
+        let accent = colors.dropFirst().first(where: { $0.lab.chroma > primary.chroma + 0.015 })?.lab ?? accentBase
+        let shadow = OKLab.lch(0.075, min(primary.chroma * 0.30, 0.035), primary.hue).gamutMapped(.srgb)
+        let surface = OKLab.lch(0.22, min(primary.chroma * 0.58, 0.085), primary.hue).gamutMapped(.srgb)
+        let light = OKLab.lch(max(0.54, min(0.66, accent.L)), min(max(accent.chroma * 0.75, 0.035), 0.13), accent.hue).gamutMapped(.srgb)
+        let background = AlbumBackground(shadow: toRGBA(shadow), surface: toRGBA(surface), light: toRGBA(light))
+        let highlight = legible(primary, over: background.surface, minContrast: 4.5)
+        let secondary = legible(second, over: background.surface, alpha: 0.62, minContrast: 4.5, chromaCap: 0.085)
+        return Palette(
+            lyrics: LyricColors(text: RGBA(1, 1, 1), highlight: toRGBA(highlight), secondary: toRGBA(secondary, alpha: 0.62)),
+            background: background
+        )
+    }
+
+    /// Darkens a colour while keeping its hue until it reaches `minContrast` over a light surface.
+    private static func legibleDark(_ lab: OKLab, over background: RGBA, alpha: Double = 1,
+                                    minContrast: Double, chromaCap: Float? = nil) -> OKLab {
+        let h = lab.hue
+        let C = min(lab.chroma, chromaCap ?? lab.chroma)
+        var L = min(lab.L, 0.90)
+        var candidate = OKLab.lch(L, C, h).gamutMapped(.srgb)
+        while L > 0.02 {
+            candidate = OKLab.lch(L, C, h).gamutMapped(.srgb)
+            if contrastOver(toRGBA(candidate, alpha: alpha), background: background) >= minContrast { break }
+            L -= 0.01
+        }
+        return candidate
     }
 
     /// Lifts OKLab lightness, keeping hue (and optionally capping chroma) until the colour has

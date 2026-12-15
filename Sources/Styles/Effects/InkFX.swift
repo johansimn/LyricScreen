@@ -11,6 +11,10 @@ import SwiftUI
 /// small satellite drops from the landing, and a wet sheen along the top that dries off after the
 /// word. Letters over the ink turn to concentrated pigment (or stay paper-white for dark inks),
 /// letter by letter at the moment each is sung; any part outside the ink reads as bright ink.
+///
+/// The upgraded scene adds a real paper sheet (warm stock, fibres, grain and a soft vignette),
+/// tapered brush tails from each landing, a moving iridescent film on the wet meniscus, and a
+/// slower dry-down that leaves a faint tide mark behind the voice.
 enum InkFX {
     static let options = EffectBuilder.Options(baseSize: 54, wrap: 0.74, lineSpacing: 1.5)
 
@@ -37,6 +41,8 @@ enum InkFX {
     static func draw(_ p: EffectLayout, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
         let fs = p.fontSize
         let ink = Pigment(env)
+        let detail = env.lowPower || env.reduceMotion ? 0.55 : 1.0
+        Paper(env).draw(&ctx, p: p, detail: detail)
         let cy = p.centreY(env)
         let hair = max(0.5, fs * 0.012)
 
@@ -47,6 +53,7 @@ enum InkFX {
             var blots: [(wi: Int, blot: Blot)] = []
             var union = Path(), fringe = Path(), tide = Path(), hairs = Path(), grains = Path()
             var drops = Path(), dropLights = Path()
+            var tails = Path(), tailHalo = Path(), tailDrops = Path(), tailLights = Path()
 
             for (wi, w) in s.line.words.enumerated() {
                 var o = p.origin(s.line, w, cx: p.W / 2, cy: cy)
@@ -58,9 +65,47 @@ enum InkFX {
                 union.addPath(b.body)
                 fringe.addPath(b.fringe); tide.addPath(b.tide); hairs.addPath(b.hairs); grains.addPath(b.grains)
                 drops.addPath(b.drops); dropLights.addPath(b.dropLights)
+
+                // A tapered brush tail leaves the landing pool and trails away from the first
+                // letter. Several bristles at different tensions keep it from reading as a line.
+                let age = t - w.start
+                let grow = Ease.outCubic(clamp01(age / 0.30))
+                let h = hash3(li, wi, 501, p.seed)
+                let left = o.x - fs * 0.08
+                let tailLen = fs * (0.32 + 0.58 * h.0) * grow
+                for bristle in 0..<6 {
+                    let y = o.y + (Double(bristle) - 2.5) * fs * 0.034
+                    let endX = left - tailLen * (0.62 + 0.38 * h.1)
+                    let endY = y + (h.2 - 0.5) * fs * 0.16 + (Double(bristle) - 2.5) * fs * 0.012
+                    var path = Path()
+                    path.move(to: CGPoint(x: left, y: y))
+                    path.addQuadCurve(to: CGPoint(x: endX, y: endY),
+                                      control: CGPoint(x: left - tailLen * 0.45, y: y + (h.2 - 0.5) * fs * 0.10))
+                    tails.addPath(path)
+                }
+                let pool = CGRect(x: left - fs * 0.13, y: o.y - fs * 0.10, width: fs * 0.26, height: fs * 0.20)
+                tailHalo.addEllipse(in: pool.insetBy(dx: -fs * 0.05, dy: -fs * 0.04))
+                tailDrops.addEllipse(in: pool)
+                if grow > 0.7 {
+                    let glint = CGRect(x: pool.minX + fs * 0.035, y: pool.minY + fs * 0.035,
+                                       width: fs * 0.055, height: fs * 0.035)
+                    tailLights.addEllipse(in: glint)
+                }
             }
 
             if !blots.isEmpty {
+                // Brush tails sit under the wash so the pool reads as the source of the blot.
+                ctx.drawLayer { l in
+                    l.addFilter(.blur(radius: max(0.8, fs * 0.035)))
+                    l.fill(tailHalo, with: .color(ink.dilute.alpha(0.30 * fade).color))
+                }
+                ctx.stroke(tails, with: .color(ink.body.alpha(0.72 * fade).color),
+                           style: StrokeStyle(lineWidth: max(0.7, fs * 0.018), lineCap: .round, lineJoin: .round))
+                ctx.stroke(tails, with: .color(ink.rim.alpha(0.22 * fade).color),
+                           style: StrokeStyle(lineWidth: max(0.4, fs * 0.006), lineCap: .round))
+                ctx.fill(tailDrops, with: .color(ink.dense.alpha(0.92 * fade).color))
+                ctx.fill(tailLights, with: .color(.white.opacity(0.55 * fade)))
+
                 // Dilute bleed just beyond the edge, softened by the paper.
                 ctx.drawLayer { l in
                     l.addFilter(.blur(radius: max(0.6, fs * 0.028)))
@@ -70,9 +115,12 @@ enum InkFX {
                 ctx.stroke(hairs, with: .color(ink.dilute.alpha(0.42 * fade).color),
                            style: StrokeStyle(lineWidth: hair, lineCap: .round, lineJoin: .round))
                 // The wash: densest where the drop landed, thinner towards the advancing front.
-                for (_, b) in blots {
-                    ctx.fill(b.body, with: .linearGradient(Gradient(colors: [ink.dense.alpha(0.96 * fade).color, ink.body.alpha(0.93 * fade).color]),
-                                                           startPoint: CGPoint(x: b.left, y: 0), endPoint: CGPoint(x: b.right, y: 0)))
+                for (wi, b) in blots {
+                    let dryness = smoothstep(s.line.words[wi].end + 0.15, s.line.words[wi].end + 2.4, t)
+                    let wash = fade * (1 - 0.18 * dryness)
+                    ctx.fill(b.body, with: .linearGradient(
+                        Gradient(colors: [ink.dense.alpha(0.96 * wash).color, ink.body.alpha(0.93 * wash).color]),
+                        startPoint: CGPoint(x: b.left, y: 0), endPoint: CGPoint(x: b.right, y: 0)))
                 }
                 var inside = ctx
                 inside.clip(to: union)
@@ -84,7 +132,8 @@ enum InkFX {
                 inside.stroke(union, with: .color(ink.rim.alpha(0.85 * fade).color), lineWidth: max(1.0, fs * 0.026))
                 inside.stroke(tide, with: .color(ink.rim.alpha(0.28 * fade).color), lineWidth: max(0.6, fs * 0.014))
                 inside.fill(grains, with: .color(ink.grain.alpha(0.34 * fade).color))
-                // Wet sheen: a thin highlight along the top of the meniscus while the ink is wet.
+
+                // Wet meniscus: a thin bright lip, a darker inner lip, and a moving iridescent film.
                 if blots.contains(where: { $0.blot.wet > 0.01 }) {
                     inside.drawLayer { l in
                         for (_, b) in blots where b.wet > 0.01 {
@@ -93,6 +142,23 @@ enum InkFX {
                         l.blendMode = .destinationOut
                         l.fill(union.offsetBy(dx: fs * 0.01, dy: fs * 0.045), with: .color(.black))
                     }
+                    inside.drawLayer { l in
+                        l.blendMode = .plusLighter
+                        l.fill(union, with: .linearGradient(
+                            Gradient(colors: [ink.iridA.alpha(0.10 * fade).color,
+                                              ink.iridB.alpha(0.16 * fade).color,
+                                              ink.iridA.alpha(0.08 * fade).color]),
+                            startPoint: CGPoint(x: 0, y: 0),
+                            endPoint: CGPoint(x: p.W, y: p.H)))
+                    }
+                    inside.stroke(union, with: .color(.white.opacity(0.18 * fade)),
+                                  lineWidth: max(0.5, fs * 0.010))
+                }
+                // Dry-down leaves a faint tide line, so old lines do not look freshly wet.
+                let lineDry = smoothstep(s.line.lastWordEnd + 0.2, s.line.lastWordEnd + 2.8, t)
+                if lineDry > 0.01 {
+                    inside.stroke(union, with: .color(ink.dryEdge.alpha(0.20 * lineDry * fade).color),
+                                  lineWidth: max(0.5, fs * 0.012))
                 }
                 // Satellite drops: little domes with a rim and a glint.
                 ctx.fill(drops, with: .color(ink.dense.alpha(0.95 * fade).color))
@@ -107,17 +173,81 @@ enum InkFX {
                 guard let shape = p.shape(s.line, wi) else { continue }
                 let o = origins[wi]
                 let dur = max(w.end - w.start, 0.1)
+                let dryness = smoothstep(w.end + 0.15, w.end + 2.4, t)
                 for letter in shape.letters {
                     let at = w.start + clamp01(letter.x0 / max(w.width, 1)) * dur * 0.92
                     let lit = Attack.light(t - at)
                     let glyph = letter.path.offsetBy(dx: o.x, dy: o.y)
-                    ctx.fill(glyph, with: .color(env.colors.secondary.mix(ink.offInk, lit).alpha(s.appear * fade).color))
+                    ctx.fill(glyph, with: .color(env.colors.secondary.mix(ink.offInk, lit).alpha(s.appear * fade * (1 - 0.16 * dryness)).color))
                     if t > w.start {
-                        over.fill(glyph, with: .color(ink.onInk.alpha((0.55 + 0.45 * lit) * fade).color))
+                        over.fill(glyph, with: .color(ink.onInk.alpha((0.55 + 0.45 * lit) * fade * (1 - 0.20 * dryness)).color))
                     }
                 }
             }
         }
+    }
+}
+
+// MARK: - Paper
+
+/// A warm paper stock behind the ink: a soft sheet gradient, deterministic fibres and grain, and a
+/// vignette that keeps the words in the light. The paper is static; only the ink moves.
+fileprivate struct Paper {
+    let base, warm, fibre, grain, shadow, edge: RGBA
+
+    init(_ env: StyleEnvironment) {
+        let tint = env.albumBackground?.light ?? env.colors.highlight
+        base = RGBA(0.972, 0.952, 0.914).mix(tint, 0.075)
+        warm = RGBA(0.905, 0.862, 0.790).mix(tint, 0.10)
+        fibre = RGBA(0.48, 0.40, 0.32).mix(tint, 0.12).alpha(0.16)
+        grain = RGBA(0.38, 0.30, 0.24).mix(tint, 0.10).alpha(0.13)
+        shadow = RGBA(0.12, 0.08, 0.06).alpha(0.30)
+        edge = RGBA(0.30, 0.22, 0.16).alpha(0.16)
+    }
+
+    func draw(_ ctx: inout GraphicsContext, p: EffectLayout, detail: Double) {
+        let full = Path(CGRect(origin: .zero, size: p.size))
+        ctx.fill(full, with: .linearGradient(
+            Gradient(colors: [base.color, warm.color]),
+            startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: p.W, y: p.H)))
+        ctx.fill(full, with: .radialGradient(
+            Gradient(colors: [RGBA(1, 1, 1, 0.20).color, RGBA(1, 1, 1, 0).color]),
+            center: CGPoint(x: p.W * 0.46, y: p.H * 0.40), startRadius: 0, endRadius: max(p.W, p.H) * 0.72))
+
+        // Long, soft paper fibres. Fixed to the sheet, so they never crawl.
+        var fibres = Path()
+        let fibreCount = Int(92 * detail)
+        for i in 0..<fibreCount {
+            let h = hash3(i, 0, 17, p.seed)
+            let x = h.0 * p.W, y = h.1 * p.H
+            let len = p.fontSize * (0.16 + 0.55 * h.2)
+            let bend = (h.0 - 0.5) * p.fontSize * 0.16
+            var path = Path()
+            path.move(to: CGPoint(x: x, y: y))
+            path.addQuadCurve(to: CGPoint(x: x + len, y: y + bend),
+                              control: CGPoint(x: x + len * 0.5, y: y - bend * 0.6))
+            fibres.addPath(path)
+        }
+        ctx.stroke(fibres, with: .color(fibre.color),
+                   style: StrokeStyle(lineWidth: max(0.35, p.fontSize * 0.005), lineCap: .round))
+
+        // Fine tooth in the stock.
+        var tooth = Path()
+        let grainCount = Int(190 * detail)
+        for i in 0..<grainCount {
+            let h = hash3(i, 1, 29, p.seed)
+            let r = p.fontSize * (0.004 + 0.010 * h.2)
+            tooth.addEllipse(in: CGRect(x: h.0 * p.W, y: h.1 * p.H, width: r * 2, height: r * 1.4))
+        }
+        ctx.fill(tooth, with: .color(grain.color))
+
+        // A soft vignette and a hairline edge keep the sheet from floating.
+        ctx.fill(full, with: .radialGradient(
+            Gradient(stops: [.init(color: RGBA(0, 0, 0, 0).color, location: 0.52),
+                             .init(color: shadow.color, location: 1.0)]),
+            center: CGPoint(x: p.W * 0.5, y: p.H * 0.48),
+            startRadius: min(p.W, p.H) * 0.28, endRadius: max(p.W, p.H) * 0.78))
+        ctx.stroke(full, with: .color(edge.color), lineWidth: max(0.5, p.fontSize * 0.012))
     }
 }
 
@@ -126,7 +256,7 @@ enum InkFX {
 /// Ink colours by thickness: paper-white light filtered by the pigment `k` times (Beer-Lambert), so
 /// a thin wash is pale, pooled ink dense and the hue deepens the way real pigment does.
 fileprivate struct Pigment {
-    let body, dense, rim, dilute, grain, onInk, offInk: RGBA
+    let body, dense, rim, dilute, grain, onInk, offInk, dryEdge, iridA, iridB: RGBA
 
     init(_ env: StyleEnvironment) {
         let h = env.colors.highlight
@@ -143,6 +273,9 @@ fileprivate struct Pigment {
         dilute = layer(0.55)
         grain = layer(3.4, 0.75)
         offInk = layer(0.9)
+        dryEdge = layer(2.0, 0.82)
+        iridA = T.hueShifted(0.07).saturated(0.55, value: 0.98)
+        iridB = T.hueShifted(-0.08).saturated(0.55, value: 0.98)
         let deep = layer(6, 0.28)
         let paper = RGBA(0.985, 0.975, 0.955)
         onInk = Pigment.contrast(deep, body) >= Pigment.contrast(paper, body) ? deep : paper

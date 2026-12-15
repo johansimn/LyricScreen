@@ -36,6 +36,12 @@ extension StyleID {
         case .liquidGlass: return [c("#0B1020"), c("#1E2A52"), c("#78C8FF")]
         case .halo: return [c("#070617"), c("#1D1446"), c("#FF7AD9")]
         case .spatial: return [c("#07111C"), c("#14283E"), c("#7DDAFF")]
+        case .construction: return [c("#0B1016"), c("#152331"), c("#FFB454")]
+        case .cables: return [c("#080B10"), c("#13202B"), c("#3DE0FF")]
+        case .hyperspace: return [c("#050510"), c("#17113A"), c("#7B5CFF")]
+        case .flame: return [c("#100504"), c("#2A0A06"), c("#FF6A2A")]
+        case .origami: return [c("#0E0D12"), c("#24202E"), c("#E8B6FF")]
+        case .mosaic: return [c("#08070D"), c("#1B1730"), c("#FF8AD8")]
         }
     }
 }

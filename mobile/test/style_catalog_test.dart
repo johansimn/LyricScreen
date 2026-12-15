@@ -3,24 +3,26 @@ import 'package:lyricscreen_mobile/core/style_catalog.dart';
 
 void main() {
   group('Style catalog', () {
-    test('has all 29 styles in the same order as macOS', () {
-      expect(StyleID.values, hasLength(29));
+    test('has all 35 styles in the same order as macOS', () {
+      expect(StyleID.values, hasLength(35));
       expect(StyleID.values.map((s) => s.title).toList(), [
         'Ship', 'Fisheye', 'Visual', 'Fisheye Visual',
         'Codestyle', 'Codestyle Visual', 'Branches', 'Web', 'Constellation', 'Typeset', 'Typeset Inverted',
         'Messages', 'Money', 'Map', 'Japan 3D', 'Notifications',
         'Aurora', 'Ink', 'Neon', 'Dot Matrix', 'Vinyl', 'Stardust', 'Prism', 'Rain', 'Orbit', 'Scope',
         'Liquid Glass', 'Halo', 'Spatial',
+        'Construction', 'Cables', 'Hyperspace', 'Flame', 'Origami', 'Mosaic',
       ]);
-      expect(StyleID.values.map((s) => s.name).toSet(), hasLength(29));
+      expect(StyleID.values.map((s) => s.name).toSet(), hasLength(35));
     });
 
-    test('family counts match the four families', () {
+    test('family counts match the five families', () {
       int count(StyleFamily f) => StyleID.values.where((s) => s.family == f).length;
       expect(count(StyleFamily.kineticType), 4);
       expect(count(StyleFamily.motionScenes), 7);
       expect(count(StyleFamily.phoneScreens), 5);
       expect(count(StyleFamily.visualizers), 13);
+      expect(count(StyleFamily.showpieces), 6);
     });
 
     test('every style has a blurb and three valid backdrop colors', () {

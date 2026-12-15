@@ -17,6 +17,21 @@ RGBA rgbaFromHex(String hex, {double alpha = 1}) {
 
 String hexFromRgba(RGBA c) => c.hex;
 
+/// Playback and effect detail target, matching BeatBorder's three quality tiers.
+enum PlaybackQuality {
+  batterySaver('Battery Saver', '30 fps target, lighter effects', 30),
+  balanced('Balanced', '60 fps target across all styles', 60),
+  maximum('Maximum', 'Up to 120 fps when the display allows', 120);
+
+  const PlaybackQuality(this.title, this.detail, this.fps);
+  final String title;
+  final String detail;
+  final int fps;
+
+  static PlaybackQuality fromName(String? name) =>
+      PlaybackQuality.values.firstWhere((q) => q.name == name, orElse: () => PlaybackQuality.balanced);
+}
+
 /// User settings, matching the macOS defaults and persisted as JSON.
 class AppSettings extends ChangeNotifier {
   AppSettings({String? settingsPath, bool load = true}) : _path = settingsPath {
@@ -38,6 +53,7 @@ class AppSettings extends ChangeNotifier {
   bool reduceMotion = false;
   bool haptics = true;
   bool showPreviewAnimations = true;
+  PlaybackQuality quality = PlaybackQuality.balanced;
   String textColorHex = '#FFFFFF';
   String highlightColorHex = '#FFD60A';
   String secondaryColorHex = '#8E8E93';
@@ -113,6 +129,12 @@ class AppSettings extends ChangeNotifier {
     _changed();
   }
 
+  void setQuality(PlaybackQuality value) {
+    if (quality == value) return;
+    quality = value;
+    _changed();
+  }
+
   void setTextColorHex(String hex) {
     textColorHex = hex;
     _changed();
@@ -160,6 +182,7 @@ class AppSettings extends ChangeNotifier {
         'reduceMotion': reduceMotion,
         'haptics': haptics,
         'showPreviewAnimations': showPreviewAnimations,
+        'quality': quality.name,
         'textColor': textColorHex,
         'highlightColor': highlightColorHex,
         'secondaryColor': secondaryColorHex,
@@ -201,6 +224,7 @@ class AppSettings extends ChangeNotifier {
       reduceMotion = data['reduceMotion'] as bool? ?? reduceMotion;
       haptics = data['haptics'] as bool? ?? haptics;
       showPreviewAnimations = data['showPreviewAnimations'] as bool? ?? showPreviewAnimations;
+      quality = PlaybackQuality.fromName(data['quality'] as String?);
       textColorHex = data['textColor'] as String? ?? textColorHex;
       highlightColorHex = data['highlightColor'] as String? ?? highlightColorHex;
       secondaryColorHex = data['secondaryColor'] as String? ?? secondaryColorHex;

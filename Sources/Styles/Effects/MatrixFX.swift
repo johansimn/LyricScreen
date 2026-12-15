@@ -2,18 +2,16 @@ import SwiftUI
 
 // MARK: - Dot Matrix
 
-/// An LED destination board. A black anodised frame around a smoked-glass window; behind it a
-/// fixed lattice of round diodes, every one of them physically there (dark lens, a pin-point of
-/// room light on its dome). Lyrics are set in a hand-built 5x7 dot-matrix face (descenders,
-/// accents; anything it lacks is sampled from the font onto the same lattice), so every letter
-/// sits exactly on the diodes with an even stroke, the way real boards are programmed.
+/// A physical split-flap departures board. A black anodised chassis with a smoked-glass window
+/// holds a lattice of card flaps, each with a hinge seam, pins and a real front/back face. Lyrics
+/// are set in a hand-built 5x7 pixel face (descenders, accents; anything it lacks falls back to a
+/// sampled glyph), so every word sits exactly on the board grid the way real departure boards are
+/// programmed.
 ///
-/// Light: the line's words wait as diodes at low drive. When a word is sung its columns switch on
-/// left to right in step with the voice (each column with a 30 ms attack and a short current
-/// overshoot), then settle to a resting drive once the word is over. A lit diode is a saturated
-/// lens with a hotter centre, a tight halo and a soft bloom whose strength follows the square of
-/// its drive, so only bright light blooms. A new line is refreshed in by a column scan that ends
-/// exactly on the line's first word; the scan starts after the previous line's last word.
+/// Motion: every letter turns card by card in step with the voice, with a damped overshoot and a
+/// tiny mechanical jitter; old lines fold away as the next line flips in. Lit cards have a warm
+/// overdriven centre, close halo and wide bloom on the glass. A new line is refreshed by a column
+/// scan ending exactly on its first word.
 enum MatrixFX {
     static let options = EffectBuilder.Options(baseSize: 64, wrap: 0.84, lineSpacing: 1.22, dotPitch: 0.112, board: false)
 
@@ -31,30 +29,41 @@ enum MatrixFX {
     static func draw(_ p: EffectLayout, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
         guard let b = Board.make(p, env) else { return }
         let pal = Palette(env)
-        b.drawChassis(&ctx, pal, unit: p.unit)
-        b.drawLattice(&ctx, pal)
+        b.drawChassis(&ctx, pal, unit: p.unit, p: p)
+        b.drawFlapGrid(&ctx, pal)
 
-        // Lit diodes, grouped by drive (one path per distinct level: a handful, plus the columns
-        // of the word being sung).
-        var groups: [Int: Path] = [:]
-        let lead = 0.3
-        let newest = p.line(at: t, lead: lead)
-        if newest >= 0 {
-            var claimed = 0                       // columns already refreshed by a newer line
-            var j = newest
-            while j >= max(0, newest - 3), claimed < b.cols {
-                let line = p.lines[j]
-                let D = Scan.duration(p.lines, j)
-                let k = b.scanned(t, from: line.start - D, over: D)            // columns refreshed in
-                let o = Scan.clears(p.lines, j) ? b.scanned(t, from: line.end, over: Scan.out) : 0
-                let lo = max(claimed, o)
-                if k > lo { b.light(p, line, t: t, cols: lo..<k, scanFrom: line.start - D, scanOver: D, into: &groups) }
-                claimed = max(claimed, k)
-                j -= 1
+        // Every cell is a physical split-flap. Claims are built oldest-to-newest so a new line
+        // takes over a cell from the old one; the old face stays visible until its flap turns.
+        let claims = b.claims(p, t: t)
+        let flipDuration = env.reduceMotion ? 0.10 : 0.18
+        var lit = Path()
+        var hot = Path()
+        var flips: [FlipCell] = []
+        for row in 0..<b.rows {
+            for col in 0..<b.cols {
+                guard let claim = claims[row * b.cols + col] else { continue }
+                let now = t >= claim.on && t < claim.off
+                let before = (t - flipDuration) >= claim.on && (t - flipDuration) < claim.off
+                let change = now ? claim.on : claim.off
+                let age = t - change
+                let flipping = age >= 0 && age < flipDuration && now != before
+                if !now && !flipping { continue }
+                let rect = b.flapRect(col: col, row: row)
+                if flipping {
+                    let progress = clamp01(age / flipDuration)
+                    let angle = Double.pi * Ease.outBack(progress)
+                    let jitter = (hash3(col, row, Int(t * 60), p.seed).0 - 0.5) * b.pitch * 0.035
+                    flips.append(FlipCell(rect: rect, angle: angle, oldLit: before, newLit: now, jitter: jitter))
+                } else if now {
+                    lit.addRoundedRect(in: rect, cornerSize: CGSize(width: b.pitch * 0.18, height: b.pitch * 0.18))
+                    let inset = b.pitch * 0.20
+                    hot.addRoundedRect(in: rect.insetBy(dx: inset, dy: inset * 1.25),
+                                       cornerSize: CGSize(width: b.pitch * 0.10, height: b.pitch * 0.10))
+                }
             }
         }
-        b.drawLight(&ctx, pal, groups)
-        b.drawGlass(&ctx)
+        b.drawFlaps(&ctx, pal, lit: lit, hot: hot, flips: flips, t: t)
+        b.drawGlass(&ctx, pal)
     }
 }
 
@@ -78,10 +87,14 @@ private enum Scan {
 // MARK: - Colour
 
 private struct Palette {
-    let led: RGBA        // the diode colour at full drive
-    let hot: RGBA        // the over-driven centre of a lens
-    let off: RGBA        // an unlit lens
+    let led: RGBA        // the lit flap face
+    let hot: RGBA        // the over-driven centre of a lit flap
+    let off: RGBA        // an unlit flap face
+    let back: RGBA       // the back of a flap, seen mid-turn
+    let edge: RGBA       // the flap's cut edge and hinge shadow
     let frameTop: RGBA, frameBottom: RGBA
+    let glass: RGBA
+    let screw: RGBA
 
     init(_ env: StyleEnvironment) {
         let c = env.colors.highlight
@@ -89,7 +102,7 @@ private struct Palette {
         let s = mx > 0 ? (mx - mn) / mx : 0
         var led: RGBA
         if s < 0.16 {
-            led = RGBA(1, 0.93, 0.80)                                   // warm white diodes
+            led = RGBA(1, 0.93, 0.80)                                   // warm white lamps
         } else {
             led = c.saturated(0.55, value: 1)
             let sat = max(led.r, led.g, led.b) - min(led.r, led.g, led.b)
@@ -102,11 +115,31 @@ private struct Palette {
         self.led = led
         let tint = RGBA(env.colors.text.r, env.colors.text.g, env.colors.text.b, 1)
         hot = led.mix(tint.mix(RGBA(1, 1, 1), 0.5), 0.62)
-        off = RGBA(0.072, 0.072, 0.078).mix(led, 0.045)
+        off = RGBA(0.062, 0.061, 0.066).mix(led, 0.035)
+        back = RGBA(0.018, 0.018, 0.021).mix(led, 0.018)
+        edge = RGBA(0.012, 0.012, 0.014)
         let ambient = env.albumBackground?.light ?? RGBA(0.5, 0.5, 0.52)
         frameTop = RGBA(0.165, 0.165, 0.172).mix(ambient, 0.08)
         frameBottom = RGBA(0.052, 0.052, 0.056).mix(env.albumBackground?.shadow ?? RGBA(0, 0, 0), 0.10)
+        glass = RGBA(0.62, 0.68, 0.78).mix(ambient, 0.16)
+        screw = RGBA(0.30, 0.30, 0.32).mix(ambient, 0.10)
     }
+}
+
+/// One cell's current claim: when it turns on, when it turns off, and which line owns it.
+private struct BoardClaim {
+    let on: Double
+    let off: Double
+    let line: Int
+}
+
+/// A flap caught mid-turn. `angle` runs 0...pi: old face at 0, new face at pi.
+private struct FlipCell {
+    let rect: CGRect
+    let angle: Double
+    let oldLit: Bool
+    let newLit: Bool
+    let jitter: Double
 }
 
 // MARK: - The board
@@ -130,7 +163,10 @@ private struct Board {
         let top = Double(env.topInset)
         let availH = (p.H - top) * 0.9
         let maxW = p.W * (env.surface == .fullScreen ? 0.86 : 0.9)
+        // Battery Saver / Reduce Motion use a slightly coarser flap grid, keeping the same crisp
+        // 5x7 letters while cutting cell count and per-frame cost by about a third.
         var pitch = p.fontSize * 0.112 * (env.surface == .fullScreen ? 1.22 : 1)
+            * ((env.lowPower || env.reduceMotion) ? 1.18 : 1)
         let fb = p.fontSize * (MatrixFX.options.dotPitch ?? 0.112)
         for attempt in 0..<8 {
             let pr = pitch >= 3 ? pitch.rounded() : max(pitch, 1.5)
@@ -160,15 +196,52 @@ private struct Board {
         return min(cols, Int(((t - from) / over * Double(cols)).rounded(.down)))
     }
 
+    func cellCenter(col: Int, row: Int) -> CGPoint {
+        CGPoint(x: origin.x + Double(col) * pitch, y: origin.y + Double(row) * pitch)
+    }
+
+    func flapRect(col: Int, row: Int) -> CGRect {
+        let c = cellCenter(col: col, row: row)
+        let w = pitch * 0.78, h = pitch * 0.72
+        return CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
+    }
+
+    /// The newest claim for every board cell. Old lines stay claimed until their end so their
+    /// flaps can turn off; a newer line overwrites the same cell and keeps it lit.
+    func claims(_ p: EffectLayout, t: Double) -> [Int: BoardClaim] {
+        let newest = p.line(at: t, lead: 0.3)
+        guard newest >= 0 else { return [:] }
+        var out: [Int: BoardClaim] = [:]
+        for li in max(0, newest - 2)...newest {
+            let line = p.lines[li]
+            let D = Scan.duration(p.lines, li)
+            for pw in Layout.place(p, line, board: self) {
+                let word = line.words[pw.word]
+                let n = max(pw.width, 1)
+                let dur = max(word.end - word.start, 0.1)
+                for d in pw.dots {
+                    let bc = pw.col + d.c
+                    let br = pw.row + d.r
+                    guard bc >= 0, bc < cols, br >= 0, br < rows else { continue }
+                    let frac = n <= 2 ? 0 : Double(max(0, d.c - 1)) / Double(n - 2)
+                    let wordOn = word.start + frac * dur * 0.92
+                    let scanOn = line.start - D + D * Double(bc + 1) / Double(cols)
+                    out[br * cols + bc] = BoardClaim(on: max(wordOn, scanOn), off: line.end, line: li)
+                }
+            }
+        }
+        return out
+    }
+
     // MARK: Chassis
 
-    func drawChassis(_ ctx: inout GraphicsContext, _ pal: Palette, unit u: Double) {
+    func drawChassis(_ ctx: inout GraphicsContext, _ pal: Palette, unit u: Double, p: EffectLayout) {
         let hair = max(u, 0.5)
         let outer = Path(roundedRect: frame, cornerRadius: bezel * 1.05, style: .continuous)
         let win = Path(roundedRect: window, cornerRadius: max(pitch * 0.45, 1), style: .continuous)
         // Contact and ambient shadow under the board.
         ctx.drawLayer { l in
-            l.addFilter(.shadow(color: .black.opacity(0.55), radius: 22 * u, x: 0, y: 10 * u))
+            l.addFilter(.shadow(color: .black.opacity(0.62), radius: 26 * u, x: 0, y: 12 * u))
             l.fill(outer, with: .color(.black))
         }
         // Anodised frame, lit from above.
@@ -176,19 +249,50 @@ private struct Board {
                                               startPoint: CGPoint(x: 0, y: frame.minY), endPoint: CGPoint(x: 0, y: frame.maxY)))
         // Chamfer catching the light on the top edge, fading down the sides.
         ctx.stroke(Path(roundedRect: frame.insetBy(dx: hair * 0.5, dy: hair * 0.5), cornerRadius: bezel * 1.05 - hair * 0.5, style: .continuous),
-                   with: .linearGradient(Gradient(stops: [.init(color: .white.opacity(0.22), location: 0),
-                                                          .init(color: .white.opacity(0.05), location: 0.35),
-                                                          .init(color: .white.opacity(0.02), location: 1)]),
+                   with: .linearGradient(Gradient(stops: [.init(color: .white.opacity(0.24), location: 0),
+                                                          .init(color: .white.opacity(0.055), location: 0.35),
+                                                          .init(color: .white.opacity(0.018), location: 1)]),
                                          startPoint: CGPoint(x: 0, y: frame.minY), endPoint: CGPoint(x: 0, y: frame.maxY)),
                    lineWidth: hair)
+        // A second, inner chamfer gives the extrusion a real edge.
+        ctx.stroke(Path(roundedRect: frame.insetBy(dx: bezel * 0.22, dy: bezel * 0.22), cornerRadius: bezel * 0.82, style: .continuous),
+                   with: .color(.black.opacity(0.38)), lineWidth: max(hair * 1.2, 1))
         // The window: a step down into the black housing.
-        ctx.fill(win, with: .color(RGBA(0.011, 0.011, 0.013).color))
-        ctx.stroke(win, with: .color(.black.opacity(0.9)), lineWidth: 2 * hair)
+        ctx.fill(win, with: .color(RGBA(0.008, 0.008, 0.010).color))
+        ctx.stroke(win, with: .color(.black.opacity(0.92)), lineWidth: 2 * hair)
         // Lower lip of the opening catches a little light.
         ctx.stroke(Path(roundedRect: window.insetBy(dx: -hair * 1.5, dy: -hair * 1.5), cornerRadius: max(pitch * 0.45, 1) + hair * 1.5, style: .continuous),
-                   with: .linearGradient(Gradient(colors: [.white.opacity(0), .white.opacity(0.09)]),
+                   with: .linearGradient(Gradient(colors: [.white.opacity(0), .white.opacity(0.10)]),
                                          startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.maxY)),
                    lineWidth: hair)
+        // Four recessed screws, each with a machined slot and a tiny specular.
+        let sr = max(bezel * 0.20, 2.2)
+        let inset = bezel * 0.48
+        for c in [CGPoint(x: frame.minX + inset, y: frame.minY + inset),
+                  CGPoint(x: frame.maxX - inset, y: frame.minY + inset),
+                  CGPoint(x: frame.minX + inset, y: frame.maxY - inset),
+                  CGPoint(x: frame.maxX - inset, y: frame.maxY - inset)] {
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - sr, y: c.y - sr, width: sr * 2, height: sr * 2)),
+                     with: .color(pal.edge.color))
+            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - sr, y: c.y - sr, width: sr * 2, height: sr * 2)),
+                       with: .color(pal.screw.color), lineWidth: max(hair * 0.8, 0.8))
+            var slot = Path()
+            slot.move(to: CGPoint(x: c.x - sr * 0.55, y: c.y))
+            slot.addLine(to: CGPoint(x: c.x + sr * 0.55, y: c.y))
+            ctx.stroke(slot, with: .color(.black.opacity(0.72)), lineWidth: max(hair * 0.7, 0.7))
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - sr * 0.22, y: c.y - sr * 0.28, width: sr * 0.22, height: sr * 0.22)),
+                     with: .color(.white.opacity(0.16)))
+        }
+        // Etched maker's plate under the glass, like a real departure board.
+        if bezel > 8 {
+            let plate = CGRect(x: frame.midX - bezel * 2.4, y: frame.maxY - bezel * 0.78,
+                               width: bezel * 4.8, height: bezel * 0.38)
+            ctx.fill(Path(roundedRect: plate, cornerRadius: plate.height * 0.25, style: .continuous),
+                     with: .color(.black.opacity(0.30)))
+            ctx.draw(p.text("LYRICSCREEN  /  DEPARTURES", RGBA(0.72, 0.72, 0.70, 0.55))
+                .font(.system(size: max(bezel * 0.22, 5), weight: .semibold, design: .monospaced)),
+                     at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
+        }
     }
 
     // MARK: Unlit diodes
@@ -295,17 +399,210 @@ private struct Board {
         }
     }
 
+    // MARK: Physical split-flap grid
+
+    /// Every cell has a physical card face, a horizontal hinge seam and two hinge pins, whether it
+    /// is currently claimed or not. One path holds all faces so the whole board draws in a few
+    /// passes instead of thousands of individual fills.
+    func drawFlapGrid(_ ctx: inout GraphicsContext, _ pal: Palette) {
+        let rad = max(0.6, pitch * 0.13)
+        var faces = Path()
+        var seams = Path()
+        var pins = Path()
+        for row in 0..<rows {
+            for col in 0..<cols {
+                let r = flapRect(col: col, row: row)
+                faces.addRoundedRect(in: r, cornerSize: CGSize(width: rad, height: rad))
+                seams.move(to: CGPoint(x: r.minX + rad, y: r.midY))
+                seams.addLine(to: CGPoint(x: r.maxX - rad, y: r.midY))
+                if pitch >= 4.5 {
+                    let pr = max(0.45, pitch * 0.038)
+                    for x in [r.minX + r.width * 0.11, r.maxX - r.width * 0.11] {
+                        pins.addEllipse(in: CGRect(x: x - pr, y: r.midY - pr, width: pr * 2, height: pr * 2))
+                    }
+                }
+            }
+        }
+
+        let win = Path(roundedRect: window, cornerRadius: max(pitch * 0.45, 1), style: .continuous)
+        ctx.fill(win, with: .color(RGBA(0.008, 0.008, 0.011).color))
+        // Card faces: cool charcoal at the top, warmer black at the bottom, with album ambient.
+        let top = pal.off.mix(RGBA(0.26, 0.26, 0.29), 0.16)
+        let bottom = pal.back.mix(RGBA(0, 0, 0), 0.18)
+        ctx.fill(faces, with: .linearGradient(
+            Gradient(colors: [top.color, pal.off.color, bottom.color]),
+            startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.maxY)))
+
+        // Top edge chamfer on every flap gives the lattice depth without separate fills.
+        if pitch >= 3.2 {
+            var bevel = Path()
+            let inset = max(0.35, pitch * 0.055)
+            for row in 0..<rows {
+                for col in 0..<cols {
+                    let r = flapRect(col: col, row: row).insetBy(dx: inset, dy: inset)
+                    bevel.move(to: CGPoint(x: r.minX + rad, y: r.minY))
+                    bevel.addLine(to: CGPoint(x: r.maxX - rad, y: r.minY))
+                    bevel.move(to: CGPoint(x: r.minX + rad, y: r.maxY))
+                    bevel.addLine(to: CGPoint(x: r.maxX - rad, y: r.maxY))
+                }
+            }
+            ctx.stroke(bevel, with: .linearGradient(
+                Gradient(colors: [.white.opacity(0.11), .white.opacity(0.035), .black.opacity(0.42)]),
+                startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.maxY)),
+                lineWidth: max(0.35, pitch * 0.028))
+        }
+
+        ctx.stroke(seams, with: .color(pal.edge.alpha(0.72).color), lineWidth: max(0.4, pitch * 0.045))
+        if pitch >= 4.5 {
+            ctx.fill(pins, with: .color(.black.opacity(0.55)))
+            ctx.stroke(pins, with: .color(.white.opacity(0.08)), lineWidth: max(0.3, pitch * 0.018))
+        }
+
+        // Lip shadow from the frame falling onto the top rows.
+        let sh = pitch * 2.2
+        ctx.fill(Path(CGRect(x: window.minX, y: window.minY, width: window.width, height: sh)),
+                 with: .linearGradient(Gradient(colors: [.black.opacity(0.62), .black.opacity(0)]),
+                                       startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.minY + sh)))
+        // Inner edge of the smoked-glass window.
+        ctx.stroke(win, with: .color(.black.opacity(0.90)), lineWidth: max(1.2, pitch * 0.20))
+    }
+
+    /// Lit cards, hot centres, halos, wide bloom and every flap currently caught mid-turn.
+    func drawFlaps(_ ctx: inout GraphicsContext, _ pal: Palette, lit: Path, hot: Path,
+                   flips: [FlipCell], t: Double) {
+        if !lit.isEmpty {
+            // Ambient spill on the surrounding glass and chassis.
+            ctx.drawLayer { l in
+                l.blendMode = .plusLighter
+                l.addFilter(.blur(radius: pitch * 4.8))
+                l.fill(lit, with: .color(pal.led.alpha(0.15).color))
+            }
+            // Lit card faces. The gradient gives each row the same physical light falloff.
+            ctx.fill(lit, with: .linearGradient(
+                Gradient(colors: [pal.led.mix(RGBA(1, 1, 1), 0.13).color,
+                                  pal.led.color,
+                                  pal.led.mix(RGBA(0, 0, 0), 0.22).color]),
+                startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.maxY)))
+            // Top edge catches the light, bottom edge stays dark like a real printed card.
+            ctx.stroke(lit, with: .color(pal.led.mix(RGBA(1, 1, 1), 0.58).alpha(0.30).color),
+                       lineWidth: max(0.4, pitch * 0.026))
+
+            // Hot centre: the overdriven part of the face.
+            ctx.drawLayer { l in
+                l.blendMode = .plusLighter
+                l.addFilter(.blur(radius: max(0.6, pitch * 0.22)))
+                l.fill(hot, with: .color(pal.hot.alpha(0.76).color))
+            }
+            // Close halo in the glass.
+            ctx.drawLayer { l in
+                l.blendMode = .plusLighter
+                l.addFilter(.blur(radius: pitch * 0.68))
+                l.fill(lit, with: .color(pal.led.alpha(0.28).color))
+            }
+            // Wide, faint bloom; only strong light reaches far.
+            ctx.drawLayer { l in
+                l.clip(to: Path(roundedRect: window.insetBy(dx: -pitch * 2.2, dy: -pitch * 2.2),
+                                cornerRadius: max(pitch * 0.5, 1), style: .continuous))
+                l.blendMode = .plusLighter
+                l.addFilter(.blur(radius: pitch * 3.0))
+                l.fill(lit, with: .color(pal.led.alpha(0.21).color))
+            }
+        }
+
+        for flip in flips { drawFlip(&ctx, pal, flip) }
+    }
+
+    /// A card caught mid-turn around its horizontal hinge: the old face folds edge-on, the new face
+    /// snaps over with a slight mechanical overshoot, and the edge-on card darkens under its own
+    /// shadow. `angle` is 0...pi (old face -> new face).
+    private func drawFlip(_ ctx: inout GraphicsContext, _ pal: Palette, _ flip: FlipCell) {
+        let rect = flip.rect.offsetBy(dx: flip.jitter, dy: 0)
+        let cx = rect.midX, cy = rect.midY
+        let angle = flip.angle
+        let scaleY = max(0.035, abs(cos(angle)))
+        let oldFace = angle <= .pi / 2
+        let litFace = oldFace ? flip.oldLit : flip.newLit
+        let edgeOn = 1 - scaleY
+        let rad = max(0.6, pitch * 0.13)
+        let card = Path(roundedRect: rect, cornerRadius: rad, style: .continuous)
+
+        // Contact shadow under the turned card.
+        let shadow = rect.offsetBy(dx: 0, dy: pitch * (0.12 + 0.16 * edgeOn))
+        ctx.fill(Path(roundedRect: shadow, cornerRadius: rad, style: .continuous),
+                 with: .color(.black.opacity(0.42 * edgeOn + 0.10)))
+
+        var l = ctx
+        l.translateBy(x: cx, y: cy)
+        l.scaleBy(x: 1.0, y: scaleY)
+        l.translateBy(x: -cx, y: -cy)
+
+        if litFace {
+            let bright = pal.led.mix(RGBA(1, 1, 1), 0.20 * scaleY)
+            let low = pal.led.mix(RGBA(0, 0, 0), 0.22 + 0.35 * edgeOn)
+            l.fill(card, with: .linearGradient(Gradient(colors: [bright.color, low.color]),
+                                               startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
+            let hotRect = rect.insetBy(dx: pitch * 0.20, dy: pitch * 0.18)
+            l.fill(Path(roundedRect: hotRect, cornerRadius: rad * 0.55, style: .continuous),
+                   with: .color(pal.hot.alpha(0.38 + 0.34 * scaleY).color))
+        } else {
+            let face = pal.off.mix(pal.back, 0.34 + 0.35 * edgeOn)
+            l.fill(card, with: .linearGradient(Gradient(colors: [face.mix(RGBA(1, 1, 1), 0.05).color, face.mix(RGBA(0, 0, 0), 0.24).color]),
+                                               startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
+        }
+
+        // Hinge seam across the middle and the cut edge of the card.
+        var seam = Path()
+        seam.move(to: CGPoint(x: rect.minX + rad, y: rect.midY))
+        seam.addLine(to: CGPoint(x: rect.maxX - rad, y: rect.midY))
+        l.stroke(seam, with: .color(.black.opacity(0.62)), lineWidth: max(0.4, pitch * 0.05))
+        l.stroke(card, with: .color(litFace ? pal.led.mix(RGBA(1, 1, 1), 0.55).alpha(0.35).color : .black.opacity(0.44)),
+                 lineWidth: max(0.4, pitch * 0.028))
+    }
+
     // MARK: Glass
 
-    func drawGlass(_ ctx: inout GraphicsContext) {
+    func drawGlass(_ ctx: inout GraphicsContext, _ pal: Palette) {
+        let win = Path(roundedRect: window, cornerRadius: max(pitch * 0.45, 1), style: .continuous)
         ctx.drawLayer { l in
-            l.clip(to: Path(roundedRect: window, cornerRadius: max(pitch * 0.45, 1), style: .continuous))
+            l.clip(to: win)
             l.blendMode = .plusLighter
-            l.fill(Path(window), with: .linearGradient(Gradient(stops: [.init(color: .white.opacity(0.045), location: 0),
-                                                                       .init(color: .white.opacity(0.012), location: 0.45),
-                                                                       .init(color: .white.opacity(0), location: 0.46)]),
+            // Broad top sheen over the smoked glass.
+            l.fill(Path(window), with: .linearGradient(Gradient(stops: [.init(color: .white.opacity(0.060), location: 0),
+                                                                       .init(color: .white.opacity(0.016), location: 0.42),
+                                                                       .init(color: .white.opacity(0), location: 0.44)]),
                                                        startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.maxY)))
+            // A diagonal glass reflection streak across the left third.
+            var streak = Path()
+            streak.move(to: CGPoint(x: window.minX - window.width * 0.05, y: window.minY))
+            streak.addLine(to: CGPoint(x: window.minX + window.width * 0.26, y: window.minY))
+            streak.addLine(to: CGPoint(x: window.minX + window.width * 0.02, y: window.maxY))
+            streak.addLine(to: CGPoint(x: window.minX - window.width * 0.18, y: window.maxY))
+            streak.closeSubpath()
+            l.fill(streak, with: .linearGradient(Gradient(colors: [pal.glass.alpha(0.11).color, pal.glass.alpha(0.0).color]),
+                                                 startPoint: CGPoint(x: window.minX, y: window.minY), endPoint: CGPoint(x: window.maxX, y: window.maxY)))
+            // Fine diagonal reflection lines give the glass a real anti-reflective coating feel.
+            if pitch >= 3.5 {
+                var glints = Path()
+                for i in 0..<4 {
+                    let x = window.minX + window.width * (0.55 + Double(i) * 0.11)
+                    glints.move(to: CGPoint(x: x, y: window.minY))
+                    glints.addLine(to: CGPoint(x: x + window.width * 0.30, y: window.maxY))
+                }
+                l.stroke(glints, with: .color(.white.opacity(0.022)), lineWidth: max(0.5, pitch * 0.03))
+            }
         }
+        // Subtle corner vignette inside the glass, applied normally so it can darken.
+        ctx.drawLayer { l in
+            l.clip(to: win)
+            l.fill(Path(window), with: .radialGradient(Gradient(colors: [.black.opacity(0), .black.opacity(0.18)]),
+                                                       center: CGPoint(x: window.midX, y: window.midY),
+                                                       startRadius: min(window.width, window.height) * 0.25,
+                                                       endRadius: max(window.width, window.height) * 0.72))
+        }
+        ctx.stroke(win, with: .color(.black.opacity(0.86)), lineWidth: max(1.0, pitch * 0.16))
+        ctx.stroke(Path(roundedRect: window.insetBy(dx: pitch * 0.10, dy: pitch * 0.10),
+                        cornerRadius: max(pitch * 0.40, 1), style: .continuous),
+                   with: .color(.white.opacity(0.06)), lineWidth: max(0.45, pitch * 0.035))
     }
 }
 

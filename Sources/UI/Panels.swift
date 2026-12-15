@@ -126,17 +126,48 @@ struct ColorsPanel: View {
             .toggleStyle(.switch)
             if s.matchAlbum {
                 Picker("Color match", selection: $s.colorMatch) {
-                    ForEach(ColorMatch.allCases) { Text($0.title).tag($0) }
+                    ForEach(ColorMatch.allCases) { Text($0.shortTitle).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 Text(s.colorMatch.detail).font(.caption).foregroundStyle(.secondary)
             }
             Divider()
             ColorPicker("Lyric text", selection: $s.textColor, supportsOpacity: false)
+            QuickColorPresets(selection: $s.textColor)
             ColorPicker("Highlight", selection: $s.highlightColor, supportsOpacity: false)
+            QuickColorPresets(selection: $s.highlightColor)
             ColorPicker("Secondary text", selection: $s.secondaryColor, supportsOpacity: false)
+            QuickColorPresets(selection: $s.secondaryColor)
             Button("Reset Colors") { s.resetColors() }
         }
+    }
+}
+
+/// Pure white and pure black presets for a manual lyric color.
+private struct QuickColorPresets: View {
+    @Binding var selection: Color
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Text("Presets").font(.caption).foregroundStyle(.secondary)
+            presetButton("Pure White", fill: .white, border: .black.opacity(0.35), hex: "#FFFFFF")
+            presetButton("Pure Black", fill: .black, border: .white.opacity(0.45), hex: "#000000")
+            Spacer()
+        }
+    }
+
+    private func presetButton(_ title: String, fill: Color, border: Color, hex: String) -> some View {
+        Button {
+            if let color = Color(hex: hex) { selection = color }
+        } label: {
+            Circle()
+                .fill(fill)
+                .frame(width: 16, height: 16)
+                .overlay(Circle().strokeBorder(border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .help("\(title) (\(hex))")
+        .accessibilityLabel(title)
     }
 }
 

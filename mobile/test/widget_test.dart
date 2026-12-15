@@ -144,7 +144,7 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-styles')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('All (29)'), findsOneWidget);
+    expect(find.text('All (35)'), findsOneWidget);
     expect(find.byKey(const Key('style-tile-ship')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('style-tile-ship')));
@@ -280,7 +280,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('all 29 styles render the timed sample without errors', (tester) async {
+  testWidgets('all 35 styles render the timed sample without errors', (tester) async {
     final settings = AppSettings.memory()..setPreviewAnimations(false);
     addTearDown(settings.dispose);
     final palette = AlbumColors.fallback().vibrant;
@@ -313,6 +313,46 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('settings exposes True Whites & Blacks and pure black swatch', (tester) async {
+    final settings = AppSettings.memory()..setPreviewAnimations(false);
+    addTearDown(settings.dispose);
+    final controller = _controller(settings);
+    await _pumpPhone(tester, LyricScreenApp(settings: settings, controller: controller));
+
+    await tester.tap(find.byKey(const Key('nav-settings')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final neutralTile = find.byKey(const Key('settings-palette-trueNeutrals'));
+    await tester.scrollUntilVisible(
+      neutralTile,
+      160,
+      scrollable: find.descendant(of: find.byKey(const Key('settings-scroll')), matching: find.byType(Scrollable)),
+    );
+    await tester.ensureVisible(neutralTile);
+    await tester.pump();
+    await tester.tap(neutralTile);
+    await tester.pump();
+    expect(settings.colorMatch, ColorMatch.trueNeutrals);
+    expect(find.byKey(const Key('settings-palette-trueNeutrals')), findsOneWidget);
+
+    await tester.drag(find.byKey(const Key('settings-scroll')), const Offset(0, 1200));
+    await tester.pump();
+    final blackSwatch = find.byKey(const Key('settings-text-#000000'));
+    await tester.scrollUntilVisible(
+      blackSwatch,
+      120,
+      scrollable: find.descendant(of: find.byKey(const Key('settings-scroll')), matching: find.byType(Scrollable)),
+    );
+    await tester.ensureVisible(blackSwatch);
+    await tester.pump();
+    await tester.tap(blackSwatch);
+    await tester.pump();
+    expect(settings.textColorHex, '#000000');
+
+    await _unmount(tester);
+  });
+
   testWidgets('settings persist to disk and reload', (tester) async {
     final dir = Directory.systemTemp.createTempSync('lyricscreen_settings_test_');
     addTearDown(() {
@@ -326,6 +366,7 @@ void main() {
     first.setTextScale(1.25);
     first.setFont(LyricFontChoice.didot);
     first.setTextColorHex('#BF5AF2');
+    first.setQuality(PlaybackQuality.maximum);
     first.togglePin(StyleID.ship);
 
     final second = AppSettings(settingsPath: path);
@@ -335,6 +376,7 @@ void main() {
     expect(second.textScale, closeTo(1.25, 1e-9));
     expect(second.font, LyricFontChoice.didot);
     expect(second.textColorHex, '#BF5AF2');
+    expect(second.quality, PlaybackQuality.maximum);
     expect(second.pinned, contains(StyleID.ship));
     first.dispose();
     second.dispose();

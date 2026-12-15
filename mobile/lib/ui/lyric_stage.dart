@@ -8,6 +8,20 @@ import '../core/settings.dart';
 import '../core/style_catalog.dart';
 import 'color_utils.dart';
 import 'lyric_backdrop.dart';
+import 'styles/aurora_style.dart';
+import 'styles/cables_style.dart';
+import 'styles/constellation_style.dart';
+import 'styles/construction_style.dart';
+import 'styles/effect_stage.dart';
+import 'styles/flame_style.dart';
+import 'styles/hyperspace_style.dart';
+import 'styles/ink_style.dart';
+import 'styles/matrix_style.dart';
+import 'styles/mosaic_style.dart';
+import 'styles/orbit_style.dart';
+import 'styles/origami_style.dart';
+import 'styles/stardust_style.dart';
+import 'styles/web_style.dart';
 
 /// Renders one lyric style at [time] with album colours and a style-specific stage.
 class LyricStage extends StatelessWidget {
@@ -77,6 +91,16 @@ class LyricStage extends StatelessWidget {
         ));
       }
     }
+    final effectArgs = EffectStageArgs(
+      lyrics: lyrics,
+      lineIndex: lineIndex,
+      time: time,
+      colors: colors,
+      albumBackground: albumBackground,
+      canvas: canvas,
+      settings: settings,
+      preview: preview,
+    );
     final body = switch (style) {
       StyleID.ship || StyleID.fisheye || StyleID.fisheyeVisual => _kineticBody(
           wordWidgets: wordWidgets,
@@ -116,20 +140,8 @@ class LyricStage extends StatelessWidget {
           colors: colors,
           canvas: canvas,
         ),
-      StyleID.web => _paintedMotionBody(
-          painter: _WebPainter(colors: colors, t: time),
-          wordWidgets: wordWidgets,
-          line: line,
-          typography: typography,
-          canvas: canvas,
-        ),
-      StyleID.constellation => _paintedMotionBody(
-          painter: _ConstellationPainter(colors: colors, t: time),
-          wordWidgets: wordWidgets,
-          line: line,
-          typography: typography,
-          canvas: canvas,
-        ),
+      StyleID.web => WebStage(args: effectArgs),
+      StyleID.constellation => ConstellationStage(args: effectArgs),
       StyleID.messages => _messagesBody(
           wordWidgets: wordWidgets,
           line: line,
@@ -162,30 +174,12 @@ class LyricStage extends StatelessWidget {
           canvas: canvas,
           japan: style == StyleID.japanMap,
         ),
-      StyleID.aurora => _auroraBody(
-          wordWidgets: wordWidgets,
-          line: line,
-          typography: typography,
-          colors: colors,
-          canvas: canvas,
-        ),
-      StyleID.ink => _paintedVisualizerBody(
-          painter: _InkPainter(colors: colors, t: time),
-          wordWidgets: wordWidgets,
-          typography: typography,
-          colors: colors,
-          glow: colors.highlight.color,
-        ),
+      StyleID.aurora => AuroraStage(args: effectArgs),
+      StyleID.ink => InkStage(args: effectArgs),
       StyleID.neon => _neonBody(wordWidgets, typography, colors, canvas),
-      StyleID.matrix => _matrixBody(wordWidgets, typography, colors, canvas, time),
+      StyleID.matrix => MatrixStage(args: effectArgs),
       StyleID.vinyl => _vinylBody(wordWidgets, typography, colors, canvas, time),
-      StyleID.stardust => _paintedVisualizerBody(
-          painter: _StardustPainter(colors: colors, t: time),
-          wordWidgets: wordWidgets,
-          typography: typography,
-          colors: colors,
-          glow: colors.highlight.color,
-        ),
+      StyleID.stardust => StardustStage(args: effectArgs),
       StyleID.prism => _paintedVisualizerBody(
           painter: _PrismPainter(colors: colors, t: time),
           wordWidgets: wordWidgets,
@@ -194,12 +188,26 @@ class LyricStage extends StatelessWidget {
           glow: colors.highlight.color,
         ),
       StyleID.rain => _rainBody(wordWidgets, typography, colors, canvas, time),
-      StyleID.orbit => _orbitBody(wordWidgets, typography, colors, canvas, time),
+      StyleID.orbit => OrbitStage(args: effectArgs),
       StyleID.scope => _scopeBody(wordWidgets, typography, colors, canvas, time),
       StyleID.liquidGlass => _liquidGlassBody(wordWidgets, typography, colors, canvas),
       StyleID.halo => _haloBody(wordWidgets, typography, colors, canvas),
       StyleID.spatial => _spatialBody(wordWidgets, typography, colors, canvas),
+      StyleID.construction => ConstructionStage(args: effectArgs),
+      StyleID.cables => CablesStage(args: effectArgs),
+      StyleID.hyperspace => HyperspaceStage(args: effectArgs),
+      StyleID.flame => FlameStage(args: effectArgs),
+      StyleID.origami => OrigamiStage(args: effectArgs),
+      StyleID.mosaic => MosaicStage(args: effectArgs),
     };
+    final fullBleed = switch (style) {
+      StyleID.web || StyleID.constellation || StyleID.aurora || StyleID.ink ||
+      StyleID.matrix || StyleID.stardust || StyleID.orbit ||
+      StyleID.construction || StyleID.cables || StyleID.hyperspace ||
+      StyleID.flame || StyleID.origami || StyleID.mosaic => true,
+      _ => false,
+    };
+    if (fullBleed) return body;
     return Padding(
       padding: EdgeInsets.all(preview ? 10 : 20),
       child: Center(child: body),
@@ -572,28 +580,6 @@ class LyricStage extends StatelessWidget {
     );
   }
 
-  Widget _paintedMotionBody({
-    required CustomPainter painter,
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required _Typography typography,
-    required Size canvas,
-  }) {
-    final width = math.min(canvas.width * 0.9, 720.0);
-    final height = math.max(150.0, math.min(canvas.height * 0.62, 340.0));
-    return SizedBox(
-      width: width,
-      height: height,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned.fill(child: CustomPaint(painter: painter)),
-          Padding(padding: const EdgeInsets.all(16), child: _wordsWrap(wordWidgets, spacing: 8)),
-        ],
-      ),
-    );
-  }
-
   // MARK: Phone Screens
 
   Widget _phoneFrame({required Widget child, required Size canvas, Color? borderColor}) {
@@ -854,30 +840,6 @@ class LyricStage extends StatelessWidget {
 
   // MARK: Visualizers
 
-  Widget _auroraBody({
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required _Typography typography,
-    required LyricColors colors,
-    required Size canvas,
-  }) {
-    return SizedBox(
-      width: canvas.width,
-      height: canvas.height,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned.fill(
-            top: 0,
-            bottom: canvas.height * 0.32,
-            child: CustomPaint(painter: _AuroraPainter(colors: colors, t: time)),
-          ),
-          Padding(padding: const EdgeInsets.all(16), child: _wordsWrap(wordWidgets, spacing: 10)),
-        ],
-      ),
-    );
-  }
-
   Widget _neonBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas) {
     final glow = colors.highlight.color;
     return SizedBox(
@@ -894,42 +856,6 @@ class LyricStage extends StatelessWidget {
           ],
         ),
         child: _wordsWrap(wordWidgets, spacing: 8),
-      ),
-    );
-  }
-
-  Widget _matrixBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas, double time) {
-    final mono = typography.copyWith(family: 'monospace');
-    final textWidgets = <Widget>[];
-    for (final w in wordWidgets) {
-      textWidgets.add(w);
-    }
-    final active = ((time * 4).floor() % 2) == 0;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        width: math.min(canvas.width * 0.92, 760),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-        decoration: BoxDecoration(
-          color: const Color(0xEE0A0A08),
-          border: Border.all(color: colors.highlight.color.withValues(alpha: 0.25)),
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Positioned.fill(child: CustomPaint(painter: _DotGridPainter(color: colors.highlight.color.withValues(alpha: 0.18), t: time))),
-            DefaultTextStyle(
-              style: mono.textStyle(color: colors.highlight.color, weight: FontWeight.w700, size: typography.size * 0.95).copyWith(letterSpacing: 1.2),
-              child: _wordsWrap(textWidgets, spacing: 8),
-            ),
-            if (active)
-              Positioned(
-                right: 4,
-                top: 2,
-                child: Container(width: 6, height: 6, decoration: BoxDecoration(color: colors.highlight.color, shape: BoxShape.circle)),
-              ),
-          ],
-        ),
       ),
     );
   }
@@ -1004,23 +930,6 @@ class LyricStage extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _orbitBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas, double time) {
-    return SizedBox(
-      width: math.min(canvas.width * 0.95, 780),
-      height: math.max(170, math.min(canvas.height * 0.72, 360)),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Transform.rotate(
-            angle: -0.18,
-            child: CustomPaint(size: Size.infinite, painter: _OrbitPainter(colors: colors, t: time)),
-          ),
-          Transform.translate(offset: Offset(0, math.sin(time * 0.8) * 4), child: _wordsWrap(wordWidgets, spacing: 8)),
-        ],
       ),
     );
   }
@@ -1254,71 +1163,6 @@ class _Typography {
 
 // MARK: Painters
 
-class _AuroraPainter extends CustomPainter {
-  _AuroraPainter({required this.colors, required this.t});
-  final LyricColors colors;
-  final double t;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final highlight = colors.highlight.color;
-    final secondary = colors.secondary.color;
-    for (var band = 0; band < 5; band++) {
-      final path = Path();
-      final baseY = size.height * (0.28 + band * 0.11);
-      final amp = size.height * (0.12 + 0.02 * band);
-      path.moveTo(0, baseY);
-      for (double x = 0; x <= size.width; x += 12) {
-        final phase = x / size.width * math.pi * 2;
-        final y = baseY + math.sin(phase * (1.2 + band * 0.18) + t * (0.7 + band * 0.12)) * amp +
-            math.sin(phase * 2.7 - t * 0.5) * amp * 0.25;
-        path.lineTo(x, y);
-      }
-      path.lineTo(size.width, size.height);
-      path.lineTo(0, size.height);
-      path.close();
-      final paint = Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            (band.isEven ? highlight : secondary).withValues(alpha: 0.36),
-            (band.isEven ? secondary : highlight).withValues(alpha: 0.14),
-            Colors.transparent,
-          ],
-        ).createShader(rect)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 14 + band * 3.0);
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_AuroraPainter oldDelegate) => oldDelegate.t != t || oldDelegate.colors != colors;
-}
-
-class _InkPainter extends CustomPainter {
-  _InkPainter({required this.colors, required this.t});
-  final LyricColors colors;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rnd = math.Random(7);
-    for (var i = 0; i < 9; i++) {
-      final bx = rnd.nextDouble() * size.width;
-      final by = rnd.nextDouble() * size.height;
-      final r = (0.06 + rnd.nextDouble() * 0.16) * size.shortestSide;
-      final paint = Paint()
-        ..color = Color.lerp(colors.highlight.color, colors.secondary.color, rnd.nextDouble())!.withValues(alpha: 0.10 + 0.06 * math.sin(t * 0.5 + i))
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 0.45);
-      canvas.drawCircle(Offset(bx + math.sin(t * 0.3 + i) * 8, by), r, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_InkPainter oldDelegate) => oldDelegate.t != t || oldDelegate.colors != colors;
-}
-
 class _BranchPainter extends CustomPainter {
   _BranchPainter({required this.colors, required this.active, required this.count, required this.t});
   final LyricColors colors;
@@ -1356,58 +1200,6 @@ class _BranchPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BranchPainter oldDelegate) => oldDelegate.active != active || oldDelegate.t != t || oldDelegate.count != count;
-}
-
-class _WebPainter extends CustomPainter {
-  _WebPainter({required this.colors, required this.t});
-  final LyricColors colors;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final paint = Paint()
-      ..color = colors.secondary.color.withValues(alpha: 0.25)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (var ring = 1; ring <= 4; ring++) {
-      final r = size.shortestSide * 0.12 * ring;
-      canvas.drawCircle(c, r, paint);
-    }
-    for (var i = 0; i < 14; i++) {
-      final a = i / 14 * math.pi * 2 + t * 0.03;
-      final r = size.shortestSide * 0.52;
-      final p = c + Offset(math.cos(a), math.sin(a)) * r;
-      canvas.drawLine(c, p, paint);
-      canvas.drawCircle(p, 2.2, Paint()..color = colors.highlight.color.withValues(alpha: 0.55));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_WebPainter oldDelegate) => oldDelegate.t != t;
-}
-
-class _ConstellationPainter extends CustomPainter {
-  _ConstellationPainter({required this.colors, required this.t});
-  final LyricColors colors;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rnd = math.Random(23);
-    final pts = List.generate(16, (_) => Offset(rnd.nextDouble() * size.width, rnd.nextDouble() * size.height));
-    final line = Paint()
-      ..color = colors.highlight.color.withValues(alpha: 0.20)
-      ..strokeWidth = 1;
-    for (var i = 0; i < pts.length - 1; i++) {
-      canvas.drawLine(pts[i], pts[i + 1], line);
-    }
-    for (var i = 0; i < pts.length; i++) {
-      final twinkle = 0.45 + 0.45 * math.sin(t * 1.3 + i);
-      canvas.drawCircle(pts[i], 1.4 + twinkle * 1.2, Paint()..color = colors.highlight.color.withValues(alpha: 0.4 + twinkle * 0.5));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ConstellationPainter oldDelegate) => oldDelegate.t != t;
 }
 
 class _MapPainter extends CustomPainter {
@@ -1466,30 +1258,6 @@ class _CityGridPainter extends CustomPainter {
   bool shouldRepaint(_CityGridPainter oldDelegate) => oldDelegate.color != color;
 }
 
-class _DotGridPainter extends CustomPainter {
-  _DotGridPainter({required this.color, required this.t});
-  final Color color;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint();
-    var row = 0;
-    for (double y = 6; y < size.height; y += 11) {
-      row++;
-      var col = 0;
-      for (double x = 6; x < size.width; x += 11) {
-        col++;
-        final on = ((row * 7 + col * 3 + (t * 3).floor()) % 11) == 0;
-        paint.color = color.withValues(alpha: on ? 0.35 : 0.16);
-        canvas.drawCircle(Offset(x, y), 1.2, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DotGridPainter oldDelegate) => oldDelegate.t != t;
-}
-
 class _VinylPainter extends CustomPainter {
   _VinylPainter({required this.accent, required this.colors});
   final Color accent;
@@ -1522,29 +1290,6 @@ class _VinylPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_VinylPainter oldDelegate) => false;
-}
-
-class _StardustPainter extends CustomPainter {
-  _StardustPainter({required this.colors, required this.t});
-  final LyricColors colors;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rnd = math.Random(41);
-    for (var i = 0; i < 60; i++) {
-      final x0 = rnd.nextDouble() * size.width;
-      final y0 = rnd.nextDouble() * size.height;
-      final speed = 3 + rnd.nextDouble() * 10;
-      final dx = math.sin(t * 0.3 + i) * 14;
-      final dy = ((y0 - t * speed) % size.height + size.height) % size.height;
-      final alpha = 0.25 + 0.55 * rnd.nextDouble();
-      canvas.drawCircle(Offset((x0 + dx + size.width) % size.width, dy), 0.8 + rnd.nextDouble() * 1.7,
-          Paint()..color = (i.isEven ? colors.highlight.color : colors.secondary.color).withValues(alpha: alpha));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_StardustPainter oldDelegate) => oldDelegate.t != t;
 }
 
 class _PrismPainter extends CustomPainter {
@@ -1615,33 +1360,6 @@ class _RainPainter extends CustomPainter {
 
 extension on LyricColors {
   Color get lightAlpha => text.color.withValues(alpha: 0.10);
-}
-
-class _OrbitPainter extends CustomPainter {
-  _OrbitPainter({required this.colors, required this.t});
-  final LyricColors colors;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final ring = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6;
-    for (var i = 1; i <= 3; i++) {
-      ring.color = colors.secondary.color.withValues(alpha: 0.15 + i * 0.06);
-      canvas.drawOval(Rect.fromCenter(center: c, width: size.width * (0.5 + i * 0.17), height: size.height * (0.28 + i * 0.13)), ring);
-    }
-    for (var i = 0; i < 14; i++) {
-      final a = i / 14 * math.pi * 2 + t * 0.35;
-      final rx = size.width * 0.44;
-      final ry = size.height * 0.21;
-      final p = c + Offset(math.cos(a) * rx, math.sin(a) * ry);
-      canvas.drawCircle(p, 2.4, Paint()..color = (i.isEven ? colors.highlight.color : colors.secondary.color).withValues(alpha: 0.75));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_OrbitPainter oldDelegate) => oldDelegate.t != t;
 }
 
 class _ScopePainter extends CustomPainter {
