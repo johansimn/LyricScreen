@@ -171,11 +171,13 @@ final class GenTranscriber: @unchecked Sendable {
                         let (through, publish) = self.lock.withLock { (self._finalThrough, self.output) }
                         publish?(words, through)
                     } else if let preview {
-                        let fed = self.fedSeconds
-                        let words = self.lock.withLock {
-                            self.volatileTracker.update(text: String(result.text.characters),
-                                                        rangeStart: result.range.start.seconds,
-                                                        fedSeconds: fed)
+                        let words = self.lock.withLock { () -> [GenWord] in
+                            // Read the fed position under the same lock as the tracker, so a word is
+                            // never stamped against an audio clock from before or after its result.
+                            let fed = Double(self.converted) / self.outRate
+                            return self.volatileTracker.update(text: String(result.text.characters),
+                                                               rangeStart: result.range.start.seconds,
+                                                               fedSeconds: fed)
                         }
                         if !words.isEmpty { preview(words, false) }
                     }
@@ -464,86 +466,5 @@ private final class VocalConditioner {
         for i in 0..<n {
             dst[i] = tanh(dst[i] * agcGain) * 0.92
         }
-    }
-}
-
-/// Aligns volatile recognizer text against the active utterance and stamps newly revealed words
-/// into the immediate decoder window (`[prevBurstAnchor .. fedSeconds]`) instead of smearing them
-/// across `[0 .. now]`.
-private struct VolatileTracker {
-    var lastFinalEnd = 0.0
-    private var prevBurstFed = 0.0
-    private var burstFed = 0.0
-    private var burstAnchor = 0.0
-    private var burstStartIndex = 0
-    private var tracked: [GenWord] = []
-
-    mutating func reset(through end: Double) {
-        lastFinalEnd = max(lastFinalEnd, end)
-        prevBurstFed = lastFinalEnd
-        burstFed = lastFinalEnd
-        burstAnchor = lastFinalEnd
-        burstStartIndex = 0
-        tracked.removeAll(keepingCapacity: true)
-    }
-
-    static func cleanNorm(_ s: String) -> String {
-        String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
-    }
-
-    mutating func update(text: String, rangeStart: Double, fedSeconds: Double) -> [GenWord] {
-        let tokens = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard !tokens.isEmpty else { return [] }
-        let finiteStart = rangeStart.isFinite ? rangeStart : lastFinalEnd
-        let anchor = max(lastFinalEnd, finiteStart)
-
-        let recentFloor = tracked.isEmpty ? max(anchor, fedSeconds - 1.05) : anchor
-        if fedSeconds - burstFed >= 0.12 {
-            prevBurstFed = burstFed > anchor ? burstFed : recentFloor
-            burstFed = fedSeconds
-            burstAnchor = max(tracked.last?.end ?? recentFloor, prevBurstFed - 0.35, recentFloor)
-            burstStartIndex = tracked.count
-        }
-
-        // Longest matching/revising prefix against tracked tokens.
-        var matchCount = 0
-        while matchCount < tracked.count && matchCount < tokens.count {
-            let oldTok = tracked[matchCount].text
-            let newTok = tokens[matchCount]
-            let a = Self.cleanNorm(oldTok), b = Self.cleanNorm(newTok)
-            if a == b || (!a.isEmpty && !b.isEmpty && (a.hasPrefix(b) || b.hasPrefix(a))) {
-                // Ignore spurious intermediate beam shortening like "lullaby" -> "l"
-                if !(a.hasPrefix(b) && b.count < a.count && oldTok.count >= 3 && matchCount + 1 == tokens.count) {
-                    tracked[matchCount] = GenWord(text: newTok, start: tracked[matchCount].start,
-                                                  end: tracked[matchCount].end, confidence: 0.72)
-                }
-                matchCount += 1
-            } else {
-                break
-            }
-        }
-        if matchCount < tracked.count {
-            tracked.removeSubrange(matchCount..<tracked.count)
-        }
-        if matchCount < burstStartIndex {
-            burstStartIndex = matchCount
-            burstAnchor = tracked.last?.end ?? max(anchor, prevBurstFed - 0.35)
-        }
-
-        // Append newly revealed words monotonically forward without ever shifting earlier
-        // already-emitted words backwards (which would cause LiveCaptions overlap drops).
-        if tracked.count < tokens.count {
-            let newCount = tokens.count - tracked.count
-            let startBase = max(tracked.last?.end ?? recentFloor, recentFloor)
-            let headroom = max(0.14 * Double(newCount), (fedSeconds - 0.20) - startBase)
-            let step = max(0.11, min(0.24, headroom / Double(newCount)))
-            var cursor = startBase
-            for k in tracked.count..<tokens.count {
-                let dur = max(0.085, step * 0.86)
-                tracked.append(GenWord(text: tokens[k], start: cursor, end: cursor + dur, confidence: 0.72))
-                cursor += step
-            }
-        }
-        return tracked
     }
 }
