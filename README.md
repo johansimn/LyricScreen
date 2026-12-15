@@ -111,6 +111,8 @@ for lyrics and "Ask for permission again".
   field. Because it's private API, a future macOS update could break it.
 - **Colors:** cover art is analysed in wide-gamut Display P3 OKLab and shaped with BeatBorder's
   True Match or Vibrant rules, so the lyrics and the BeatBorder rim show the same album colors.
+  True Match keeps those hues but lifts dark colors just enough for readable lyrics, and uses
+  accent colors on mostly white covers like BeatBorder's white-cover accent option.
 - **Styles:** each style lays a song out once, off the main thread, then draws any moment as a pure
   function of song time. Frames are paced by the display and the app sleeps between words when nothing
   moves.
