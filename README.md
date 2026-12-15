@@ -1,7 +1,23 @@
 # Lockline
 
 Lyrics of whatever you play in **Spotify** or **Apple Music**, over your Mac's lock screen, each word
-lighting up as it's sung, in 13 styles.
+lighting up as it's sung, in 26 styles across 4 families.
+
+![Lockline word-by-word lyrics on the macOS lock screen in Visual style](docs/media/lockline-hero.png)
+
+## Video Demos (turn sound on)
+
+**Full Walkthrough — Lock Screen, Full Screen (`⌃⌘F`), 3D Osaka Map, Visualizers & Audio Sync** ([full 1080p MP4](../../releases/download/v1.1.22/Lockline-Full-Showcase.mp4))
+
+https://github.com/user-attachments/assets/2b300ad1-0314-4023-ae4d-130f73545a9d
+
+![Lockline animated lock screen and full-screen lyrics demo](docs/media/lockline-hero-demo.gif)
+
+**All 26 Styles Live in Motion** ([full 1080p MP4](../../releases/download/v1.1.22/Lockline-26-Styles-Wall.mp4))
+
+https://github.com/user-attachments/assets/37fade71-5829-4c64-8d81-0c379e765eb9
+
+![Lockline animated reel across Kinetic Type, Motion Scenes, Phone Screens, and Visualizers](docs/media/lockline-styles-reel.gif)
 
 ## Download
 
@@ -28,14 +44,23 @@ You need **macOS 26 (Tahoe) or newer** and **Spotify** or **Apple Music**.
   leaves. With nothing playing it waits for Spotify or Apple Music.
 - **Use the whole screen** (Lock Screen panel): lyrics fill the entire lock screen instead of the band
   between the clock and the password field.
+- **Generate missing lyrics** (Live Lyrics panel / menu bar): when a track or browser/app stream has no
+  LRCLIB lyrics, Lockline can transcribe audio locally on your Mac with zero external uploads.
 
-## The styles
+![Lockline studio window, Audio Sync status popover, and Live Lyrics settings](docs/media/lockline-window-and-sync.png)
+
+## The 26 styles
 
 | Family | Styles |
 |---|---|
-| Kinetic type | Ship, Fisheye, Visual, Fisheye Visual |
-| Motion scenes | Codestyle, Codestyle Visual, Branches, Web, Constellation |
-| Phone screens | Messages, Money, Map, Notifications |
+| Kinetic type (4) | Ship, Fisheye, Visual, Fisheye Visual |
+| Motion scenes (7) | Codestyle, Codestyle Visual, Branches, Web, Constellation, Typeset, Typeset Inverted |
+| Phone screens (5) | Messages, Money, Map, Japan 3D (Metal Osaka relief), Notifications |
+| Visualizers (10) | Aurora, Ink, Neon, Dot Matrix, Vinyl, Stardust, Prism, Rain, Orbit, Scope |
+
+![Lockline Kinetic Type, Motion Scenes, and Phone Screens style gallery](docs/media/lockline-styles-kinetic-motion-phone.png)
+
+![Lockline Visualizers gallery: Aurora, Ink, Neon, Dot Matrix, Vinyl, Stardust, Prism, Rain, Orbit, and Scope](docs/media/lockline-styles-visualizers.png)
 
 The window previews every style with sample text, so you can browse with no
 music playing. Size, font, colors (or "match the album cover") and lock-screen options are in the
@@ -43,6 +68,8 @@ panels along the top. The player dots show a checklist of what Lockline sees, a 
 "Look again" for lyrics and "Ask for permission again".
 
 ## How it works
+
+![Lockline architecture and audio-synced timing pipeline](docs/media/lockline-how-it-works.png)
 
 - **Song and position:** Apple Events to Spotify / Music, addressed by process so a check never launches
   them, stamped at the round-trip midpoint and smoothed by a clock that slews small errors instead of
