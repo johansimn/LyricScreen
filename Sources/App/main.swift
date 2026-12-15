@@ -19,7 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { self?.menu.updateIcon() }
         }.store(in: &bag)
 
-        if !UserDefaults.standard.bool(forKey: "onboarded") { windowController.show() }
+        if let t = PreviewDebug.frozenTime {
+            print(String(format: "[preview] frozen at t = %.4f s (frame %.1f at 120 fps)", t, t * 120))
+            fflush(stdout)
+        }
+        // Open the window on first launch, and when a preview debug freeze is set so the frozen frame is visible.
+        if !UserDefaults.standard.bool(forKey: "onboarded") || PreviewDebug.frozenTime != nil { windowController.show() }
 
         // Take our windows out of the lock-screen space on `kill` as well as on Quit.
         signal(SIGTERM, SIG_IGN)
