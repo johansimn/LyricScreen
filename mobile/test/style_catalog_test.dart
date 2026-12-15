@@ -1,0 +1,51 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lyricscreen_mobile/core/style_catalog.dart';
+
+void main() {
+  group('Style catalog', () {
+    test('has all 29 styles in the same order as macOS', () {
+      expect(StyleID.values, hasLength(29));
+      expect(StyleID.values.map((s) => s.title).toList(), [
+        'Ship', 'Fisheye', 'Visual', 'Fisheye Visual',
+        'Codestyle', 'Codestyle Visual', 'Branches', 'Web', 'Constellation', 'Typeset', 'Typeset Inverted',
+        'Messages', 'Money', 'Map', 'Japan 3D', 'Notifications',
+        'Aurora', 'Ink', 'Neon', 'Dot Matrix', 'Vinyl', 'Stardust', 'Prism', 'Rain', 'Orbit', 'Scope',
+        'Liquid Glass', 'Halo', 'Spatial',
+      ]);
+      expect(StyleID.values.map((s) => s.name).toSet(), hasLength(29));
+    });
+
+    test('family counts match the four families', () {
+      int count(StyleFamily f) => StyleID.values.where((s) => s.family == f).length;
+      expect(count(StyleFamily.kineticType), 4);
+      expect(count(StyleFamily.motionScenes), 7);
+      expect(count(StyleFamily.phoneScreens), 5);
+      expect(count(StyleFamily.visualizers), 13);
+    });
+
+    test('every style has a blurb and three valid backdrop colors', () {
+      for (final style in StyleID.values) {
+        expect(style.blurb.trim(), isNotEmpty, reason: style.name);
+        expect(style.backdropHex, hasLength(3), reason: style.name);
+        for (final hex in style.backdropHex) {
+          expect(RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(hex), isTrue, reason: hex);
+        }
+      }
+    });
+
+    test('map styles are flagged and keep navigation palettes', () {
+      expect(StyleID.values.where((s) => s.isMap).toList(), [StyleID.map, StyleID.japanMap]);
+      expect(StyleID.japanMap.drawsWithoutLyrics, isTrue);
+      expect(StyleID.map.drawsWithoutLyrics, isFalse);
+    });
+
+    test('font choices and parsing behave', () {
+      expect(LyricFontChoice.values, hasLength(7));
+      expect(StyleID.fromName('liquidGlass'), StyleID.liquidGlass);
+      expect(StyleID.fromName('missing'), StyleID.visual);
+      expect(LyricFontChoice.fromName('didot'), LyricFontChoice.didot);
+      expect(LyricFontChoice.fromName('missing'), LyricFontChoice.sfPro);
+      expect(colorFromHex('#F2B54A'), 0xFFF2B54A);
+    });
+  });
+}
