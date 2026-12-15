@@ -7,123 +7,408 @@ struct AlbumBackground: Hashable, Sendable {
     let light: RGBA
 }
 
-/// Lyric colours taken from album art: the cover's most vivid hue becomes the highlight, the resting
-/// text is a light tint of it, and the secondary colour a softer, dimmer one. Contrast is enforced so
-/// the words stay readable over a dark lock screen.
+/// Matches BeatBorder's Color match setting when lyrics follow the album cover.
+enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
+    case trueMatch, vibrant
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .trueMatch: return "True Match"
+        case .vibrant: return "Vibrant"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .trueMatch: return "Faithful album colors, the same as BeatBorder's True Match."
+        case .vibrant: return "Vivid color boost, the same as BeatBorder's Vibrant."
+        }
+    }
+}
+
+/// Lyric colors taken from album art. Uses BeatBorder's Display P3 OKLab analysis and True Match /
+/// Vibrant shaping, so the lyrics and the BeatBorder rim show the same album colors. The palette is
+/// turned into readable lyric text, highlight, secondary and backdrop colours.
 enum AlbumColors {
     struct Palette: Sendable {
         let lyrics: LyricColors
         let background: AlbumBackground
     }
 
-    static func colors(from image: NSImage) -> LyricColors? {
+    /// Both BeatBorder modes are built from one analysis, so changing Color match is instant.
+    struct Palettes: Sendable {
+        let trueMatch: Palette
+        let vibrant: Palette
+
+        subscript(match: ColorMatch) -> Palette {
+            match == .trueMatch ? trueMatch : vibrant
+        }
+    }
+
+    private struct Region: Equatable {
+        var lab: OKLab
+        var share: Float
+    }
+
+    private static let fallback: Palette = {
+        let level = 0.20 + 0.19 * 0.5
+        let background = AlbumBackground(shadow: RGBA(0.05, 0.05, 0.05),
+                                         surface: RGBA(level, level, level),
+                                         light: RGBA(level + 0.13, level + 0.13, level + 0.13))
+        let lyrics = LyricColors(text: RGBA(0.94, 0.95, 1.0), highlight: RGBA(0.72, 0.80, 1.0),
+                                 secondary: RGBA(0.86, 0.88, 0.95, 0.55))
+        return Palette(lyrics: lyrics, background: background)
+    }()
+
+    // MARK: Public API
+
+    static func palettes(from image: NSImage) -> Palettes? {
         guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        return colors(from: cg)
+        return palettes(from: cg)
     }
 
-    /// From encoded image data (thread-safe; ImageIO decodes straight to a small thumbnail, so a
-    /// 640 px cover is never fully decoded just to be averaged down to 40 x 40).
-    static func colors(from data: Data) -> LyricColors? {
-        palette(from: data)?.lyrics
-    }
-
-    static func palette(from data: Data) -> Palette? {
+    /// From encoded image data (thread-safe; ImageIO decodes straight to a thumbnail).
+    static func palettes(from data: Data) -> Palettes? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        // Same sampling size as BeatBorder's analyse: native up to 640 px, 512 px max side above.
+        var maxPixel = 640
+        if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+           let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+           let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+           max(w, h) > 640 {
+            maxPixel = 512
+        }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                     kCGImageSourceThumbnailMaxPixelSize: 120,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxPixel,
                                      kCGImageSourceShouldCacheImmediately: true]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
                 ?? CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
-        return palette(from: cg)
+        return palettes(from: cg)
     }
 
-    static func colors(from cg: CGImage) -> LyricColors? {
-        palette(from: cg)?.lyrics
+    static func palettes(from cg: CGImage) -> Palettes? {
+        let regions = analyse(cg)
+        guard !regions.isEmpty else { return Palettes(trueMatch: fallback, vibrant: fallback) }
+        let trueMatch = palette(from: lights(from: regions, style: .trueMatch))
+        let vibrant = palette(from: lights(from: regions, style: .vibrant))
+        return Palettes(trueMatch: trueMatch, vibrant: vibrant)
     }
 
-    static func palette(from cg: CGImage) -> Palette? {
-        let side = 64
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        guard let ctx = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.interpolationQuality = .medium
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+    /// Legacy helpers used by tools/clocksim: vibrant is the closest match to the old vivid colours.
+    static func colors(from data: Data) -> LyricColors? { palettes(from: data)?.vibrant.lyrics }
+    static func colors(from image: NSImage) -> LyricColors? { palettes(from: image)?.vibrant.lyrics }
 
-        // Hue histogram weighted by chroma: vivid, bright pixels dominate.
-        let bins = 24
-        var weight = [Double](repeating: 0, count: bins)
-        var sx = [Double](repeating: 0, count: bins), sy = sx, ss = sx, sv = sx
-        var area = sx
-        var brightness = 0.0
-        var sampleCount = 0.0
-        for i in stride(from: 0, to: pixels.count, by: 4) {
-            let a = Double(pixels[i + 3]) / 255
-            guard a > 0.5 else { continue }
-            let (h, s, v) = hsv(Double(pixels[i]) / 255 / a, Double(pixels[i + 1]) / 255 / a, Double(pixels[i + 2]) / 255 / a)
-            brightness += v
-            sampleCount += 1
-            let chroma = s * v
-            guard chroma > 0.12, v > 0.18 else { continue }
-            let w = chroma * chroma * (0.5 + 0.5 * v)
-            let k = min(Int(h * Double(bins)), bins - 1)
-            area[k] += sqrt(chroma) * (0.65 + 0.35 * v)
-            weight[k] += w
-            sx[k] += cos(h * 2 * .pi) * w; sy[k] += sin(h * 2 * .pi) * w
-            ss[k] += s * w; sv[k] += v * w
-        }
-        guard sampleCount > 0 else { return nil }
-        let luminance = brightness / sampleCount
-        guard let best = weight.indices.max(by: { weight[$0] < weight[$1] }), weight[best] > 0,
-              let dominant = area.indices.max(by: { area[$0] < area[$1] }) else {
-            let level = 0.20 + 0.19 * luminance
-            let neutral = AlbumBackground(shadow: RGBA(0.05, 0.05, 0.05), surface: RGBA(level, level, level),
-                                          light: RGBA(level + 0.13, level + 0.13, level + 0.13))
-            let lyrics = LyricColors(text: RGBA(0.94, 0.95, 1.0), highlight: RGBA(0.72, 0.80, 1.0),
-                                     secondary: RGBA(0.86, 0.88, 0.95, 0.55))
-            return Palette(lyrics: lyrics, background: neutral)
+    // MARK: Dense wide-gamut analysis (same as BeatBorder/Sources/Palette.swift)
+
+    private static func analyse(_ cg: CGImage) -> [Region] {
+        let srcW = max(cg.width, 1), srcH = max(cg.height, 1)
+        let maxSrc = max(srcW, srcH)
+        let width: Int
+        let height: Int
+        if maxSrc <= 640 {
+            width = srcW
+            height = srcH
+        } else {
+            let scale = 512.0 / Double(maxSrc)
+            width = max(1, Int((Double(srcW) * scale).rounded()))
+            height = max(1, Int((Double(srcH) * scale).rounded()))
         }
 
-        func hue(at index: Int) -> Double {
-            let hue = atan2(sy[index], sx[index]) / (2 * .pi)
-            return hue < 0 ? hue + 1 : hue
-        }
-        let sat = ss[best] / weight[best]
+        let count = width * height
+        var px = [Float](repeating: 0, count: count * 4)
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+            | CGBitmapInfo.floatComponents.rawValue
+            | CGImageByteOrderInfo.order32Host.rawValue
+        guard let space = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3),
+              let ctx = CGContext(data: &px, width: width, height: height, bitsPerComponent: 32,
+                                  bytesPerRow: width * 16, space: space, bitmapInfo: bitmapInfo) else { return [] }
+        ctx.interpolationQuality = .high
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        func rgba(_ h: Double, _ s: Double, _ v: Double, _ a: Double = 1) -> RGBA {
-            let c = NSColor(hue: h, saturation: s, brightness: v, alpha: 1).usingColorSpace(.sRGB)!
-            return RGBA(c.redComponent, c.greenComponent, c.blueComponent, a)
+        // Accumulate pixels into 32×32×32 OKLab micro-cells preserving exact weighted sums.
+        let bins = 32
+        var grid = [SIMD3<Float>](repeating: .zero, count: bins * bins * bins)
+        var weights = [Float](repeating: 0, count: bins * bins * bins)
+        var occupied: [Int] = []
+        occupied.reserveCapacity(4096)
+
+        px.withUnsafeBufferPointer { buf in
+            for idx in 0..<count {
+                let off = idx * 4
+                let a = buf[off + 3]
+                guard a > 0.05 else { continue }
+                let invA = 1 / a
+                let c = SIMD3(buf[off] * invA, buf[off + 1] * invA, buf[off + 2] * invA)
+                let lab = OKLab(linearP3: c)
+                guard lab.L.isFinite, lab.a.isFinite, lab.b.isFinite else { continue }
+                let qL = min(max(Int(lab.L / 1.05 * Float(bins)), 0), bins - 1)
+                let qA = min(max(Int((lab.a + 0.45) / 0.90 * Float(bins)), 0), bins - 1)
+                let qB = min(max(Int((lab.b + 0.45) / 0.90 * Float(bins)), 0), bins - 1)
+                let key = (qL << 10) | (qA << 5) | qB
+                if weights[key] == 0 { occupied.append(key) }
+                grid[key] += SIMD3(lab.L, lab.a, lab.b) * a
+                weights[key] += a
+            }
         }
-        let lyricHue = hue(at: best)
-        let lyrics = LyricColors(
-            text: rgba(lyricHue, min(sat * 0.42, 0.28), 1.0),
-            highlight: rgba(lyricHue, min(max(sat * 1.18, 0.65), 0.96), 1.0),
-            secondary: rgba(lyricHue, min(sat * 0.55, 0.36), 0.92, 0.62)
+
+        guard !occupied.isEmpty else { return [] }
+        var points: [(OKLab, Float)] = []
+        points.reserveCapacity(occupied.count)
+        var total: Float = 0
+        var mean = SIMD3<Float>.zero
+        for key in occupied {
+            let w = weights[key]
+            let m = grid[key] / w
+            points.append((OKLab(L: m.x, a: m.y, b: m.z), w))
+            mean += grid[key]
+            total += w
+        }
+        guard total > 16 else { return [] }
+        mean /= total
+
+        // Deterministic k-means++ seeding (k = 24) preserves small vibrant accents and subtle shades.
+        let k = min(24, points.count)
+        var centres: [OKLab] = [OKLab(L: mean.x, a: mean.y, b: mean.z)]
+        var nearest = points.map { $0.0.distance(centres[0]) }
+        while centres.count < k {
+            var best = 0
+            var bestScore: Float = -1
+            for i in points.indices {
+                let s = nearest[i] * nearest[i] * points[i].1
+                if s > bestScore { bestScore = s; best = i }
+            }
+            guard bestScore > 1e-6 else { break }
+            let chosen = points[best].0
+            centres.append(chosen)
+            for i in points.indices { nearest[i] = min(nearest[i], points[i].0.distance(chosen)) }
+        }
+
+        var assign = [Int](repeating: 0, count: points.count)
+        for _ in 0..<14 {
+            var sums = [SIMD3<Float>](repeating: .zero, count: centres.count)
+            var weightsByCentre = [Float](repeating: 0, count: centres.count)
+            for (i, (p, w)) in points.enumerated() {
+                var bi = 0
+                var bd = Float.infinity
+                for (j, c) in centres.enumerated() {
+                    let d = p.distance(c)
+                    if d < bd { bd = d; bi = j }
+                }
+                assign[i] = bi
+                sums[bi] += SIMD3(p.L, p.a, p.b) * w
+                weightsByCentre[bi] += w
+            }
+            for j in centres.indices where weightsByCentre[j] > 0 {
+                let m = sums[j] / weightsByCentre[j]
+                centres[j] = OKLab(L: m.x, a: m.y, b: m.z)
+            }
+        }
+
+        var shares = [Float](repeating: 0, count: centres.count)
+        for (i, (_, w)) in points.enumerated() { shares[assign[i]] += w }
+        return centres.indices
+            .filter { shares[$0] > 0 }
+            .map { Region(lab: centres[$0], share: shares[$0] / total) }
+            .sorted { $0.share > $1.share }
+    }
+
+    // MARK: Choosing and shaping light colours (same as BeatBorder)
+
+    private static func lights(from regions: [Region], style: ColorMatch) -> [Region] {
+        var families: [Region] = []
+        for region in regions.sorted(by: { $0.share > $1.share }) where region.share > 0 {
+            if let i = families.firstIndex(where: { family in
+                if family.lab.chroma < 0.032 || region.lab.chroma < 0.032 {
+                    return family.lab.chroma < 0.032 && region.lab.chroma < 0.032
+                        && abs(family.lab.L - region.lab.L) < 0.14
+                }
+                return hueGap(family.lab.hue, region.lab.hue) < 0.22
+                    && abs(family.lab.L - region.lab.L) < 0.22
+            }) {
+                let share = families[i].share + region.share
+                families[i].lab = families[i].lab.mix(region.lab, region.share / share)
+                families[i].share = share
+            } else {
+                families.append(region)
+            }
+        }
+        families.sort { $0.share > $1.share }
+        guard let main = families.first else { return [] }
+
+        var picked = [main]
+        for family in families.dropFirst() {
+            if picked.count < 12, family.share >= 0.004 {
+                picked.append(family)
+            } else if let i = picked.indices.min(by: { picked[$0].lab.distance(family.lab) < picked[$1].lab.distance(family.lab) }) {
+                picked[i].share += family.share
+            }
+        }
+
+        let chromatic = picked.filter { $0.lab.chroma >= 0.035 }
+        let chromaticShare = chromatic.reduce(Float(0)) { $0 + $1.share }
+        let dominantChromatic = chromatic.max(by: { $0.share < $1.share })
+        switch style {
+        case .trueMatch:
+            return shapeTrueMatch(picked: picked, chromaticShare: chromaticShare, dominantChromatic: dominantChromatic)
+        case .vibrant:
+            return shapeVibrant(picked: picked, chromatic: chromatic, chromaticShare: chromaticShare)
+        }
+    }
+
+    private static func shapeTrueMatch(picked: [Region], chromaticShare: Float, dominantChromatic: Region?) -> [Region] {
+        var working = picked
+        // Prevent large black/white borders from washing out the palette when the cover has colour.
+        if chromaticShare >= 0.04 {
+            let neutralShare = 1 - chromaticShare
+            if neutralShare > 0.25 {
+                let neutralScale: Float = 0.20 / neutralShare
+                let colorScale: Float = 0.80 / chromaticShare
+                for i in working.indices {
+                    working[i].share *= working[i].lab.chroma < 0.035 ? neutralScale : colorScale
+                }
+            }
+        }
+
+        let total = max(working.reduce(Float(0)) { $0 + $1.share }, 1e-6)
+        working = sortAroundHueWheel(working)
+
+        return working.map { region in
+            let share = region.share / total
+            let c = region.lab
+            let color: OKLab
+            if c.chroma < 0.035 {
+                // Tint neutrals in the dominant hue so effects avoid chalky white haze.
+                if let tint = dominantChromatic, chromaticShare >= 0.04 {
+                    let h = tint.lab.hue
+                    if c.L < 0.35 {
+                        let L = max(0.22, min(0.34, 0.18 + c.L * 0.42))
+                        let C = min(OKLab.maxChroma(L: L, h: h, gamut: .displayP3), max(c.chroma, 0.045))
+                        color = OKLab.lch(L, C, h).gamutMapped(.displayP3)
+                    } else {
+                        let L = min(0.52, max(0.32, c.L * 0.56))
+                        let C = min(OKLab.maxChroma(L: L, h: h, gamut: .displayP3), max(c.chroma, 0.055))
+                        color = OKLab.lch(L, C, h).gamutMapped(.displayP3)
+                    }
+                } else {
+                    // Truly monochrome artwork: clean cool slate instead of stark white glare.
+                    let L = max(0.26, min(0.56, 0.22 + c.L * 0.38))
+                    color = OKLab.lch(L, max(c.chroma, 0.035), 4.25).gamutMapped(.displayP3)
+                }
+            } else {
+                let h = c.hue
+                var L = c.L
+                if L < 0.30 { L = 0.24 + (L / 0.30) * 0.10 }
+                if L > 0.78 { L = 0.78 - (L - 0.78) * 0.40 }
+                let room = OKLab.maxChroma(L: L, h: h, gamut: .displayP3)
+                let C = min(room, max(c.chroma * 1.12, c.chroma))
+                color = OKLab.lch(L, C, h).gamutMapped(.displayP3)
+            }
+            return Region(lab: color, share: share)
+        }
+    }
+
+    private static func shapeVibrant(picked: [Region], chromatic: [Region], chromaticShare: Float) -> [Region] {
+        var working: [Region]
+        if chromaticShare >= 0.025, !chromatic.isEmpty {
+            working = chromatic
+        } else {
+            working = picked.map { r in
+                let L = max(0.42, min(0.68, 0.34 + r.lab.L * 0.38))
+                let hue: Float = r.lab.L < 0.45 ? 4.55 : 3.95
+                let C = min(OKLab.maxChroma(L: L, h: hue, gamut: .displayP3), 0.14)
+                return Region(lab: OKLab.lch(L, C, hue).gamutMapped(.displayP3), share: r.share)
+            }
+        }
+
+        working = working.map { Region(lab: $0.lab, share: powf(max($0.share, 1e-4), 0.65)) }
+        let rawTotal = max(working.reduce(Float(0)) { $0 + $1.share }, 1e-6)
+        working = working.map { Region(lab: $0.lab, share: $0.share / rawTotal) }
+        working = sortAroundHueWheel(working)
+
+        var shaped: [Region] = working.map { region in
+            let c = region.lab
+            if chromaticShare < 0.025 { return region }
+            let h = c.hue
+            let cusp = cuspLightness(h, gamut: .displayP3)
+            let L = min(max(cusp + (c.L - cusp) * 0.22, 0.38), 0.78)
+            let room = OKLab.maxChroma(L: L, h: h, gamut: .displayP3)
+            let vivid = smoothstep(0.025, 0.12, c.chroma)
+            let C = min(room, max(c.chroma * 1.9, room * (0.72 + 0.26 * vivid)))
+            return Region(lab: OKLab.lch(L, C, h).gamutMapped(.displayP3), share: region.share)
+        }
+
+        // Single-hue cover: add a vivid harmonic companion so the palette stays colourful.
+        if shaped.count == 1, let only = shaped.first {
+            let h2 = only.lab.hue + 0.32
+            let cusp2 = cuspLightness(h2, gamut: .displayP3)
+            let L2 = min(max(cusp2, 0.42), 0.78)
+            let C2 = OKLab.maxChroma(L: L2, h: h2, gamut: .displayP3) * 0.92
+            shaped = [
+                Region(lab: only.lab, share: 0.68),
+                Region(lab: OKLab.lch(L2, C2, h2).gamutMapped(.displayP3), share: 0.32),
+            ]
+        }
+        return shaped
+    }
+
+    private static func sortAroundHueWheel(_ regions: [Region]) -> [Region] {
+        guard let main = regions.max(by: { $0.share < $1.share }) else { return regions }
+        let rest = regions.filter { $0 != main }.sorted {
+            angle(from: main.lab.hue, to: $0.lab.hue) < angle(from: main.lab.hue, to: $1.lab.hue)
+        }
+        return [main] + rest
+    }
+
+    private static func cuspLightness(_ h: Float, gamut: OKLab.Gamut) -> Float {
+        var best: Float = 0.7, bestC: Float = 0
+        var L: Float = 0.32
+        while L <= 0.97 {
+            let c = OKLab.maxChroma(L: L, h: h, gamut: gamut)
+            if c > bestC { bestC = c; best = L }
+            L += 0.02
+        }
+        return best
+    }
+
+    private static func angle(from a: Float, to b: Float) -> Float {
+        var d = b - a
+        while d < 0 { d += 2 * .pi }
+        return d
+    }
+
+    private static func smoothstep(_ e0: Float, _ e1: Float, _ x: Float) -> Float {
+        let t = min(max((x - e0) / (e1 - e0), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    // MARK: Lyric colours from the shaped palette
+
+    private static func palette(from regions: [Region]) -> Palette {
+        guard let first = regions.first else { return fallback }
+        let primary = first.lab
+        let second: OKLab
+        if regions.count > 1 {
+            second = regions[1].lab
+        } else {
+            second = OKLab.lch(min(primary.L + 0.18, 0.86), primary.chroma * 0.85, primary.hue).gamutMapped(.srgb)
+        }
+        let accent = regions.dropFirst().first(where: { $0.lab.chroma > primary.chroma + 0.015 })?.lab ?? second
+
+        let text = OKLab.lch(0.94, min(max(primary.chroma * 0.34, 0.012), 0.055), primary.hue).gamutMapped(.srgb)
+        let shadow = OKLab.lch(0.075, min(primary.chroma * 0.30, 0.035), primary.hue).gamutMapped(.srgb)
+        let surface = OKLab.lch(0.22, min(primary.chroma * 0.58, 0.085), primary.hue).gamutMapped(.srgb)
+        let light = OKLab.lch(max(0.54, min(0.66, accent.L)), min(max(accent.chroma * 0.75, 0.035), 0.13), accent.hue).gamutMapped(.srgb)
+
+        return Palette(
+            lyrics: LyricColors(text: toRGBA(text), highlight: toRGBA(primary), secondary: toRGBA(second, alpha: 0.62)),
+            background: AlbumBackground(shadow: toRGBA(shadow), surface: toRGBA(surface), light: toRGBA(light))
         )
-        // A small vivid logo can color the lyrics, while the full-screen backdrop follows the
-        // hue that occupies the artwork. Use a distinct hue for the glow only if it has real area.
-        let alternate = area.indices.filter { index in
-            let distance = abs(index - dominant)
-            return min(distance, bins - distance) >= 4 && area[index] >= area[dominant] * 0.26
-        }.max(by: { area[$0] < area[$1] }) ?? dominant
-        let baseHue = hue(at: dominant), lightHue = hue(at: alternate)
-        let surfaceSat = min(ss[dominant] / weight[dominant], 0.86)
-        let lightSat = min(ss[alternate] / weight[alternate], 0.80)
-        let value = sv[dominant] / weight[dominant]
-        let background = AlbumBackground(shadow: rgba(baseHue, surfaceSat * 0.5, 0.09),
-                                         surface: rgba(baseHue, surfaceSat, 0.24 + value * 0.18),
-                                         light: rgba(lightHue, lightSat, 0.40 + luminance * 0.25))
-        return Palette(lyrics: lyrics, background: background)
     }
 
-    private static func hsv(_ r: Double, _ g: Double, _ b: Double) -> (Double, Double, Double) {
-        let mx = max(r, g, b), mn = min(r, g, b), d = mx - mn
-        var h = 0.0
-        if d > 0 {
-            if mx == r { h = (g - b) / d } else if mx == g { h = (b - r) / d + 2 } else { h = (r - g) / d + 4 }
-            h /= 6
-            if h < 0 { h += 1 }
-        }
-        return (h, mx == 0 ? 0 : d / mx, mx)
+    private static func toRGBA(_ lab: OKLab, alpha: Double = 1) -> RGBA {
+        let c = lab.gamutMapped(.srgb).srgb
+        return RGBA(Double(c.x), Double(c.y), Double(c.z), alpha)
     }
 }

@@ -21,6 +21,7 @@ enum TranscriptTiming {
     }
 
     static func words(_ fragments: [Fragment], in result: Range<Double>) -> [GenWord] {
+        let fallbackStep = 0.14
         var words: [GenWord] = []
         var pending: [Fragment] = []
         var cursor = result.lowerBound
@@ -29,23 +30,44 @@ enum TranscriptTiming {
             let fragment = fragments[index]
             index += 1
             guard let range = fragment.range else { pending.append(fragment); continue }
-            let start = max(cursor, range.lowerBound)
+            var start = max(cursor, range.lowerBound)
             if start > cursor {
                 append(pending, start: cursor, end: start, to: &words)
                 pending.removeAll(keepingCapacity: true)
+                cursor = start
+            } else if !pending.isEmpty {
+                // Untimed words with no gap before this run: give them a short ordered slot
+                // instead of dropping them, and keep the timed run after them.
+                let span = min(max(0.05, fallbackStep * Double(pending.count)), max(0.05, result.upperBound - cursor - 0.02))
+                append(pending, start: cursor, end: cursor + span, to: &words)
+                pending.removeAll(keepingCapacity: true)
+                cursor += span
+                start = max(start, cursor)
             }
             pending.append(fragment)
             while index < fragments.count, fragments[index].range == range {
                 pending.append(fragments[index])
                 index += 1
             }
+            let next = fragments[index...].first(where: { $0.range != nil })?.range?.lowerBound
+            let upper: Double
             if range.upperBound > start {
-                append(pending, start: start, end: range.upperBound, to: &words)
-                pending.removeAll(keepingCapacity: true)
-                cursor = range.upperBound
+                upper = max(range.upperBound, start + fallbackStep)
+            } else if next == nil {
+                // A single zero-duration run falls back to the whole result span.
+                upper = max(start + 0.04, result.upperBound)
+            } else {
+                upper = start + fallbackStep
             }
+            let end = next.map { min(max(start + 0.04, upper), max(start + 0.04, $0)) } ?? upper
+            append(pending, start: start, end: max(end, start + 0.04), to: &words)
+            pending.removeAll(keepingCapacity: true)
+            cursor = max(cursor, max(end, start + 0.04))
         }
-        append(pending, start: cursor, end: result.upperBound, to: &words)
+        if !pending.isEmpty {
+            let span = min(fallbackStep * Double(pending.count), max(0.05, result.upperBound - cursor))
+            append(pending, start: cursor, end: max(cursor + 0.04, cursor + span), to: &words)
+        }
         return words
     }
 
@@ -57,15 +79,19 @@ enum TranscriptTiming {
             }
         }
         let weight = tokens.reduce(0) { $0 + ($1.punctuation ? 0 : $1.text.count) }
-        let secondsPerCharacter = max(end - start, 0) / Double(max(1, weight))
+        let displayWeight = max(weight, 1)
+        let span = max(end - start, 0.04)
+        let secondsPerCharacter = span / Double(displayWeight)
         var time = start
         for token in tokens {
             if token.punctuation {
                 if !words.isEmpty { words[words.count - 1].text += token.text }
             } else {
                 let next = time + secondsPerCharacter * Double(token.text.count)
-                if next > time { words.append(GenWord(text: token.text, start: time, end: next, confidence: token.confidence)) }
-                time = next
+                if next > time {
+                    words.append(GenWord(text: token.text, start: time, end: min(end, next), confidence: token.confidence))
+                    time = next
+                }
             }
         }
     }
@@ -108,13 +134,25 @@ struct OnsetCurve: Sendable {
         return m
     }
 
-    /// Local maxima (strictly above the frames 20 ms either side) in [a, b].
+    /// Local maxima (strictly above the frames 20 ms either side) in [a, b]. Peak times are refined
+    /// to sub-frame resolution with the vertex of the parabola through the peak and its neighbours.
     func peaks(_ a: Double, _ b: Double) -> [(time: Double, value: Float)] {
         var out: [(Double, Float)] = []
         var i = max(index(atOrAfter: a), 2)
         while i < times.count - 2, times[i] <= b {
             let v = values[i]
-            if v > 0, v >= values[i - 1], v >= values[i - 2], v > values[i + 1], v >= values[i + 2] { out.append((times[i], v)) }
+            if v > 0, v >= values[i - 1], v >= values[i - 2], v > values[i + 1], v >= values[i + 2] {
+                var t = times[i]
+                if v > values[i - 1], v > values[i + 1] {
+                    let va = Double(values[i - 1]), vb = Double(v), vc = Double(values[i + 1])
+                    let denom = va - 2 * vb + vc
+                    if denom < -1e-9 {
+                        let delta = min(max(0.5 * (va - vc) / denom, -0.5), 0.5)
+                        t += delta * (times[i + 1] - times[i - 1]) / 2
+                    }
+                }
+                out.append((t, v))
+            }
             i += 1
         }
         return out

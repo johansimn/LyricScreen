@@ -167,7 +167,16 @@ struct PlayerStatusView: View {
     private var syncRow: some View {
         let (title, detail, warn) = syncText
         return VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: $settings.audioSync) {
+            Toggle(isOn: Binding(
+                get: { settings.audioSync && settings.systemAudioConsent },
+                set: { on in
+                    if on {
+                        settings.systemAudioConsent = true   // explicit choice: ask macOS once
+                        settings.audioSync = true
+                    } else {
+                        settings.audioSync = false
+                    }
+                })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Line up with the music").font(.callout.weight(.semibold))
                     Text(title).font(.caption).foregroundStyle(warn ? .orange : .secondary)
@@ -175,11 +184,21 @@ struct PlayerStatusView: View {
                 }
             }
             .toggleStyle(.switch)
-            if sync.state == .noAudio {
-                Button("Open Privacy Settings") {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
+            if settings.audioSync && !settings.systemAudioConsent {
+                Button("Allow System Audio…") { settings.systemAudioConsent = true }
+                    .controlSize(.small)
+            }
+            if sync.state == .noAudio || sync.state == .unavailable {
+                HStack {
+                    Button("Try Again") { sync.retryTap() }
+                        .controlSize(.small)
+                    if sync.state == .noAudio {
+                        Button("Open Privacy Settings") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
+                        }
+                        .controlSize(.small)
+                    }
                 }
-                .controlSize(.small)
             }
         }
     }
@@ -188,6 +207,7 @@ struct PlayerStatusView: View {
         let latency = sync.outputLatency > 0.03 ? String(format: "Speaker delay %.0f ms compensated.", sync.outputLatency * 1000) : nil
         switch sync.state {
         case .off: return ("Off: lyrics use their own timing.", latency, false)
+        case .needsConsent: return ("Allow System Audio to line the lyrics up with the singing.", nil, false)
         case .idle: return ("Listens while a song with timed lyrics plays.", latency, false)
         case .listening: return ("Listening to the song to line the lyrics up…", latency, false)
         case .uncertain: return ("Using the lyric source’s timing.", "The song’s audio hasn’t yielded a consistent adjustment.", false)

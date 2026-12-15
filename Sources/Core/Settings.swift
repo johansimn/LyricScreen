@@ -7,6 +7,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
     case codestyle, codestyleVisual, branches, web, constellation, typeset, typesetInverted
     case messages, money, map, japanMap, notifications
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
+    case liquidGlass, halo, spatial
 
     var id: String { rawValue }
 
@@ -38,6 +39,9 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .rain: return "Rain"
         case .orbit: return "Orbit"
         case .scope: return "Scope"
+        case .liquidGlass: return "Liquid Glass"
+        case .halo: return "Halo"
+        case .spatial: return "Spatial"
         }
     }
 
@@ -46,7 +50,8 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .ship, .fisheye, .visual, .fisheyeVisual: return "Kinetic Type"
         case .codestyle, .codestyleVisual, .branches, .web, .constellation, .typeset, .typesetInverted: return "Motion Scenes"
         case .messages, .money, .map, .japanMap, .notifications: return "Phone Screens"
-        case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope: return "Visualizers"
+        case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
+             .liquidGlass, .halo, .spatial: return "Visualizers"
         }
     }
 
@@ -78,6 +83,9 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .rain: return "Lyrics wiped onto a fogged window while the rain runs down."
         case .orbit: return "The words ride a tilted ring that turns each one to the front as it's sung."
         case .scope: return "An oscilloscope beam sweeps the line and traces every word's waveform."
+        case .liquidGlass: return "A liquid-glass lens glides from word to word, magnifying each one as it lights."
+        case .halo: return "Living ribbons of coloured light circle each word as it's sung."
+        case .spatial: return "Glass word tiles float on a shelf and the sung word lifts into focus."
         }
     }
 
@@ -147,12 +155,15 @@ final class AppSettings: ObservableObject {
             "textScale": 1.0,
             "font": LyricFont.sfPro.rawValue,
             "showWhileUnlocked": false,
+            "showOnLockScreen": true,
             "keepAwake": true,
             "lockFillScreen": false,
             "audioSync": true,
+            "systemAudioConsent": false,
             "generateLyrics": true,
             "hiddenDisplays": [String](),
             "matchAlbum": true,
+            "colorMatch": ColorMatch.vibrant.rawValue,
             "textColor": "#FFFFFF",
             "highlightColor": "#FFD60A",
             "secondaryColor": "#8E8E93",
@@ -166,15 +177,34 @@ final class AppSettings: ObservableObject {
     @Published var textScale: Double = 1 { didSet { d.set(textScale, forKey: "textScale") } }
     @Published var font: LyricFont = .sfPro { didSet { d.set(font.rawValue, forKey: "font") } }
     @Published var showWhileUnlocked = false { didSet { d.set(showWhileUnlocked, forKey: "showWhileUnlocked") } }
+    /// Show lyrics on the lock screen. Off removes lock-screen windows completely.
+    @Published var showOnLockScreen = true { didSet { d.set(showOnLockScreen, forKey: "showOnLockScreen") } }
     @Published var keepAwake = true { didSet { d.set(keepAwake, forKey: "keepAwake") } }
     /// Lock screen: lyrics use the whole screen instead of the band between clock and password.
     @Published var lockFillScreen = false { didSet { d.set(lockFillScreen, forKey: "lockFillScreen") } }
     /// Line the lyrics up with the singing by listening to the player (AudioSync).
     @Published var audioSync = true { didSet { d.set(audioSync, forKey: "audioSync") } }
+    /// Explicit choice to let LyricScreen open a system-audio tap. No tap is created before this.
+    /// Tied to the executable's fingerprint: an ad-hoc rebuilt app must ask the user again instead
+    /// of opening a tap by itself and making macOS show another permission prompt.
+    @Published var systemAudioConsent = false {
+        didSet {
+            d.set(systemAudioConsent, forKey: "systemAudioConsent")
+            if systemAudioConsent { d.set(Self.executableFingerprint, forKey: "systemAudioBuild") }
+        }
+    }
+
+    private static var executableFingerprint: String {
+        let url = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments.first ?? "")
+        let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        let stamp = v?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        return "\(v?.fileSize ?? 0):\(stamp)"
+    }
     @Published var generateLyrics = true { didSet { d.set(generateLyrics, forKey: "generateLyrics") } }
     /// Displays (by UUID string) the lyrics are switched off on. Everything else shows them.
     @Published var hiddenDisplays: [String] = [] { didSet { d.set(hiddenDisplays, forKey: "hiddenDisplays") } }
     @Published var matchAlbum = true { didSet { d.set(matchAlbum, forKey: "matchAlbum") } }
+    @Published var colorMatch: ColorMatch = .vibrant { didSet { d.set(colorMatch.rawValue, forKey: "colorMatch") } }
     @Published var textColor = Color.white { didSet { d.set(textColor.hex, forKey: "textColor") } }
     @Published var highlightColor = Color.yellow { didSet { d.set(highlightColor.hex, forKey: "highlightColor") } }
     @Published var secondaryColor = Color.gray { didSet { d.set(secondaryColor.hex, forKey: "secondaryColor") } }
@@ -186,12 +216,16 @@ final class AppSettings: ObservableObject {
         textScale = d.double(forKey: "textScale")
         font = LyricFont(rawValue: d.string(forKey: "font") ?? "") ?? .sfPro
         showWhileUnlocked = d.bool(forKey: "showWhileUnlocked")
+        showOnLockScreen = d.bool(forKey: "showOnLockScreen")
         lockFillScreen = d.bool(forKey: "lockFillScreen")
         audioSync = d.bool(forKey: "audioSync")
+        let consentedBuild = d.string(forKey: "systemAudioBuild")
+        systemAudioConsent = d.bool(forKey: "systemAudioConsent") && consentedBuild == Self.executableFingerprint
         generateLyrics = d.bool(forKey: "generateLyrics")
         keepAwake = d.bool(forKey: "keepAwake")
         hiddenDisplays = d.stringArray(forKey: "hiddenDisplays") ?? []
         matchAlbum = d.bool(forKey: "matchAlbum")
+        colorMatch = ColorMatch(rawValue: d.string(forKey: "colorMatch") ?? "") ?? .vibrant
         textColor = Color(hex: d.string(forKey: "textColor") ?? "") ?? .white
         highlightColor = Color(hex: d.string(forKey: "highlightColor") ?? "") ?? .yellow
         secondaryColor = Color(hex: d.string(forKey: "secondaryColor") ?? "") ?? .gray

@@ -12,10 +12,13 @@ final class StageWindow {
     let driver: FrameDriver
     private let host: NSHostingView<StageView>
     let onLockScreen: Bool
+    private let lockSpace: LockScreenSpace?
     private(set) var screenID: String
+    private static let testControl = ProcessInfo.processInfo.environment["LYRICSCREEN_TEST_CONTROL"] == "1"
 
-    init(screen: NSScreen, lockScreen: Bool, clock: LyricsClock) {
+    init(screen: NSScreen, lockScreen: Bool, clock: LyricsClock, lockSpace: LockScreenSpace? = nil) {
         onLockScreen = lockScreen
+        self.lockSpace = lockSpace
         screenID = screen.displayUUID
         let frame = StageWindow.frame(on: screen, lockScreen: lockScreen)
         if lockScreen {
@@ -74,12 +77,22 @@ final class StageWindow {
 
     func show() {
         driver.visible = true
+        if let lockSpace { lockSpace.attach(window) }
         window.orderFrontRegardless()
+        if Self.testControl {
+            SyncLog.shared?.write("test control: show \(onLockScreen ? "lock" : "desk") window \(window.windowNumber) attached=\(lockSpace?.contains(window) ?? false) visible=\(window.isVisible)")
+        }
     }
 
     func hide() {
+        let wid = window.windowNumber
+        let attached = lockSpace?.contains(window) ?? false
         driver.visible = false
         window.orderOut(nil)
+        if let lockSpace { lockSpace.detach(window) }   // truly leave the lock-screen space
+        if Self.testControl {
+            SyncLog.shared?.write("test control: hide \(onLockScreen ? "lock" : "desk") window \(wid) attachedBefore=\(attached) attachedAfter=\(lockSpace?.contains(window) ?? false) visible=\(window.isVisible)")
+        }
     }
 }
 
@@ -97,7 +110,7 @@ final class LiveStage {
     private var timeline: LyricsTimeline?
     private static let sceneOverview = LyricsTimeline(songID: "scene-overview", lines: [], duration: DistrictMapStyle.ambientDuration)
     private var timelineRevision: UInt64 = 0
-    private var albumPalette: AlbumColors.Palette?
+    private var albumPalettes: AlbumColors.Palettes?
     private enum Artwork: Equatable { case remote(URL), appleMusic(String) }
     private var artwork: Artwork?
     private var artworkTask: Task<Void, Never>?
@@ -153,7 +166,8 @@ final class LiveStage {
 
     func shutdown() {
         awake.set(false)
-        for w in lockWindows.values { w.hide(); lockSpace?.detach(w.window) }
+        for w in lockWindows.values { w.hide() }
+        for w in deskWindows.values { w.hide() }
         lockSpace?.invalidate()
     }
 
@@ -181,7 +195,7 @@ final class LiveStage {
         guard requested != artwork else { return }
         artworkTask?.cancel()
         artwork = requested
-        albumPalette = nil
+        albumPalettes = nil
         refresh()
         guard let requested, let track else { return }
         artworkTask = Task { [weak self] in
@@ -190,22 +204,28 @@ final class LiveStage {
             case .remote(let url): data = try? await URLSession.shared.data(from: url).0
             case .appleMusic: data = await self?.np.appleMusicArtwork(for: track)
             }
-            guard !Task.isCancelled, let data, let palette = await Self.albumPalette(from: data),
+            guard !Task.isCancelled, let data, let palettes = await Self.loadPalettes(from: data),
                   let self, self.artwork == requested else { return }
-            self.albumPalette = palette
+            self.albumPalettes = palettes
             self.refresh()
         }
     }
 
     /// Download, decode and colour extraction, all off the main thread (the cover used to be decoded
     /// on the main actor, mid-animation, right when a new song starts).
-    nonisolated private static func albumPalette(from data: Data) async -> AlbumColors.Palette? {
-        return AlbumColors.palette(from: data)
+    nonisolated private static func loadPalettes(from data: Data) async -> AlbumColors.Palettes? {
+        return AlbumColors.palettes(from: data)
+    }
+
+    /// The album palette selected by the Colors panel, or nil when colours are manual.
+    private var activeAlbumPalette: AlbumColors.Palette? {
+        guard settings.matchAlbum, let palettes = albumPalettes else { return nil }
+        return palettes[settings.colorMatch]
     }
 
     /// The colours the styles draw with right now.
     var colors: LyricColors {
-        if settings.matchAlbum, let palette = albumPalette { return palette.lyrics }
+        if let palette = activeAlbumPalette { return palette.lyrics }
         return LyricColors(text: RGBA(settings.textColor), highlight: RGBA(settings.highlightColor), secondary: RGBA(settings.secondaryColor))
     }
 
@@ -219,7 +239,7 @@ final class LiveStage {
         env.sizeScale = settings.textScale
         env.colors = colors
         env.surface = surface
-        if settings.matchAlbum && !style.isMap { env.albumBackground = albumPalette?.background }
+        if !style.isMap { env.albumBackground = activeAlbumPalette?.background }
         if style == .messages { env.trackStartedAt = np.trackStartedAt }
         env.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         env.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -233,7 +253,7 @@ final class LiveStage {
         let locked = lockMonitor.isLocked
         let haveLyrics = timeline != nil
         let screens = NSScreen.screens.filter { !settings.hiddenDisplays.contains($0.displayUUID) }
-        let wantLock = settings.enabled && locked && haveLyrics && lockSpace != nil
+        let wantLock = settings.enabled && settings.showOnLockScreen && locked && haveLyrics && lockSpace != nil
         let wantDesk = settings.enabled && !locked && settings.showWhileUnlocked && haveLyrics
         // The full-screen view already shows the lyrics on its display; no band on top of it.
         let deskScreens = screens.filter { $0.displayUUID != fullScreen.screenID }
@@ -250,8 +270,8 @@ final class LiveStage {
             w.hide()   // lock windows stay attached to the space; only ordered out
         }
         for screen in screens where windows[screen.displayUUID] == nil {
-            let w = StageWindow(screen: screen, lockScreen: lockScreen, clock: np.clock)
-            if lockScreen { lockSpace?.attach(w.window) }
+            let w = StageWindow(screen: screen, lockScreen: lockScreen, clock: np.clock,
+                                lockSpace: lockScreen ? lockSpace : nil)
             windows[screen.displayUUID] = w
         }
     }
@@ -358,7 +378,8 @@ final class LiveStage {
     private func wantsVisible(_ id: String, lock: Bool) -> Bool {
         guard settings.enabled, timeline != nil, !settings.hiddenDisplays.contains(id) else { return false }
         if !lock, id == fullScreen.screenID { return false }
-        return lock ? lockMonitor.isLocked : (!lockMonitor.isLocked && settings.showWhileUnlocked)
+        return lock ? (settings.showOnLockScreen && lockMonitor.isLocked)
+                    : (!lockMonitor.isLocked && settings.showWhileUnlocked)
     }
 
     /// Song title and album colours for the full-screen view.
@@ -368,14 +389,15 @@ final class LiveStage {
         let title = np.track?.title ?? "", artist = np.track?.artist ?? ""
         if m.title != title { m.title = title }
         if m.artist != artist { m.artist = artist }
-        let palette = settings.matchAlbum ? albumPalette?.background : nil
+        let palette = activeAlbumPalette?.background
         if m.albumBackground != palette { m.albumBackground = palette }
     }
 
     /// Keep the display lit while the full-screen song or a lyric overlay is visible and playing.
     private func updateAwake() {
         let showing = (fullScreen.isOpen && np.track != nil)
-            || (timeline != nil && settings.enabled && (lockMonitor.isLocked || settings.showWhileUnlocked))
+            || (timeline != nil && settings.enabled
+                && ((lockMonitor.isLocked && settings.showOnLockScreen) || (!lockMonitor.isLocked && settings.showWhileUnlocked)))
         awake.set(settings.keepAwake && showing && np.playing)
     }
 }

@@ -12,7 +12,7 @@ final class GenPipeline: @unchecked Sendable {
     /// Added to recognizer word starts before snapping (measured by tools/gentest).
     var bias = GenPipeline.defaultBias
     /// Snap window: a start moves to a vocal onset at most this far away.
-    var snapWindow = 0.25
+    var snapWindow = 0.32
     /// The recognizer's starts sit this much late on average (gentest: median raw error).
     static let defaultBias = 0.0
 
@@ -42,7 +42,7 @@ final class GenPipeline: @unchecked Sendable {
                 }
                 self.queue.async {
                     guard !self.cancelled else { return }
-                    let snapped = OnsetSnapper.snap(words, onsets: self.onsets, window: min(self.snapWindow, 0.26),
+                    let snapped = OnsetSnapper.snap(words, onsets: self.onsets, window: min(self.snapWindow, 0.30),
                                                     bias: self.bias, after: -.infinity)
                     cb(snapped, true)
                 }

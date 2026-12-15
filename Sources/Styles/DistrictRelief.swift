@@ -417,7 +417,7 @@ struct DistrictReliefLayer: NSViewRepresentable {
                     descriptor.usage = .renderTarget
                     return gpu.device.makeTexture(descriptor: descriptor)
                 }
-                if fullscreen, gpu.antialiasingPipeline != nil,
+                if gpu.antialiasingPipeline != nil,
                    let color = texture(.bgra8Unorm, samples: 4), let depth = texture(.depth32Float, samples: 4) {
                     self.color = color
                     self.depth = depth

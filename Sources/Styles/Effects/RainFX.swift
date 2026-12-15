@@ -36,14 +36,16 @@ enum RainFX {
         let white = RGBA(1, 1, 1)
         let haze = env.albumBackground.map { $0.light.mix(white, 0.74) } ?? RGBA(0.92, 0.94, 1.0)
         let dropLight = white.mix(colors.highlight, 0.16)
+        let stage = p.onStage(t, enter: enter, exit: exit)
 
         // ---- The lyric wipes (geometry shared by fog, text and beads) ----
         let pad = fs * 0.32
         let hh0 = (p.ascent + p.descent) * 0.56      // half height of the finger stroke
         var bands: [Band] = []
-        var lineLight = 0.0, lightCentre = CGPoint(x: W / 2, y: cy), lineWidth = W * 0.3
+        var lineLight = 0.0
+        var lightWeight = 0.0, lightY = 0.0, lightW = 0.0
         var front: (CGPoint, Double)? = nil          // where the voice is: wipe front, brightness
-        for s in p.onStage(t, enter: enter, exit: exit) {
+        for s in stage {
             let line = s.line
             let dy = s.shift(p.lineHeight * 0.85)
             var lit = 0.0, total = 0.0
@@ -54,39 +56,47 @@ enum RainFX {
                 let left = W / 2 + line.words[first].x - pad
                 let right = W / 2 + line.words[last].x + line.words[last].width + pad * 0.6
                 var f: Double? = nil
-                var newest = -1.0
+                var freshGlow = 0.0
                 for (k, wi) in idx.enumerated() {
                     let w = line.words[wi]
                     total += w.width
                     let age = t - w.start
                     guard age > 0 else { continue }
                     lit += w.width * w.progress(at: t)
+                    freshGlow = max(freshGlow, Attack.light(age) * exp(-age / 0.9))
                     let ox = W / 2 + w.x
                     let prevRight = k == 0 ? ox - pad * 0.35 : W / 2 + line.words[idx[k - 1]].x + line.words[idx[k - 1]].width
                     let L = min(fs * 0.62, w.width * 0.55)
                     var e = prevRight + (ox + L - prevRight) * Attack.light(age, tau: 0.03) + (w.width - L) * w.progress(at: t)
                     if k == idx.count - 1 { e += pad * 0.6 * w.progress(at: t) }
                     f = max(f ?? e, e)
-                    newest = age
                 }
                 guard let fr = f else { continue }
                 let firstAge = t - line.words[first].start
                 let b = Band(key: line.index * 16 + r, y: y, left: left, front: fr, right: right,
                              hh: hh0 * Attack.light(firstAge, tau: 0.03), presence: s.presence,
-                             fresh: Attack.light(newest) * exp(-newest / 0.9), seed: p.seed)
+                             fresh: freshGlow, seed: p.seed)
                 bands.append(b)
                 if s.leave < 0.5 { front = (CGPoint(x: fr, y: y), b.fresh * s.presence) }
             }
             if total > 0, s.presence > 0.01 {
-                let l = s.presence * lit / total
-                if l > lineLight {
-                    lineLight = l
-                    lightCentre = CGPoint(x: W / 2, y: p.rowY(line, 0, cy: cy) + dy + Double(line.rows - 1) * p.lineHeight / 2)
-                    lineWidth = line.words.map { $0.x + $0.width }.max() ?? W * 0.3
-                    lineWidth = max(lineWidth * 2 * lit / total, fs)
+                let share = lit / total
+                let l = s.presence * share
+                lineLight = max(lineLight, l)
+                // Blend the halo centre and width across lines instead of snapping from the old
+                // line to the new one when their brightnesses cross.
+                let w = l * l
+                if w > 1e-6 {
+                    lightWeight += w
+                    let y = p.rowY(line, 0, cy: cy) + dy + Double(line.rows - 1) * p.lineHeight / 2
+                    lightY += w * y
+                    let lw = max((line.words.map { $0.x + $0.width }.max() ?? W * 0.3) * 2 * share, fs)
+                    lightW += w * lw
                 }
             }
         }
+        let lightCentre = CGPoint(x: W / 2, y: lightWeight > 1e-6 ? lightY / lightWeight : cy)
+        let lineWidth = lightWeight > 1e-6 ? lightW / lightWeight : W * 0.3
 
         // ---- Drops: settled ones, runners, and what runners leave behind ----
         var drops = DropBatch()
@@ -253,7 +263,7 @@ enum RainFX {
             var soft = f
             soft.addFilter(.blur(radius: max(fs * 0.075, 1)))
             soft.drawLayer { l in
-                for s in p.onStage(t, enter: enter, exit: exit) {
+                for s in stage {
                     let dy = s.shift(p.lineHeight * 0.85)
                     var words = Path()
                     for (wi, w) in s.line.words.enumerated() {
@@ -297,8 +307,7 @@ enum RainFX {
 
         // ---- 2. The sung words through clear glass ----
         let feather = max(fs * 0.12, 2)
-        var glowLetters = Path()
-        for s in p.onStage(t, enter: enter, exit: exit) {
+        for s in stage {
             let dy = s.shift(p.lineHeight * 0.85)
             for b in bands where b.key / 16 == s.line.index {
                 var crisp = Path(), fresh = [(Path, Double)]()
@@ -312,8 +321,8 @@ enum RainFX {
                         let tl = w.start + max(0, letter.mid - L) / max(w.width - L, 1) * dur
                         let age = t - tl
                         guard age > 0, age < 2.5 else { continue }
-                        let a = Attack.light(age) * exp(-age / 0.55)
-                        if a > 0.01 { fresh.append((letter.path.offsetBy(dx: o.x, dy: o.y), a)) }
+                        let a = Attack.light(age) * exp(-age / 0.55) * (1 - smoothstep(1.9, 2.5, age))
+                        if a > 0.0002 { fresh.append((letter.path.offsetBy(dx: o.x, dy: o.y), a)) }
                     }
                 }
                 var l = ctx
@@ -328,7 +337,16 @@ enum RainFX {
                 l.fill(crisp, with: .color(colors.text.alpha(s.presence).color))
                 for (path, a) in fresh {
                     l.fill(path, with: .color(colors.highlight.alpha(0.85 * a * s.presence).color))
-                    if a > 0.08 { glowLetters.addPath(path) }
+                }
+                // Each letter glows only as much as its own fresh-light envelope, so the bloom
+                // fades smoothly as the letter cools down (no shared-threshold pop).
+                if !fresh.isEmpty {
+                    ctx.drawLayer { g in
+                        g.addFilter(.blur(radius: fs * 0.22))
+                        for (path, a) in fresh {
+                            g.fill(path, with: .color(colors.highlight.alpha(0.55 * a * s.presence).color))
+                        }
+                    }
                 }
                 // The fingertip's ridge of water at the front of the stroke.
                 let ridge = b.tip()
@@ -337,14 +355,6 @@ enum RainFX {
                            style: StrokeStyle(lineWidth: max(0.8 * su, 0.5), lineCap: .round))
             }
         }
-        // Bloom only on what is freshly lit, the brightest thing on the glass.
-        if let (_, e) = front, e > 0.02, !glowLetters.isEmpty {
-            ctx.drawLayer { g in
-                g.addFilter(.blur(radius: fs * 0.22))
-                g.fill(glowLetters, with: .color(colors.highlight.alpha(0.55 * e).color))
-            }
-        }
-
         // ---- 3. Drops on the glass, in front of everything ----
         drops.render(&ctx, light: dropLight, highlight: colors.highlight, su: su)
     }

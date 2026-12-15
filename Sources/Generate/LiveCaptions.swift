@@ -67,6 +67,9 @@ final class LiveCaptions {
                 let slot = candSlots[ci]
                 let v = valid[ii]
                 var existing = changed[slot.line].words[slot.word]
+                // A volatile draft may match a confirmed word, but it must not rewrite it.
+                // Only a final result can repair a confirmed word's text or audio times.
+                if existing.confirmed, !final { continue }
                 if existing.text != v.text || (final && !existing.confirmed) { touched = true }
                 existing.text = v.text
                 existing.audio = v
@@ -77,7 +80,11 @@ final class LiveCaptions {
             // Recover omitted incoming words that fell between aligned words without restarting the line.
             if !plan.insertions.isEmpty {
                 var offsetByLine: [Int: Int] = [:]
-                for (afterCI, ii) in plan.insertions.sorted(by: { $0.afterExisting < $1.afterExisting }) {
+                // Sort by anchor, then by incoming order so consecutive omitted words keep their order.
+                let orderedInsertions = plan.insertions.sorted {
+                    $0.afterExisting != $1.afterExisting ? $0.afterExisting < $1.afterExisting : $0.incoming < $1.incoming
+                }
+                for (afterCI, ii) in orderedInsertions {
                     let targetSlot = afterCI >= 0 ? candSlots[afterCI] : candSlots[0]
                     let li = targetSlot.line
                     let insertIndex = afterCI >= 0
@@ -143,10 +150,11 @@ final class LiveCaptions {
         // overdue words inside a short window instead of replaying seconds of old motion.
         let overdue = fresh.filter { $0.start < now }.count
         let catchUpStep = min(0.035, 0.10 / Double(max(overdue - 1, 1)))
-        for (index, word) in fresh.enumerated() {
+        var scheduled = 0
+        for word in fresh {
             let previous = lastAudio
             if let previous, word.start <= previous.start + 0.035 { continue }
-            let target = word.start < now ? now + Double(index) * catchUpStep : word.start
+            let target = word.start < now ? now + Double(scheduled) * catchUpStep : word.start
             let start = max(target, lastVisualStart + min(0.03, catchUpStep))
             let duration = min(max(word.end - word.start, 0.09), word.start < now ? 0.16 : 0.65)
             let display = Word(id: nextWordID, text: word.text, start: start, end: start + duration,
@@ -163,6 +171,7 @@ final class LiveCaptions {
             }
             lastAudio = word
             lastVisualStart = start
+            scheduled += 1
         }
         lastAudioWord = changed.last?.words.last?.audio ?? lastAudio
         // The newest lines are everything the stage can draw. Preserve any current line when

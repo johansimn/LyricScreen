@@ -68,6 +68,12 @@ struct LockScreenPanel: View {
     var body: some View {
         PanelCard {
             Text("Lock Screen").font(.headline)
+            Toggle(isOn: $s.showOnLockScreen) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show lyrics on the lock screen")
+                    Text("Off removes the lock-screen overlay completely.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Toggle(isOn: $s.showWhileUnlocked) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Show lyrics while unlocked")
@@ -113,11 +119,18 @@ struct ColorsPanel: View {
             Toggle(isOn: $s.matchAlbum) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Match the album cover")
-                    Text("Use cover colors for backgrounds and lyrics. Maps keep their navigation palette.")
+                    Text("Use cover colors for backgrounds and lyrics. Color match follows BeatBorder. Maps keep their navigation palette.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
             .toggleStyle(.switch)
+            if s.matchAlbum {
+                Picker("Color match", selection: $s.colorMatch) {
+                    ForEach(ColorMatch.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(s.colorMatch.detail).font(.caption).foregroundStyle(.secondary)
+            }
             Divider()
             ColorPicker("Lyric text", selection: $s.textColor, supportsOpacity: false)
             ColorPicker("Highlight", selection: $s.highlightColor, supportsOpacity: false)
@@ -139,6 +152,11 @@ struct LiveLyricsPanel: View {
                 .toggleStyle(.switch)
             Text("For Spotify and Apple Music. A first play can lag while words are recognized. Completed tracks are saved for replay.")
                 .font(.caption).foregroundStyle(.secondary)
+            if settings.generateLyrics && !settings.systemAudioConsent {
+                Text("System audio stays off until you allow it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Allow System Audio…") { settings.systemAudioConsent = true }
+            }
             Divider()
             if let app = generator.otherApp {
                 if case .generating(let status) = player.lyricsState {

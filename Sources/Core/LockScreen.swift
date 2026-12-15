@@ -59,7 +59,7 @@ final class LockScreenSpace {
     /// window's first orderFront and survives orderOut/orderFront.
     func attach(_ window: NSWindow) {
         let wid = window.windowNumber
-        guard wid > 0 else { return }
+        guard wid > 0, !members.contains(wid) else { return }
         add(cid, sid, [NSNumber(value: wid)] as CFArray, 7)   // 7: remove from all other spaces
         members.insert(wid)
     }
@@ -118,6 +118,8 @@ final class LockMonitor {
     var onChange: ((Bool) -> Void)?
     private var poll: Timer?
     private var tokens: [NSObjectProtocol] = []
+    private let testControl = ProcessInfo.processInfo.environment["LYRICSCREEN_TEST_CONTROL"] == "1"
+    private var testLocked: Bool?
 
     nonisolated static func sessionIsLocked() -> Bool {
         (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
@@ -126,12 +128,21 @@ final class LockMonitor {
     func start() {
         let dnc = DistributedNotificationCenter.default()
         tokens.append(dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { self.set(true) } })
+            MainActor.assumeIsolated {
+                if self.testControl { self.testLocked = true }
+                self.set(true)
+            } })
         tokens.append(dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { self.set(Self.sessionIsLocked()) } })
-        tokens.append(NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { self.set(Self.sessionIsLocked()) } })
+            MainActor.assumeIsolated {
+                if self.testControl { self.testLocked = false }
+                self.set(false)
+            } })
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.didWakeNotification] {
+            tokens.append(ws.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { self.set(self.currentLocked) } })
+        }
         if isLocked { startPolling() }
     }
 
@@ -145,11 +156,17 @@ final class LockMonitor {
     // The unlock notification can arrive late; poll while locked.
     private func startPolling() {
         poll?.invalidate()
-        poll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            MainActor.assumeIsolated { if !Self.sessionIsLocked() { self.set(false) } }
+        let t = Timer(timeInterval: 0.5, repeats: true) { _ in
+            MainActor.assumeIsolated { if !self.currentLocked { self.set(false) } }
         }
+        RunLoop.main.add(t, forMode: .common)
+        poll = t
     }
     private func stopPolling() { poll?.invalidate(); poll = nil }
+
+    private var currentLocked: Bool {
+        testControl ? (testLocked ?? Self.sessionIsLocked()) : Self.sessionIsLocked()
+    }
 }
 
 /// Keeps the display on while lyrics play (released when paused or unlocked, per settings).
