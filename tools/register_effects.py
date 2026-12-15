@@ -1,4 +1,4 @@
-"""Registers the Visualizers family (EffectsStyle) in a Lockline tree. Idempotent."""
+"""Registers the Visualizers family (EffectsStyle) in a LyricScreen tree. Idempotent."""
 import sys, re
 root = sys.argv[1]
 KINDS = [("aurora","Aurora","Northern lights in the album's colours, surging on every sung word.", ["#04121A","#0E3B4A","#5FE3B5"]),

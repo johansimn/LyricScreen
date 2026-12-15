@@ -1,10 +1,10 @@
 import Foundation
 
 // Checks LagPrior.learned against the stored per-song measurements (read-only):
-// tools/priortest.sh [syncDir]   (default ~/Library/Caches/Lockline/Sync)
+// tools/priortest.sh [syncDir]   (default ~/Library/Caches/LyricScreen/Sync)
 // Also a leave-one-out test: for each song, the prior learned from the others vs. its own lag.
 struct Entry: Decodable { let global: Double? }
-let dir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : NSHomeDirectory() + "/Library/Caches/Lockline/Sync"
+let dir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : NSHomeDirectory() + "/Library/Caches/LyricScreen/Sync"
 let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".json") && !$0.hasPrefix("_") }.sorted()
 var lags: [Double] = []
 for n in names {

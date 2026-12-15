@@ -97,7 +97,7 @@ struct LockScreenPanel: View {
                     }))
             }
             if !lockScreenAvailable {
-                Text("This version of macOS doesn't let Lockline draw on the lock screen; lyrics can still show while unlocked.")
+                Text("This version of macOS doesn't let LyricScreen draw on the lock screen; lyrics can still show while unlocked.")
                     .font(.caption).foregroundStyle(.orange)
             }
         }

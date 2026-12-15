@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// First launch: what Lockline does, connect a player, then pick a style in the window.
+/// First launch: what LyricScreen does, connect a player, then pick a style in the window.
 struct Onboarding: View {
     let done: () -> Void
     @State private var step = 0
@@ -37,8 +37,8 @@ struct Onboarding: View {
             }
             .frame(height: 220)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Text("Lyrics on your lock screen").font(.system(size: 28, weight: .semibold, design: .serif))
-            Text("Lockline shows the words of whatever plays in Spotify or Apple Music over your lock screen, lighting each one as it's sung.")
+            Text("Lyrics across your screen").font(.system(size: 28, weight: .semibold, design: .serif))
+            Text("LyricScreen shows the words of whatever plays in Spotify or Apple Music in full-screen mode or over your lock screen, lighting each word as it's sung.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             Button("Continue") { step = 1 }.buttonStyle(.borderedProminent).controlSize(.large)
         }
@@ -47,7 +47,7 @@ struct Onboarding: View {
     private var connect: some View {
         VStack(spacing: 16) {
             Text("Connect your player").font(.system(size: 28, weight: .semibold, design: .serif))
-            Text("Lockline reads the song and its playback position. macOS will ask once for each player; nothing else is read.")
+            Text("LyricScreen reads the song and its playback position. macOS will ask once for each player; nothing else is read.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             HStack(spacing: 14) {
                 ForEach(PlayerKind.allCases) { kind in connectButton(kind) }
@@ -78,8 +78,8 @@ struct Onboarding: View {
     private var finish: some View {
         VStack(spacing: 16) {
             Image(systemName: "lock.fill").font(.system(size: 40, weight: .semibold))
-            Text("Press play, then lock your Mac").font(.system(size: 28, weight: .semibold, design: .serif))
-            Text("Pick a style below, start a song, and press Control-Command-Q. Lockline stays in the menu bar after you close this window.")
+            Text("Press play, and enjoy the show").font(.system(size: 28, weight: .semibold, design: .serif))
+            Text("Pick a style below, start a song, and click Full Screen — or press Control-Command-Q for lock screen mode. LyricScreen stays in the menu bar after you close this window.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             Button("Pick a Style") { done() }.buttonStyle(.borderedProminent).controlSize(.large)
         }

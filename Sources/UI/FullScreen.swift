@@ -94,7 +94,7 @@ final class FullScreenController: NSObject, NSWindowDelegate {
             }
             w.collectionBehavior = [.fullScreenPrimary]
         }
-        w.title = "Lockline"
+        w.title = "LyricScreen"
         w.appearance = NSAppearance(named: .darkAqua)
         w.backgroundColor = .black
         w.isReleasedWhenClosed = false

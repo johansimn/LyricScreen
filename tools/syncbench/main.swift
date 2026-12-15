@@ -2,7 +2,7 @@ import Foundation
 
 // Audio-sync benchmark: tools/syncbench.sh [songs] [seedsPerSong] [scenario...]
 //
-// Like tools/synctest, but over many real word timings (the Lockline lyrics caches that carry a
+// Like tools/synctest, but over many real word timings (the LyricScreen lyrics caches that carry a
 // Lyricsfile) and seeds, with the impairments real songs have: a systematic player lead (the lag
 // is drawn from N(mean, 0.2) around -0.3 s), quiet and legato singing (words without an onset),
 // sung backing lines and keys that the lyrics don't know about, singer phrasing off the lyric
@@ -57,7 +57,7 @@ struct RNG {
 // MARK: Songs
 
 struct Stored: Decodable { let lyricsfile: String? }
-let dir = NSHomeDirectory() + "/Library/Caches/Lockline/Lyrics"
+let dir = NSHomeDirectory() + "/Library/Caches/LyricScreen/Lyrics"
 let files = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
 var songs: [(name: String, lines: [TimedLine])] = []
 for f in files {

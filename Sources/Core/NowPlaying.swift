@@ -42,7 +42,7 @@ final class NowPlaying: ObservableObject {
 
     /// The song clock every style draws from.
     let clock = LyricsClock()
-    static let clockDidJump = Notification.Name("LocklineClockDidJump")
+    static let clockDidJump = Notification.Name("LyricScreenClockDidJump")
     /// A reading that looks like a seek is confirmed by a second poll this much later.
     static let confirmDelay = 0.08
 

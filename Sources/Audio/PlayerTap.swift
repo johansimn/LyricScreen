@@ -19,7 +19,7 @@ final class PlayerTap: @unchecked Sendable {
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
-    private let queue = DispatchQueue(label: "lockline.audio-tap", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "lyricscreen.audio-tap", qos: .userInitiated)
     private var running = false
 
     init(bundleID: String, processes: [AudioObjectID]? = nil) {
@@ -37,7 +37,7 @@ final class PlayerTap: @unchecked Sendable {
 
         let description = CATapDescription(stereoMixdownOfProcesses: processes)
         description.uuid = UUID()
-        description.name = "Lockline lyrics audio"
+        description.name = "LyricScreen lyrics audio"
         description.muteBehavior = .unmuted
         description.isPrivate = true
         description.isProcessRestoreEnabled = true
@@ -56,8 +56,8 @@ final class PlayerTap: @unchecked Sendable {
         let interleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
 
         var aggregate: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Lockline Sync",
-            kAudioAggregateDeviceUIDKey: "local.lockline.sync.\(UUID().uuidString)",
+            kAudioAggregateDeviceNameKey: "LyricScreen Sync",
+            kAudioAggregateDeviceUIDKey: "local.lyricscreen.sync.\(UUID().uuidString)",
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
             kAudioAggregateDeviceTapAutoStartKey: true,

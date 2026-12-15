@@ -47,8 +47,8 @@ MainActor.assumeIsolated {
     let delegate = AppDelegate()
     let mainMenu = NSMenu()
     let appItem = NSMenuItem()
-    let appMenu = NSMenu(title: "Lockline")
-    appMenu.addItem(withTitle: "Quit Lockline", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    let appMenu = NSMenu(title: "LyricScreen")
+    appMenu.addItem(withTitle: "Quit LyricScreen", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     appItem.submenu = appMenu
     mainMenu.addItem(appItem)
     app.mainMenu = mainMenu

@@ -213,7 +213,7 @@ final class Net: @unchecked Sendable {
     var last = Date.distantPast
     let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.httpAdditionalHeaders = ["User-Agent": "Lockline/1.0 (https://github.com/johansimn)"]
+        c.httpAdditionalHeaders = ["User-Agent": "LyricScreen/1.0 (https://github.com/johansimn)"]
         c.timeoutIntervalForRequest = 20
         return URLSession(configuration: c)
     }()

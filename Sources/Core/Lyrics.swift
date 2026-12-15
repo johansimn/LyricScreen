@@ -210,7 +210,7 @@ enum Lyricsfile {
     }
 }
 
-// MARK: Lockline additions
+// MARK: LyricScreen additions
 
 /// How precisely the lyrics are timed, for the status checklist.
 enum LyricTiming: String, Sendable {

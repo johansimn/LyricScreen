@@ -18,10 +18,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     func updateIcon() {
         let on = AppSettings.shared.enabled
-        let image = NSImage(systemSymbolName: on ? "quote.bubble.fill" : "quote.bubble", accessibilityDescription: "Lockline")
+        let image = NSImage(systemSymbolName: on ? "quote.bubble.fill" : "quote.bubble", accessibilityDescription: "LyricScreen")
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.toolTip = on ? "Lockline: lyrics on" : "Lockline: lyrics off"
+        item.button?.toolTip = on ? "LyricScreen: lyrics on" : "LyricScreen: lyrics off"
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) { rebuild() }
@@ -38,7 +38,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(.separator())
         }
 
-        menu.addItem(action("Open Lockline…", key: ",") { [weak self] in self?.openWindow() })
+        menu.addItem(action("Open LyricScreen…", key: ",") { [weak self] in self?.openWindow() })
         let full = action(FullScreenController.shared.isOpen ? "Exit Full Screen Lyrics" : "Full Screen Lyrics", key: "f") {
             FullScreenController.shared.toggle()
         }
@@ -98,7 +98,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         menu.addItem(submenu("Display", displays))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Lockline", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit LyricScreen", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     // MARK: Builders
