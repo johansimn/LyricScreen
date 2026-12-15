@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sigterm: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        stage = LiveStage()
+        stage = LiveStage.shared
         AudioSync.shared.start()
         LyricsGenerator.shared.start()
         windowController = MainWindowController(lockScreenAvailable: stage.lockScreenAvailable)

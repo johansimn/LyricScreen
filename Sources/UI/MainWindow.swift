@@ -100,7 +100,7 @@ struct MainView: View {
     private var stage: some View {
         ZStack {
             ZStack {
-                StyleBackdrop(style: browsing)
+                WindowBackdrop(style: browsing)
                     .id(browsing)
                     .transition(.opacity)
             }
@@ -248,7 +248,7 @@ struct MainView: View {
         Button { browsing = id } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .topLeading) {
-                    StyleBackdrop(style: id)
+                    WindowBackdrop(style: id)
                     // Tiles: 30 fps at most, spread over the display's frames, only while on screen.
                     StylePreview(style: id, maxFPS: PreviewDebug.tileFPS ?? 30, stagger: index)
                     if s.pinned.contains(id) {
