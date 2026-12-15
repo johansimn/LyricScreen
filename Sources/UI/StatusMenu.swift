@@ -77,6 +77,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(submenu("Listen to Another App", sources))
         }
         menu.addItem(toggle("Keep Screen Awake", s.keepAwake) { AppSettings.shared.keepAwake.toggle() })
+        menu.addItem(toggle("Show on Lock Screen", s.showOnLockScreen) { AppSettings.shared.showOnLockScreen.toggle() })
         menu.addItem(toggle("Show Lyrics While Unlocked", s.showWhileUnlocked) { AppSettings.shared.showWhileUnlocked.toggle() })
         menu.addItem(toggle("Use Whole Lock Screen", s.lockFillScreen) { AppSettings.shared.lockFillScreen.toggle() })
 

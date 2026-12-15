@@ -154,6 +154,25 @@ enum LyricAligner {
     static var candidates: Int { Int((2 * range / step).rounded()) + 1 }
     static func lag(at c: Int) -> Double { -range + Double(c) * step }
 
+    /// Sub-step position of a smooth peak between grid points: the vertex of the parabola through
+    /// the peak and its two neighbours, clamped to half a step. Keeps the 10 ms grid's low CPU cost
+    /// while resolving line and word lags to a few milliseconds.
+    static func peakOffset(_ v: [Double], at i: Int) -> Double {
+        guard i > 0, i + 1 < v.count else { return 0 }
+        let a = v[i - 1], b = v[i], c = v[i + 1]
+        let denom = a - 2 * b + c
+        guard b > a, b > c, denom < -1e-12 else { return 0 }
+        return min(max(0.5 * (a - c) / denom, -0.5), 0.5)
+    }
+
+    static func peakOffset(_ v: [Float], at i: Int) -> Double {
+        guard i > 0, i + 1 < v.count else { return 0 }
+        let a = Double(v[i - 1]), b = Double(v[i]), c = Double(v[i + 1])
+        let denom = a - 2 * b + c
+        guard b > a, b > c, denom < -1e-12 else { return 0 }
+        return min(max(0.5 * (a - c) / denom, -0.5), 0.5)
+    }
+
     /// Audio needed on each side of the line to score all candidate lags.
     static let padding = range + 0.3
 
@@ -296,7 +315,7 @@ enum LyricAligner {
         guard lo <= hi, let best = (lo...hi).max(by: { m.curve[$0] < m.curve[$1] }), m.curve[best] >= 2.5 else {
             m.lag = nil; m.wordLags = starts.map { _ in nil }; return
         }
-        let lineLag = lag(at: best)
+        let lineLag = lag(at: best) + peakOffset(m.curve, at: best) * step
         m.lag = lineLag
         guard let first = starts.min(), let last = starts.max() else { return }
         let from = max(0, first - padding)
@@ -309,7 +328,9 @@ enum LyricAligner {
             var bestI = -1
             var bestV: Float = 3
             for i in a...b where raw[i] > bestV { bestV = raw[i]; bestI = i }
-            return bestI >= 0 ? t - (from + Double(bestI) * step - onsetDelay) : nil
+            guard bestI >= 0 else { return nil }
+            let peak = from + (Double(bestI) + peakOffset(raw, at: bestI)) * step
+            return t - (peak - onsetDelay)
         }
     }
 

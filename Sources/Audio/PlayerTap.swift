@@ -31,6 +31,7 @@ final class PlayerTap: @unchecked Sendable {
 
     func start(clockWithOutputDevice: Bool = false,
                onSamples: @escaping @Sendable (_ mono: [Float], _ hostTime: Double, _ sampleRate: Double) -> Void) throws {
+        SyncLog.shared?.write("audio tap: requested for \(bundleID)")
         stop()
         let processes = selectedProcesses ?? Self.processObjects(bundleID: bundleID)
         guard !processes.isEmpty else { throw Failure.noProcess }

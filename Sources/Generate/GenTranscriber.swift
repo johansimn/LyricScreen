@@ -33,6 +33,8 @@ final class GenTranscriber: @unchecked Sendable {
         var cutMargin = 0.1
         var fastResults = true
         var volatileResults = false
+        /// Song metadata and distinctive reference words that bias the recognizer's vocabulary.
+        var contextualStrings: [String] = []
     }
 
     enum Failure: Error, Equatable {
@@ -60,7 +62,7 @@ final class GenTranscriber: @unchecked Sendable {
     private var bytesPerFrame = 2
     private var outRate = 16_000.0
 
-    // Shared between push and the pump, under `lock`.
+    // Shared across push, the pump and the results task, under `lock`.
     private let lock = NSLock()
     private var held = Data()                         // converted audio not yet given to the analyzer
     private var heldStart: Int64 = 0                  // analyzer frame index of held[0]
@@ -134,7 +136,7 @@ final class GenTranscriber: @unchecked Sendable {
               target.channelCount == 1,
               let source = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: inputRate, channels: 1, interleaved: false),
               let conv = AVAudioConverter(from: source, to: target) else { throw Failure.noAudioFormat }
-        conv.sampleRateConverterQuality = AVAudioQuality.high.rawValue
+        conv.sampleRateConverterQuality = AVAudioQuality.max.rawValue
         conv.primeMethod = .none     // no priming delay: capture time 0 is the first sample
         inFormat = source
         outFormat = target
@@ -143,6 +145,11 @@ final class GenTranscriber: @unchecked Sendable {
         outRate = target.sampleRate
         bytesPerFrame = Int(target.streamDescription.pointee.mBytesPerFrame)
         lock.withLock { self.output = output }
+        if !config.contextualStrings.isEmpty {
+            let context = AnalysisContext()
+            context.contextualStrings[.general] = Array(config.contextualStrings.prefix(80))
+            try? await analyzer.setContext(context)
+        }
         gdbg("format \(target)")
         try await analyzer.prepareToAnalyze(in: target)
 
@@ -156,7 +163,9 @@ final class GenTranscriber: @unchecked Sendable {
                     guard result.isFinal || preview != nil else { continue }
                     if result.isFinal {
                         let rawWords = Self.words(of: result)
-                        let words = Self.filterFinalWords(rawWords, after: &self.lastEmittedFinalEnd, lock: self.lock)
+                        let words = self.lock.withLock {
+                            FinalWords.filter(rawWords, after: &self.lastEmittedFinalEnd)
+                        }
                         let end = result.range.end.seconds
                         self.lock.withLock {
                             if end.isFinite {
@@ -171,11 +180,13 @@ final class GenTranscriber: @unchecked Sendable {
                         let (through, publish) = self.lock.withLock { (self._finalThrough, self.output) }
                         publish?(words, through)
                     } else if let preview {
-                        let fed = self.fedSeconds
-                        let words = self.lock.withLock {
-                            self.volatileTracker.update(text: String(result.text.characters),
-                                                        rangeStart: result.range.start.seconds,
-                                                        fedSeconds: fed)
+                        let words = self.lock.withLock { () -> [GenWord] in
+                            // Read the fed position under the same lock as the tracker, so a word is
+                            // never stamped against an audio clock from before or after its result.
+                            let fed = Double(self.converted) / self.outRate
+                            return self.volatileTracker.update(text: String(result.text.characters),
+                                                               rangeStart: result.range.start.seconds,
+                                                               fedSeconds: fed)
                         }
                         if !words.isEmpty { preview(words, false) }
                     }
@@ -298,7 +309,12 @@ final class GenTranscriber: @unchecked Sendable {
                         let t = quietest(lo, hi)
                         cut = t
                         lastCut = t
-                        limit = max(Int64((t * outRate).rounded()), heldStart)
+                        // `finalize(through:)` waits for the analyzer to consume audio past the
+                        // time-code. Feed one extra frame beyond the cut while finalizing exactly
+                        // at it, and let the analyzer consume that buffer before calling finalize
+                        // (verified: calling finalize in the same turn as the yield can deadlock).
+                        let cutFrame = Int64((t * outRate).rounded())
+                        limit = max(cutFrame + 1, heldStart)
                     }
                 }
                 let n = Int(limit - heldStart)
@@ -315,16 +331,20 @@ final class GenTranscriber: @unchecked Sendable {
                 return (buf, start, cut)
             }
             if let buffer = step.buffer {
+                gdbg("feed \(step.start)-\(step.start + Int64(buffer.frameLength)) (\(String(format: "%.3f", Double(step.start) / outRate))-\(String(format: "%.3f", Double(step.start + Int64(buffer.frameLength)) / outRate)))")
                 let continuation = lock.withLock { input }
                 continuation?.yield(AnalyzerInput(buffer: buffer, bufferStartTime: CMTime(value: step.start, timescale: CMTimeScale(outRate))))
             }
             guard let cut = step.cut else { return }
-            gdbg("cut at \(String(format: "%.2f", cut)) (newest \(String(format: "%.2f", Double(step.start + Int64(step.buffer?.frameLength ?? 0)) / outRate)))")
+            gdbg("cut at \(String(format: "%.2f", cut)) feed \(String(format: "%.3f", Double(step.start) / outRate))-\(String(format: "%.3f", Double(step.start + Int64(step.buffer?.frameLength ?? 0)) / outRate)) target \(Int64((cut * outRate).rounded()))")
+            try? await Task.sleep(for: .milliseconds(40))
             do {
                 try await analyzer.finalize(through: CMTime(value: Int64((cut * outRate).rounded()), timescale: CMTimeScale(outRate)))
             } catch {
+                gdbg("finalize cut failed: \(error)")
                 return
             }
+            gdbg("cut \(String(format: "%.2f", cut)) finalized")
             let (through, publish) = lock.withLock {
                 _finalThrough = max(_finalThrough, cut)
                 return (_finalThrough, output)
@@ -386,46 +406,6 @@ final class GenTranscriber: @unchecked Sendable {
         }
         return TranscriptTiming.words(fragments, in: start..<end)
     }
-
-    private static func filterFinalWords(_ words: [GenWord], after lastEnd: inout Double, lock: NSLock) -> [GenWord] {
-        guard !words.isEmpty else { return [] }
-        // Drop ultra-low-confidence isolated hallucinations and long low-confidence filler repeats (e.g. "like, like, like...").
-        var kept: [GenWord] = []
-        kept.reserveCapacity(words.count)
-        var i = 0
-        while i < words.count {
-            let norm = VolatileTracker.cleanNorm(words[i].text)
-            var j = i + 1
-            while j < words.count && !norm.isEmpty && VolatileTracker.cleanNorm(words[j].text) == norm {
-                j += 1
-            }
-            let runLen = j - i
-            let runMaxConf = words[i..<j].map(\.confidence).max() ?? 1
-            if runLen >= 4 && runMaxConf < 0.34 {
-                i = j
-                continue
-            }
-            for k in i..<j {
-                let w = words[k]
-                if w.confidence < 0.08 { continue }
-                kept.append(w)
-            }
-            i = j
-        }
-        return lock.withLock {
-            var out: [GenWord] = []
-            out.reserveCapacity(kept.count)
-            for w in kept {
-                if w.start < lastEnd - 0.12 { continue }
-                let clampedStart = max(w.start, lastEnd)
-                let clampedEnd = max(clampedStart + 0.035, w.end)
-                let adjusted = GenWord(text: w.text, start: clampedStart, end: clampedEnd, confidence: w.confidence)
-                out.append(adjusted)
-                lastEnd = adjusted.start + 0.01
-            }
-            return out
-        }
-    }
 }
 
 /// 2nd-order 125 Hz Butterworth high-pass filter + smooth RMS normalization for singing/speech over
@@ -464,86 +444,5 @@ private final class VocalConditioner {
         for i in 0..<n {
             dst[i] = tanh(dst[i] * agcGain) * 0.92
         }
-    }
-}
-
-/// Aligns volatile recognizer text against the active utterance and stamps newly revealed words
-/// into the immediate decoder window (`[prevBurstAnchor .. fedSeconds]`) instead of smearing them
-/// across `[0 .. now]`.
-private struct VolatileTracker {
-    var lastFinalEnd = 0.0
-    private var prevBurstFed = 0.0
-    private var burstFed = 0.0
-    private var burstAnchor = 0.0
-    private var burstStartIndex = 0
-    private var tracked: [GenWord] = []
-
-    mutating func reset(through end: Double) {
-        lastFinalEnd = max(lastFinalEnd, end)
-        prevBurstFed = lastFinalEnd
-        burstFed = lastFinalEnd
-        burstAnchor = lastFinalEnd
-        burstStartIndex = 0
-        tracked.removeAll(keepingCapacity: true)
-    }
-
-    static func cleanNorm(_ s: String) -> String {
-        String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
-    }
-
-    mutating func update(text: String, rangeStart: Double, fedSeconds: Double) -> [GenWord] {
-        let tokens = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard !tokens.isEmpty else { return [] }
-        let finiteStart = rangeStart.isFinite ? rangeStart : lastFinalEnd
-        let anchor = max(lastFinalEnd, finiteStart)
-
-        let recentFloor = tracked.isEmpty ? max(anchor, fedSeconds - 1.05) : anchor
-        if fedSeconds - burstFed >= 0.12 {
-            prevBurstFed = burstFed > anchor ? burstFed : recentFloor
-            burstFed = fedSeconds
-            burstAnchor = max(tracked.last?.end ?? recentFloor, prevBurstFed - 0.35, recentFloor)
-            burstStartIndex = tracked.count
-        }
-
-        // Longest matching/revising prefix against tracked tokens.
-        var matchCount = 0
-        while matchCount < tracked.count && matchCount < tokens.count {
-            let oldTok = tracked[matchCount].text
-            let newTok = tokens[matchCount]
-            let a = Self.cleanNorm(oldTok), b = Self.cleanNorm(newTok)
-            if a == b || (!a.isEmpty && !b.isEmpty && (a.hasPrefix(b) || b.hasPrefix(a))) {
-                // Ignore spurious intermediate beam shortening like "lullaby" -> "l"
-                if !(a.hasPrefix(b) && b.count < a.count && oldTok.count >= 3 && matchCount + 1 == tokens.count) {
-                    tracked[matchCount] = GenWord(text: newTok, start: tracked[matchCount].start,
-                                                  end: tracked[matchCount].end, confidence: 0.72)
-                }
-                matchCount += 1
-            } else {
-                break
-            }
-        }
-        if matchCount < tracked.count {
-            tracked.removeSubrange(matchCount..<tracked.count)
-        }
-        if matchCount < burstStartIndex {
-            burstStartIndex = matchCount
-            burstAnchor = tracked.last?.end ?? max(anchor, prevBurstFed - 0.35)
-        }
-
-        // Append newly revealed words monotonically forward without ever shifting earlier
-        // already-emitted words backwards (which would cause LiveCaptions overlap drops).
-        if tracked.count < tokens.count {
-            let newCount = tokens.count - tracked.count
-            let startBase = max(tracked.last?.end ?? recentFloor, recentFloor)
-            let headroom = max(0.14 * Double(newCount), (fedSeconds - 0.20) - startBase)
-            let step = max(0.11, min(0.24, headroom / Double(newCount)))
-            var cursor = startBase
-            for k in tracked.count..<tokens.count {
-                let dur = max(0.085, step * 0.86)
-                tracked.append(GenWord(text: tokens[k], start: cursor, end: cursor + dur, confidence: 0.72))
-                cursor += step
-            }
-        }
-        return tracked
     }
 }

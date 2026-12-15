@@ -30,6 +30,12 @@ final class VocalOnsets {
     private var column: [Float]
     private var harmonic: [Float]
     private var logs: [Float]
+    // Reused scratch buffers: one FFT per 10 ms allocates nothing after init.
+    private var frameBuf = [Float](repeating: 0, count: 2048)
+    private var realBuf = [Float](repeating: 0, count: 1024)
+    private var imagBuf = [Float](repeating: 0, count: 1024)
+    private var magBuf = [Float](repeating: 0, count: 1024)
+    private var acrossBuf = [Float](repeating: 0, count: 9)
     /// Running loudness of the vocal band (~1.2 s): sets the log floor relative to playback volume.
     private var level: Float = 0
 
@@ -108,7 +114,8 @@ final class VocalOnsets {
         var out: [Frame] = []
         var start = 0
         while pending.count - start >= n {
-            history.append(toBands(magnitudes(start)))
+            magnitudes(start)
+            history.append(toBands())
             historyHost.append(pendingHost + Double(start + n / 2) / sampleRate)
             if history.count == span, let f = separateAndFlux() { out.append(f) }
             if history.count == span { history.removeFirst(); historyHost.removeFirst() }
@@ -121,35 +128,31 @@ final class VocalOnsets {
         return out
     }
 
-    private func magnitudes(_ start: Int) -> [Float] {
-        var frame = [Float](repeating: 0, count: n)
+    /// Windowed FFT of the frame at `start`; leaves its magnitudes in magBuf.
+    private func magnitudes(_ start: Int) {
         pending.withUnsafeBufferPointer { p in
-            vDSP_vmul(p.baseAddress! + start, 1, window, 1, &frame, 1, vDSP_Length(n))
+            vDSP_vmul(p.baseAddress! + start, 1, window, 1, &frameBuf, 1, vDSP_Length(n))
         }
-        var real = [Float](repeating: 0, count: n / 2)
-        var imag = [Float](repeating: 0, count: n / 2)
-        var mags = [Float](repeating: 0, count: n / 2)
-        real.withUnsafeMutableBufferPointer { rp in
-            imag.withUnsafeMutableBufferPointer { ip in
+        realBuf.withUnsafeMutableBufferPointer { rp in
+            imagBuf.withUnsafeMutableBufferPointer { ip in
                 var split = DSPSplitComplex(realp: rp.baseAddress!, imagp: ip.baseAddress!)
-                frame.withUnsafeBufferPointer { fp in
+                frameBuf.withUnsafeBufferPointer { fp in
                     fp.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: n / 2) {
                         vDSP_ctoz($0, 2, &split, 1, vDSP_Length(n / 2))
                     }
                 }
                 vDSP_fft_zrip(setup, &split, 1, log2n, FFTDirection(FFT_FORWARD))
-                vDSP_zvabs(&split, 1, &mags, 1, vDSP_Length(n / 2))
+                vDSP_zvabs(&split, 1, &magBuf, 1, vDSP_Length(n / 2))
             }
         }
-        return Array(mags[0..<kMax])
     }
 
-    /// Overlapping Mel-band energies of one frame (vocal range).
-    private func toBands(_ mags: [Float]) -> [Float] {
+    /// Overlapping Mel-band energies of the frame in magBuf (vocal range).
+    private func toBands() -> [Float] {
         var energy = [Float](repeating: 0, count: bands)
         for b in 0..<bands {
             var sum: Float = 0
-            for (k, w) in filterBins[b] { sum += mags[k] * w }
+            for (k, w) in filterBins[b] { sum += magBuf[k] * w }
             energy[b] = sum
         }
         return energy
@@ -167,9 +170,15 @@ final class VocalOnsets {
             let h = column[c]
             // Percussive estimate: median across neighbouring bands (±4) of the centre frame.
             let lo = max(b - 4, 0), hi = min(b + 4, bands - 1)
-            var across = Array(centre[lo...hi])
-            across.sort()
-            let p = across[across.count / 2]
+            let count = hi - lo + 1
+            for k in 0..<count { acrossBuf[k] = centre[lo + k] }
+            for k in 1..<count {
+                let x = acrossBuf[k]
+                var j = k
+                while j > 0, acrossBuf[j - 1] > x { acrossBuf[j] = acrossBuf[j - 1]; j -= 1 }
+                acrossBuf[j] = x
+            }
+            let p = acrossBuf[count / 2]
             harmonic[b] = centre[b] * h * h / (h * h + p * p + 1e-12)
             mean += centre[b]
         }

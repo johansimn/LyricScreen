@@ -322,6 +322,20 @@ final class NowPlaying: ObservableObject {
         LyricsGenerator.shared.reconcile()
     }
 
+    /// A generated take that could not be aligned/saved must not leave the live caption stage
+    /// showing a half transcript: put the unsynced reference back, or show not-found.
+    func restoreFallbackAfterGeneration(_ reference: [String]?, for id: String) {
+        guard !followingOtherApp, track?.id == id, lyrics.source == LyricsGenerator.liveSource else { return }
+        if let reference, !reference.isEmpty {
+            let lines = reference.map {
+                LyricLine(start: 0, end: 0, text: $0, words: [], timing: .source)
+            }
+            setLyrics(Lyrics(lines: lines, source: "LRCLIB (unsynced)"), .plain)
+        } else {
+            setLyrics(.empty, .notFound)
+        }
+    }
+
     private func setLyrics(_ l: Lyrics, _ state: LyricsState) {
         SyncLog.shared?.write("lyrics: \(state) for \(track?.title ?? "-"), \(l.lines.count) lines, timing \(l.timing)")
         lyrics = l

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import CoreAudio
+import NaturalLanguage
 import QuartzCore
 import Synchronization
 
@@ -19,6 +20,7 @@ final class LyricsGenerator: ObservableObject {
         let epoch: Int
         let position: Double
         let host: Double
+        let reference: [String]?
     }
 
     private final class Capture: Sendable {
@@ -49,9 +51,13 @@ final class LyricsGenerator: ObservableObject {
                 if state.first == nil { state.first = start }
                 state.end = max(state.end, start + duration)
                 state.lastPacket = received
-                if gap >= 2 { state.gap = true }
                 if loud { state.lastSound = received }
-                if gap > 0.03, gap < 2 { pipeline.pushSilence(seconds: gap) }
+                if gap > 0.03 {
+                    // Keep capture time continuous across short dropouts so later words stay on
+                    // the song timeline; only a huge hole invalidates the take.
+                    if gap <= 30 { pipeline.pushSilence(seconds: gap) }
+                    else { state.gap = true }
+                }
                 pipeline.push(samples)
             }
         }
@@ -129,6 +135,10 @@ final class LyricsGenerator: ObservableObject {
     private var attempted: (id: String, epoch: Int)?
     private var lastTrackID: String?
     private var partialTakes: [String: (duration: Double, intervals: [(Double, Double)], words: [GenWord])] = [:]
+    private var referenceCache: (id: String, lines: [String])?
+    private var failureRetries = 0
+    private var failureKey: String?
+    private var retryAfterFailure: Task<Void, Never>?
     private var subscriptions = Set<AnyCancellable>()
 
     var isListeningToOtherApp: Bool { otherApp != nil }
@@ -142,6 +152,23 @@ final class LyricsGenerator: ObservableObject {
                     self.np.resetGenerationStatus()
                 }
                 self.reconcile(force: enabled)
+            }
+        }.store(in: &subscriptions)
+        settings.$systemAudioConsent.dropFirst().removeDuplicates().sink { [weak self] allowed in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if !allowed {
+                    if self.otherApp != nil {
+                        self.stop()
+                    } else if self.session != nil {
+                        self.finish(keep: false)
+                        self.np.resetGenerationStatus()
+                    }
+                    return
+                }
+                self.failureRetries = 0
+                self.attempted = nil
+                self.reconcile(force: true)
             }
         }.store(in: &subscriptions)
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -161,12 +188,21 @@ final class LyricsGenerator: ObservableObject {
 
     /// Called after the player clock or lyric lookup changed.
     func reconcile(force: Bool = false) {
+        // Never create a system-audio tap without the user's explicit choice.
+        guard settings.systemAudioConsent else { return }
         if let browser = otherApp {
             guard session == nil, browserRetry == nil, !browserAttempted || force else { return }
             browserAttempted = true
             begin(Source(bundle: browser.bundleID, title: browser.name, track: nil, epoch: np.clock.captureEpoch,
-                         position: 0, host: CACurrentMediaTime()))
+                         position: 0, host: CACurrentMediaTime(), reference: nil))
             return
+        }
+        if let track = np.track, let reference = Self.referenceLines(from: np.lyrics), !reference.isEmpty {
+            referenceCache = (track.id, reference)
+        }
+        if let track = np.track, failureKey != track.id {
+            failureKey = track.id
+            failureRetries = 0
         }
 
         if let session, session.track?.id != np.track?.id || session.epoch != np.clock.captureEpoch
@@ -190,13 +226,35 @@ final class LyricsGenerator: ObservableObject {
         guard force || attempted?.id != track.id || attempted?.epoch != epoch else { return }
         attempted = (track.id, epoch)
         let now = CACurrentMediaTime()
+        let reference = Self.referenceLines(from: np.lyrics)
+            ?? (referenceCache?.id == track.id ? referenceCache?.lines : nil)
         begin(Source(bundle: player.bundleID, title: track.title, track: track, epoch: epoch,
-                     position: np.clock.rawSongTime(atHost: now), host: now))
+                     position: np.clock.rawSongTime(atHost: now), host: now, reference: reference))
+    }
+
+    /// Unsynced plain lyrics from LRCLIB make ideal text for the recognizer's timing.
+    private static func referenceLines(from lyrics: Lyrics) -> [String]? {
+        guard !lyrics.lines.isEmpty, lyrics.source != Self.liveSource,
+              lyrics.source != GenStore.source,
+              !lyrics.lines.contains(where: { !$0.words.isEmpty }) else { return nil }
+        let lines = lyrics.lines.map(\.text)
+        return lines.isEmpty ? nil : lines
+    }
+
+    /// The reference's language is a better recognizer locale than the system language, when the
+    /// recognizer supports it (resolveLocale falls back to the system language otherwise).
+    private static func preferredLocale(for source: Source) -> Locale? {
+        guard let reference = source.reference, reference.count >= 3 else { return nil }
+        let text = reference.joined(separator: " ")
+        guard text.count >= 40, let language = NLLanguageRecognizer.dominantLanguage(for: text),
+              language.rawValue != "und" else { return nil }
+        return Locale(identifier: language.rawValue)
     }
 
     func listen(to app: GenAudioApps.App) {
         cancelBrowserRetry()
         finish(keep: false)
+        settings.systemAudioConsent = true   // clicking an app is an explicit request to listen
         otherApp = app
         browserAttempted = false
         np.beginOtherApp(name: app.name)
@@ -205,6 +263,11 @@ final class LyricsGenerator: ObservableObject {
 
     func stop() {
         cancelBrowserRetry()
+        retryAfterFailure?.cancel()
+        retryAfterFailure = nil
+        failureRetries = 0
+        failureKey = nil
+        referenceCache = nil
         finish(keep: false)
         if otherApp != nil {
             otherApp = nil
@@ -231,12 +294,11 @@ final class LyricsGenerator: ObservableObject {
             }
         }
         startup = Task { [weak self] in
-            guard let locale = await GenTranscriber.resolveLocale(nil) else {
+            guard let locale = await GenTranscriber.resolveLocale(Self.preferredLocale(for: source)) else {
                 self?.fail(id, "On-device lyric recognition is unavailable.")
                 return
             }
             do {
-                // Start with short natural phrases. Forced cuts in dense vocals can lose words.
                 try await GenTranscriber.prepare(locale: locale, progress: downloadProgress)
                 try Task.checkCancellation()
                 try await self?.connect(id, source: source, locale: locale)
@@ -303,7 +365,13 @@ final class LyricsGenerator: ObservableObject {
         openingDeadline = nil
         SyncLog.shared?.write("lyric audio: receiving at \(rate) Hz")
         self.tap = (tap, worker)
-        let config = GenTranscriber.Config(locale: locale, segment: nil, volatileResults: true)
+        let track = source.track
+        let hints = GenText.biasTerms(title: track?.title ?? source.title, artist: track?.artist ?? "",
+                                      album: track?.album ?? "", reference: source.reference ?? [])
+        // Ten-second forced finals at the quietest point keep words flowing all through dense
+        // singing without cutting mid-word every two seconds.
+        let config = GenTranscriber.Config(locale: locale, segment: 10.0, holdback: 1.0, cutMargin: 0.12,
+                                          volatileResults: true, contextualStrings: hints)
         let pipeline = GenPipeline(config: config, inputRate: rate)
         let capture = Capture(pipeline)
         do {
@@ -353,7 +421,7 @@ final class LyricsGenerator: ObservableObject {
         } else if stalled {
             fail(id, "Audio capture stopped. Try playing the song again.")
         } else if span.lastSound == nil && now - startedAt > 16 {
-            fail(id, "No audio heard. Check Screen & System Audio Recording permission.")
+            fail(id, "No audio heard. Check Screen & System Audio Recording permission.", retry: false)
         }
     }
 
@@ -433,10 +501,24 @@ final class LyricsGenerator: ObservableObject {
         }
     }
 
-    private func fail(_ id: UUID, _ message: String) {
+    private func fail(_ id: UUID, _ message: String, retry: Bool = true) {
         guard runID == id else { return }
+        let failedTrack = session?.track
         finish(keep: false)
         np.showGenerationStatus(message)
+        // Retry a couple of times on the same track after a capture hiccup; permanent failures
+        // and missing audio permission keep their error message instead of looping.
+        guard retry, settings.generateLyrics, settings.systemAudioConsent, np.playing,
+              let track = np.track, track.id == failedTrack?.id, failureRetries < 2 else { return }
+        failureRetries += 1
+        attempted = nil
+        retryAfterFailure?.cancel()
+        retryAfterFailure = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled, let self, self.settings.generateLyrics, self.np.playing,
+                  self.session == nil else { return }
+            self.reconcile(force: true)
+        }
     }
 
     private func finish(keep: Bool) {
@@ -466,15 +548,17 @@ final class LyricsGenerator: ObservableObject {
             captured.pipeline.cancel()
             return
         }
+        let reference = old.reference
         Task {
             await captured.pipeline.finish()
             let finishedWords = Self.place(captured.recognized(), at: from, duration: track.duration)
             captured.pipeline.cancel()
-            await mergeAndMaybeSave(words: finishedWords, for: track, from: from, through: through)
+            await mergeAndMaybeSave(words: finishedWords, for: track, from: from, through: through, reference: reference)
         }
     }
 
-    private func mergeAndMaybeSave(words: [GenWord], for track: TrackInfo, from: Double, through: Double) async {
+    private func mergeAndMaybeSave(words: [GenWord], for track: TrackInfo, from: Double, through: Double,
+                                   reference: [String]?) async {
         var entry = partialTakes[track.id] ?? (track.duration, [], [])
         if abs(entry.duration - track.duration) > 1.5 { entry = (track.duration, [], []) }
         entry.intervals.append((max(0, from), min(track.duration, through)))
@@ -499,12 +583,35 @@ final class LyricsGenerator: ObservableObject {
         }
         entry.words = deduped
         partialTakes[track.id] = entry
-        guard let lo = merged.first?.0, let hi = merged.last?.1,
-              merged.count == 1 && GenStore.hasFullCoverage(track, from: lo, through: hi) else { return }
-        partialTakes.removeValue(forKey: track.id)
+        let intervals = GenStore.mergedIntervals(entry.intervals, duration: track.duration)
+        guard GenStore.hasUsableCoverage(track, intervals: intervals) else { return }
+
+        var lines: [LyricLine]?
+        if let reference, !reference.isEmpty {
+            let recognized = entry.words
+            let duration = track.duration
+            let aligned = await Task.detached(priority: .userInitiated) {
+                ReferenceAligner.timed(reference: reference, recognized: recognized, duration: duration)
+            }.value
+            guard let aligned else {
+                SyncLog.shared?.write("generated lyrics: reference alignment had too few audio anchors (\(entry.words.count) words); keeping plain lyrics")
+                partialTakes.removeValue(forKey: track.id)
+                np.restoreFallbackAfterGeneration(reference, for: track.id)
+                return
+            }
+            lines = aligned.lines
+            SyncLog.shared?.write("generated lyrics: aligned \(aligned.anchors)/\(aligned.tokenCount) reference words to \(entry.words.count) recognized words")
+        }
         do {
-            try await GenStore.shared.save(deduped, for: track, from: lo, through: hi)
-            if let lyrics = await GenStore.shared.load(track) { np.applyGeneratedReplay(lyrics, for: track.id) }
+            let saved = try await GenStore.shared.save(entry.words, lines: lines, for: track, intervals: intervals)
+            if saved {
+                partialTakes.removeValue(forKey: track.id)
+                if let lyrics = await GenStore.shared.load(track) { np.applyGeneratedReplay(lyrics, for: track.id) }
+            } else {
+                partialTakes.removeValue(forKey: track.id)
+                SyncLog.shared?.write("generated lyrics: not saved (too few valid words)")
+                np.restoreFallbackAfterGeneration(reference, for: track.id)
+            }
         } catch {
             SyncLog.shared?.write("generated lyrics not saved: \(error)")
         }

@@ -2,11 +2,12 @@ import SwiftUI
 import AppKit
 import CoreText
 
-/// The Visualizers family: ten effects that share one layout (lines wrapped and measured once,
+/// The Visualizers family: thirteen effects that share one layout (lines wrapped and measured once,
 /// word outlines and dot samples where an effect needs them) and one timing model (spans of motion
 /// for demand()). Every effect is drawn in a single Canvas as a pure function of song time.
 enum EffectKind: String, Sendable, CaseIterable {
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
+    case liquidGlass, halo, spatial
 }
 
 struct EWord: Sendable {
@@ -69,6 +70,8 @@ struct EffectLayout: Sendable {
     /// Per line: the unlit board of dots (Dot Matrix).
     let boards: [WordShape]
     let spans: [EffectSpan]
+    /// Prebuilt line timing for Liquid Glass, so its lens does not rebuild the whole song every frame.
+    let lensLines: [LiquidGlassTiming.Line]
 
     var W: Double { size.width }
     var H: Double { size.height }
@@ -187,10 +190,13 @@ enum EffectBuilder {
         }
 
         let draft = EffectLayoutDraft(lines: lines, unit: unit)
+        let lensLines = kind == .liquidGlass
+            ? lines.map { LiquidGlassTiming.Line(start: $0.start, end: $0.end, words: $0.words.map(\.start)) }
+            : []
         return EffectLayout(kind: kind, lines: lines, font: Font(ns as CTFont), fontSize: fontSize, ascent: ascent,
                             descent: descent, lineHeight: fontSize * o.lineSpacing, unit: unit, size: env.canvas,
                             seed: env.seed, duration: tl.duration, shapes: shapes, boards: boards,
-                            spans: spans(draft).sorted { $0.from < $1.from })
+                            spans: spans(draft).sorted { $0.from < $1.from }, lensLines: lensLines)
     }
 
     /// The text's glyph outlines, left edge at x = 0, vertical centre at y = 0 (y down).

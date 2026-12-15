@@ -20,6 +20,7 @@ final class AudioSync: ObservableObject {
 
     enum State: Equatable {
         case off                                  // turned off in settings
+        case needsConsent                         // waiting for the user to allow system audio
         case idle                                 // nothing to line up (no timed lyrics / not playing)
         case listening                            // hearing the song, not sure yet
         case uncertain                            // heard enough lines, but their offsets disagree
@@ -53,6 +54,8 @@ final class AudioSync: ObservableObject {
     private var heardSoundAt = 0.0
     private var tapStartedAt = 0.0
     private var retryAt = 0.0
+    /// Set after a silent or failed tap; only an explicit retry or a new consent starts a tap again.
+    private var tapPaused: State?
     /// The player in use for this song, and what its lag usually is.
     private var songPlayer: PlayerKind?
     private var playerPrior: LagPrior?
@@ -86,6 +89,17 @@ final class AudioSync: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if on { self.applySyncOffset(self.held?.lag ?? self.startOffset, minimumChange: 0.004) }
+                self.update()
+            }
+        }.store(in: &bag)
+        settings.$systemAudioConsent.dropFirst().removeDuplicates().sink { [weak self] allowed in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if allowed {
+                    self.tapPaused = nil
+                    self.retryAt = 0
+                    self.silenceBackoff = Self.silenceRestart
+                }
                 self.update()
             }
         }.store(in: &bag)
@@ -199,12 +213,25 @@ final class AudioSync: ObservableObject {
             state = .off
             return
         }
+        guard settings.systemAudioConsent else {
+            if state != .needsConsent { log?.write("audio sync: waiting for Allow; no audio tap opened") }
+            stopTap()
+            stopTimer()
+            state = .needsConsent
+            return
+        }
         let want = np.playing && np.active != nil && songKey != nil
         guard want, let kind = np.active else {
             stopTap()
             stopTimer()
             if case .noAudio = state { return }
             state = held.map { .matched(lag: $0.lag, lines: $0.lines) } ?? entry.global.map { .remembered(lag: $0) } ?? .idle
+            return
+        }
+        if let paused = tapPaused {
+            stopTap()
+            stopTimer()
+            state = paused
             return
         }
         if tapKind != kind { startTap(kind) }
@@ -229,6 +256,7 @@ final class AudioSync: ObservableObject {
                 switch result {
                 case .success(let sampleRate):
                     self.tapReady = true
+                    self.tapPaused = nil
                     self.tapStartedAt = now
                     self.heardSoundAt = now
                     self.silenceRestartAt = now + self.silenceBackoff
@@ -238,7 +266,12 @@ final class AudioSync: ObservableObject {
                     self.tapKind = nil
                     let noProcess = (error as? PlayerTap.Failure) == .noProcess
                     self.retryAt = now + (noProcess ? 2 : 10)
-                    if !noProcess { self.state = .unavailable }
+                    if !noProcess {
+                        // A failed tap (often a declined permission) must not ask again on a loop.
+                        self.state = .unavailable
+                        self.tapPaused = .unavailable
+                        self.stopTimer()
+                    }
                     self.log?.write("tap failed: \(error)")
                 }
             }
@@ -258,6 +291,23 @@ final class AudioSync: ObservableObject {
     private func stopTimer() {
         timer?.invalidate()
         timer = nil
+    }
+
+    /// Called only from an explicit user action (allow system audio, or try again).
+    func retryTap() {
+        guard settings.audioSync else { return }
+        if !settings.systemAudioConsent {
+            settings.systemAudioConsent = true   // the consent subscriber clears the pause and restarts
+            return
+        }
+        tapPaused = nil
+        retryAt = 0
+        silenceBackoff = Self.silenceRestart
+        let now = CACurrentMediaTime()
+        heardSoundAt = now
+        tapStartedAt = now
+        state = held.map { .matched(lag: $0.lag, lines: $0.lines) } ?? entry.global.map { .remembered(lag: $0) } ?? (songKey == nil ? .idle : .listening)
+        update()
     }
 
     // MARK: Matching
@@ -289,13 +339,20 @@ final class AudioSync: ObservableObject {
             }
         }
         // Digital silence from the tap while the player has been playing for a while. If no tap ever
-        // delivered sound since launch, recording isn't permitted. Otherwise it is a silent intro or
-        // a pause the player reported late, or the tap went stale (a new output device or player
+        // delivered sound since launch, recording isn't permitted: stop the tap and wait for an
+        // explicit retry, so macOS is never asked again in a loop. Once sound has been heard, the
+        // same silence means a quiet intro, a late pause, or a stale tap (new output device or player
         // audio process): restart it, backing off (6, 12, 24... 60 s) while the silence lasts.
         if tapReady, np.playing, now - playingSince > 4, now - heardSoundAt > 4, now - tapStartedAt > 4 {
-            if !permissionSeen, silenceBackoff >= 12, now - playingSince > 16, state != .noAudio {
-                state = .noAudio
-                log?.write("no audio after restarting tap; check System Audio Recording permission")
+            if !permissionSeen {
+                if now - tapStartedAt > 16, now - playingSince > 16 {
+                    state = .noAudio
+                    tapPaused = .noAudio
+                    log?.write("no audio from the tap; check System Audio Recording permission")
+                    stopTap()
+                    stopTimer()
+                }
+                return
             }
             if now >= silenceRestartAt, let kind = tapKind {
                 log?.write(String(format: "silence from the tap for %.0f s while playing: restarting the tap", now - heardSoundAt))

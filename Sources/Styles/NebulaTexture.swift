@@ -5,8 +5,9 @@ import Foundation
 /// generated once when a song is laid out.
 enum NebulaTexture {
     static func make(size: CGSize, seed: UInt64, accent: RGBA) -> CGImage? {
-        let width = max(100, min(900, Int(size.width * 0.75)))
-        let height = max(75, min(620, Int(Double(width) * size.height / max(size.width, 1))))
+        // Higher-resolution plate: clear at Retina scale instead of a 900 px image stretched wide.
+        let width = max(120, min(2048, Int(size.width * 1.25)))
+        let height = max(90, min(1320, Int(Double(width) * size.height / max(size.width, 1))))
         let violet = RGBA(0.45, 0.22, 0.88).mix(accent, 0.23)
         let lagoon = RGBA(0.07, 0.59, 0.79).mix(accent, 0.18)
         let hot = RGBA(0.94, 0.42, 0.69).mix(accent, 0.25)
