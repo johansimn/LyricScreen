@@ -2,8 +2,10 @@
 # Offline 4K media renderer for LyricScreen:
 #   tools/record4k.sh wall /tmp/wall.png
 #   tools/record4k.sh stills /tmp/stills
-#   tools/record4k.sh wallvideo /tmp/wall.mp4 [seconds] [Mbps]
-#   tools/record4k.sh reel /tmp/reel.mp4 all|showpieces [secondsPerStyle] [Mbps]
+#   tools/record4k.sh posters /tmp/posters
+#   tools/record4k.sh images /tmp/lyric-media
+#   tools/record4k.sh wallvideo /tmp/wall.mp4 [seconds] [Mbps] [fps]
+#   tools/record4k.sh reel /tmp/reel.mp4 all|showpieces [secondsPerStyle] [Mbps] [fps]
 set -euo pipefail
 cd "${0:A:h}/.."
 BIN=${RECORD4K_BIN:-build/record4k}

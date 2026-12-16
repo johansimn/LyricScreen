@@ -4,7 +4,7 @@ Word-by-word lyrics for Spotify and Apple Music on your Mac. Show them on your l
 
 I made LyricScreen because I wanted lyrics that feel like part of the song. It sits in your menu bar and stays out of the way until you hit play.
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![38 styles](https://img.shields.io/badge/styles-38-7c3aed?style=flat-square)](#the-38-styles) [![4K clips](https://img.shields.io/badge/4K-clips-0284c7?style=flat-square)](#watch-the-4k-clips) [![Android app](https://img.shields.io/badge/Android-app-16a34a?style=flat-square)](#android-and-desktop)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![38 styles](https://img.shields.io/badge/styles-38-7c3aed?style=flat-square)](#the-38-styles) [![4K 60 fps](https://img.shields.io/badge/4K-60%20fps-0284c7?style=flat-square)](#watch-the-4k-clips) [![Android app](https://img.shields.io/badge/Android-app-16a34a?style=flat-square)](#android-and-desktop)
 
 [![LyricScreen 38 styles wall in 4K](docs/media/4k/lyricscreen-38-styles-wall-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-38-Styles-Wall-4K.mp4)
 
@@ -12,44 +12,45 @@ Jump to: [4K clips](#watch-the-4k-clips) · [Download](#download) · [Android an
 
 ## Watch the 4K clips
 
-I rendered these from the real style engine at 3840 × 2160 and 30 fps. They're silent. Click the wall image or pick a clip below.
+I rendered these from the real style engine at 3840 × 2160 and 60 fps. They're silent. Press play on any clip below. Each one is the full 4K 60 fps file so you can watch it right here without downloading it.
 
-- **[38 Styles Wall — 4K (18 s)](../../releases/download/v1.1.23/LyricScreen-38-Styles-Wall-4K.mp4).** Every style moving together.
-- **[Showpieces — 4K (31 s)](../../releases/download/v1.1.23/LyricScreen-Showpieces-4K.mp4).** All nine Showpieces one after another.
-- **[All 38 Styles — 4K (88 s)](../../releases/download/v1.1.23/LyricScreen-38-Styles-4K.mp4).** Every style full screen with its name and a short note.
+### 38 Styles Wall — 4K 60 fps (18 s)
+
+Every style moving together.
+
+https://github.com/user-attachments/assets/11e5140e-69b0-4071-a401-8496453b40dd
+
+[Download the 4K 60 fps MP4](../../releases/download/v1.1.23/LyricScreen-38-Styles-Wall-4K.mp4)
+
+### Showpieces — 4K 60 fps (31 s)
+
+All nine Showpieces one after another.
+
+https://github.com/user-attachments/assets/e402e872-a8f3-42df-8676-59f58ff70ea9
+
+[Download the 4K 60 fps MP4](../../releases/download/v1.1.23/LyricScreen-Showpieces-4K.mp4)
+
+### All 38 Styles — 4K 60 fps (58 s)
+
+Every style full screen with its name and a short note.
+
+https://github.com/user-attachments/assets/48319bf4-4bdd-4404-9f36-95e42215ea62
+
+[Download the 4K 60 fps MP4](../../releases/download/v1.1.23/LyricScreen-38-Styles-4K.mp4)
 
 ### 4K stills
 
-Click any still to open the lossless PNG pack. All seven are 3840 × 2160.
+Click any still to open the lossless PNG pack. All twelve images are 3840 × 2160.
 
 | DJ Booth | Darts |
 | --- | --- |
-| [![DJ Booth in 4K](docs/media/4k/lyricscreen-dj-booth-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip) | [![Darts in 4K](docs/media/4k/lyricscreen-darts-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip) |
+| <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-dj-booth-4k.jpg" alt="DJ Booth in 4K" width="380" height="214"></a> | <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-darts-4k.jpg" alt="Darts in 4K" width="380" height="214"></a> |
 | **Cooking** | **Flame** |
-| [![Cooking in 4K](docs/media/4k/lyricscreen-cooking-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip) | [![Flame in 4K](docs/media/4k/lyricscreen-flame-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip) |
+| <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-cooking-4k.jpg" alt="Cooking in 4K" width="380" height="214"></a> | <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-flame-4k.jpg" alt="Flame in 4K" width="380" height="214"></a> |
 | **Mosaic** | **Constellation** |
-| [![Mosaic in 4K](docs/media/4k/lyricscreen-mosaic-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip) | [![Constellation in 4K](docs/media/4k/lyricscreen-constellation-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip) |
+| <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-mosaic-4k.jpg" alt="Mosaic in 4K" width="380" height="214"></a> | <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-constellation-4k.jpg" alt="Constellation in 4K" width="380" height="214"></a> |
 
 [Download the lossless PNG pack](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip)
-
-<details>
-<summary>Older 1080p walkthroughs with sound</summary>
-
-These are from an earlier release. They have sound.
-
-**Full walkthrough (lock screen / full screen / 3D Osaka map / audio sync)** ([1080p MP4](../../releases/download/v1.1.22/LyricScreen-Full-Showcase.mp4))
-
-https://github.com/user-attachments/assets/f817f86f-06c5-4e59-8186-5f5e28077c4e
-
-![LyricScreen animated lock screen and full-screen lyrics demo](docs/media/lyricscreen-hero-demo.gif)
-
-**26-style reel — 1080p** ([1080p MP4](../../releases/download/v1.1.22/LyricScreen-26-Styles-Wall.mp4))
-
-https://github.com/user-attachments/assets/b9eb4538-83ff-495d-95ec-ec37a76e8618
-
-![LyricScreen animated style reel](docs/media/lyricscreen-styles-reel.gif)
-
-</details>
 
 ## Download
 
@@ -70,7 +71,7 @@ See [`mobile/README.md`](mobile/README.md) for the rest.
 
 ## Using it
 
-![LyricScreen word-by-word lyrics on the macOS lock screen in Visual style](docs/media/lyricscreen-hero.png)
+![LyricScreen word-by-word lyrics on the macOS lock screen in Visual style in 4K](docs/media/4k/lyricscreen-lockscreen-4k.jpg)
 
 - Open LyricScreen and connect Spotify or Apple Music. macOS asks once for permission to read what's playing.
 - Pick a style in the window. Then start a song and hit **Full Screen (⌃⌘F)** or lock your Mac (⌃⌘Q).
@@ -78,8 +79,6 @@ See [`mobile/README.md`](mobile/README.md) for the rest.
 - **Full Screen Lyrics:** hit the ⤢ button under the style or **Control-Command-F** in the window. The style takes over the display in its own Space and scales to fit. Move the mouse for the controls. Use ← and → to change style. Space plays or pauses. Esc leaves. When nothing's playing it waits for Spotify or Apple Music.
 - **Use the whole screen:** turn this on in the Lock Screen panel if you want lyrics edge to edge instead of the strip between the clock and the password box.
 - **Missing or unsynced lyrics:** when LRCLIB has no timed lyrics LyricScreen can listen locally on your Mac and line the words up for you. Nothing gets uploaded. If LRCLIB has plain words it keeps those exact words and uses the audio only to time them.
-
-![LyricScreen studio window and sync settings](docs/media/lyricscreen-window-and-sync.png)
 
 ## The 38 styles
 
@@ -97,13 +96,15 @@ Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons ar
 
 Match the album cover in the window and the previews use the same colors and backdrop as live playback. You can change the size and the font and the colors along the top. Under **Color match** you'll find True Match and Vibrant and True Whites & Blacks (the same palette rules as BeatBorder). The player dots show what LyricScreen sees. That's also where you'll find the timing nudge and **Look again** for lyrics and **Ask for permission again**.
 
-![LyricScreen style gallery](docs/media/lyricscreen-styles-kinetic-motion-phone.png)
+![Kinetic Type Motion Scenes and Phone Screens styles in 4K](docs/media/4k/lyricscreen-family-kinetic-motion-phone-4k.jpg)
 
-![LyricScreen visualizers gallery](docs/media/lyricscreen-styles-visualizers.png)
+![Visualizer styles in 4K](docs/media/4k/lyricscreen-family-visualizers-4k.jpg)
+
+![Showpieces styles in 4K](docs/media/4k/lyricscreen-family-showpieces-4k.jpg)
 
 ## How it works
 
-![LyricScreen architecture and audio-synced timing pipeline](docs/media/lyricscreen-how-it-works.png)
+![LyricScreen architecture and audio-synced timing pipeline in 4K](docs/media/4k/lyricscreen-how-it-works-4k.png)
 
 I'll keep this short.
 
@@ -121,8 +122,10 @@ For the Mac app I only need the Xcode Command Line Tools.
 ./build.sh                                  # build/LyricScreen.app
 ./package.sh                                # universal (Apple silicon + Intel) dist/LyricScreen.zip
 tools/render.sh visual /tmp/frames 5 9      # render style frames to PNGs
-tools/record4k.sh wall /tmp/wall.png        # 4K 38-style wall image
-tools/record4k.sh reel /tmp/reel.mp4 all    # 4K style reel (use showpieces for the Showpieces family)
+tools/record4k.sh images /tmp/lyric-4k      # 4K wall + posters + stills + diagrams
+tools/record4k.sh wallvideo /tmp/wall.mp4 18 14 60          # 4K 60 fps wall clip
+tools/record4k.sh reel /tmp/reel.mp4 showpieces 3.0 14 60   # 4K 60 fps Showpieces clip
+tools/record4k.sh reel /tmp/reel.mp4 all 1.4 11 60          # 4K 60 fps 38-style clip
 tools/smooth.sh visual                      # smoothness probe
 tools/clocksim.sh                           # song clock simulator
 tools/gentest.sh                            # lyric alignment and timing checks

@@ -7,12 +7,17 @@ import SwiftUI
 // Usage:
 //   record4k wall <out.png>
 //   record4k stills <outdir>
-//   record4k reel <out.mp4> all|showpieces [secondsPerStyle] [bitrateMbps]
+//   record4k posters <outdir>
+//   record4k lock <out.jpg>
+//   record4k diagram <out.png>
+//   record4k images <outdir>
+//   record4k wallvideo <out.mp4> [seconds] [Mbps] [fps]
+//   record4k reel <out.mp4> all|showpieces [secondsPerStyle] [Mbps] [fps]
 //   record4k bench
 
 let vw = 3840
 let vh = 2160
-let fps: Int32 = 30
+var fps: Int32 = 60
 
 let sample = StyleSample.lyrics
 let timeline = LyricsTimeline(songID: "style-preview", lines: sample.lines, duration: StyleSample.length)
@@ -65,6 +70,16 @@ func writePNG(_ image: CGImage, to path: String) throws {
     let rep = NSBitmapImageRep(cgImage: image)
     guard let data = rep.representation(using: .png, properties: [:]) else {
         throw NSError(domain: "record4k", code: 1, userInfo: [NSLocalizedDescriptionKey: "PNG encode failed"])
+    }
+    let url = URL(fileURLWithPath: path)
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try data.write(to: url)
+}
+
+func writeJPEG(_ image: CGImage, to path: String, quality: CGFloat = 0.9) throws {
+    let rep = NSBitmapImageRep(cgImage: image)
+    guard let data = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+        throw NSError(domain: "record4k", code: 1, userInfo: [NSLocalizedDescriptionKey: "JPEG encode failed"])
     }
     let url = URL(fileURLWithPath: path)
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -292,9 +307,26 @@ struct WallTile: View {
     let brand: BrandTile?
 
     var body: some View {
+        let s = max(1.0, size.width / 444.0)
+        let radius = 18 * s
         ZStack(alignment: .bottomLeading) {
             if let brand {
-                brand
+                LinearGradient(
+                    colors: [Color(red: 0.19, green: 0.16, blue: 0.42), Color(red: 0.08, green: 0.1, blue: 0.22)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                VStack(alignment: .leading, spacing: 6 * s) {
+                    Text(brand.big)
+                        .font(.system(size: 104 * s, weight: .heavy))
+                        .foregroundStyle(.white)
+                    ForEach(brand.lines, id: \.self) { line in
+                        Text(line)
+                            .font(.system(size: 22 * s, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                }
+                .padding(18 * s)
             } else {
                 Wallpaper()
                 StageContentView(entry: entry, time: time)
@@ -303,25 +335,25 @@ struct WallTile: View {
                     startPoint: .center,
                     endPoint: .bottom
                 )
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4 * s) {
                     Text(entry.id.family.uppercased())
-                        .font(.system(size: 12, weight: .bold))
-                        .tracking(1.2)
+                        .font(.system(size: 12 * s, weight: .bold))
+                        .tracking(1.2 * s)
                         .foregroundStyle(.white.opacity(0.7))
                     Text(entry.id.title)
-                        .font(.system(size: 25, weight: .bold))
+                        .font(.system(size: 25 * s, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
-                .padding(14)
+                .padding(14 * s)
             }
         }
         .frame(width: size.width, height: size.height)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.white.opacity(0.14), lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(Color.white.opacity(0.14), lineWidth: 1.5 * s)
         )
     }
 }
@@ -388,6 +420,366 @@ struct WallView: View {
 @MainActor func wallImage(time: Double) -> CGImage? {
     let setup = wallSetup()
     return renderImage(WallView(tiles: setup.tiles, tileSize: setup.tile, time: time))
+}
+
+// MARK: - 4K family posters
+
+struct PosterSpec {
+    let filename: String
+    let title: String
+    let subtitle: String
+    let ids: [StyleID]
+    let columns: Int
+    let tile: CGSize
+    let brandTiles: [BrandTile]
+}
+
+func posterSpecs() -> [PosterSpec] {
+    let kinetic = StyleID.allCases.filter { ["Kinetic Type", "Motion Scenes", "Phone Screens"].contains($0.family) }
+    let visuals = StyleID.allCases.filter { $0.family == "Visualizers" }
+    let shows = StyleID.allCases.filter { $0.family == "Showpieces" }
+    return [
+        PosterSpec(
+            filename: "lyricscreen-family-kinetic-motion-phone-4k",
+            title: "Kinetic Type · Motion Scenes · Phone Screens",
+            subtitle: "16 of 38 styles · every preview drawn by the real style engine",
+            ids: kinetic,
+            columns: 4,
+            tile: CGSize(width: 760, height: 428),
+            brandTiles: []
+        ),
+        PosterSpec(
+            filename: "lyricscreen-family-visualizers-4k",
+            title: "Visualizers",
+            subtitle: "13 of 38 styles · light, glass and audio-reactive type",
+            ids: visuals,
+            columns: 4,
+            tile: CGSize(width: 760, height: 428),
+            brandTiles: [
+                BrandTile(big: "38", lines: ["styles", "5 families", "60 fps"]),
+                BrandTile(big: "13", lines: ["visualizers", "glass · light", "audio reactive"]),
+                BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.23", "Mac · phone · desktop"]),
+            ]
+        ),
+        PosterSpec(
+            filename: "lyricscreen-family-showpieces-4k",
+            title: "Showpieces",
+            subtitle: "9 of 38 styles · full scenes that move with every word",
+            ids: shows,
+            columns: 3,
+            tile: CGSize(width: 1000, height: 562),
+            brandTiles: []
+        ),
+    ]
+}
+
+struct FamilyPosterView: View {
+    let spec: PosterSpec
+    let tiles: [Entry]
+
+    var body: some View {
+        let gap: CGFloat = 20
+        let rows = (tiles.count + spec.columns - 1) / spec.columns
+        VStack(alignment: .leading, spacing: 30) {
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("LYRICSCREEN")
+                        .font(.system(size: 30, weight: .bold, design: .monospaced))
+                        .tracking(5)
+                        .foregroundStyle(Color(red: 0.64, green: 0.76, blue: 1))
+                    Text(spec.title)
+                        .font(.system(size: spec.columns == 3 ? 96 : 88, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text(spec.subtitle)
+                        .font(.system(size: 34, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.72))
+                }
+                Spacer()
+                Text("4K · 60 FPS")
+                    .font(.system(size: 28, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            VStack(spacing: gap) {
+                ForEach(0..<rows, id: \.self) { row in
+                    HStack(spacing: gap) {
+                        ForEach(0..<spec.columns, id: \.self) { col in
+                            let idx = row * spec.columns + col
+                            if idx < tiles.count {
+                                WallTile(entry: tiles[idx], time: heroTime(tiles[idx].id), size: spec.tile, brand: nil)
+                            } else {
+                                let b = idx - tiles.count
+                                if b < spec.brandTiles.count {
+                                    WallTile(entry: tiles[0], time: 5.2, size: spec.tile, brand: spec.brandTiles[b])
+                                } else {
+                                    Color.clear.frame(width: spec.tile.width, height: spec.tile.height)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 80)
+        .padding(.top, 66)
+        .padding(.bottom, 50)
+        .frame(width: CGFloat(vw), height: CGFloat(vh), alignment: .topLeading)
+        .background(Wallpaper())
+    }
+}
+
+@MainActor func familyPosterImage(_ spec: PosterSpec) -> CGImage? {
+    let entries = spec.ids.map { makeEntry($0, canvas: spec.tile) }
+    return renderImage(FamilyPosterView(spec: spec, tiles: entries))
+}
+
+// MARK: - 4K lock screen hero
+
+struct LockScreenMockView: View {
+    let entry: Entry
+    let time: Double
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.055, green: 0.085, blue: 0.20),
+                    Color(red: 0.11, green: 0.10, blue: 0.29),
+                    Color(red: 0.035, green: 0.045, blue: 0.12),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            RadialGradient(colors: [Color(red: 0.45, green: 0.32, blue: 0.95).opacity(0.30), .clear],
+                           center: UnitPoint(x: 0.2, y: 0.34), startRadius: 20, endRadius: 1300)
+            RadialGradient(colors: [Color(red: 0.20, green: 0.42, blue: 0.95).opacity(0.28), .clear],
+                           center: UnitPoint(x: 0.82, y: 0.72), startRadius: 20, endRadius: 1300)
+
+            VStack(spacing: 0) {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(.black)
+                    .frame(width: 560, height: 62)
+                Spacer(minLength: 0)
+            }
+
+            VStack(spacing: 0) {
+                Spacer().frame(height: 150)
+                Text("Monday, December 14")
+                    .font(.system(size: 54, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.86))
+                Text("3:58")
+                    .font(.system(size: 300, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.top, 4)
+                StageContentView(entry: entry, time: time)
+                    .frame(width: 2300, height: 820)
+                    .scaleEffect(1.6)
+                    .padding(.top, 10)
+                Spacer(minLength: 0)
+                ZStack {
+                    Circle().fill(.white.opacity(0.16)).frame(width: 94, height: 94)
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 40, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.84))
+                }
+                Text("Johan Simon")
+                    .font(.system(size: 27, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.84))
+                    .padding(.top, 12)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(.white.opacity(0.13))
+                    .frame(width: 370, height: 60)
+                    .overlay(Text("Enter Password").font(.system(size: 23, weight: .medium)).foregroundStyle(.white.opacity(0.76)))
+                    .padding(.top, 12)
+                Spacer().frame(height: 100)
+            }
+
+            VStack {
+                Spacer()
+                HStack(alignment: .bottom) {
+                    HStack(spacing: 18) {
+                        Circle().fill(Color(red: 0.44, green: 0.36, blue: 1)).frame(width: 26, height: 26)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Lock Screen Mode — Visual (SF Symbols)")
+                                .font(.system(size: 24, weight: .bold))
+                                .foregroundStyle(.white)
+                            Text("Lyrics float between the clock and password field · word-by-word sync")
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 18)
+                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.black.opacity(0.72)))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.10), lineWidth: 2))
+                    Spacer()
+                    HStack(spacing: 16) {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(red: 0.35, green: 0.25, blue: 0.9), Color(red: 0.95, green: 0.35, blue: 0.7)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 74, height: 74)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Midnight Horizon").font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
+                            Text("Aether Waves").font(.system(size: 17, weight: .medium)).foregroundStyle(.white.opacity(0.68))
+                        }
+                        Image(systemName: "waveform").font(.system(size: 28, weight: .semibold)).foregroundStyle(.white.opacity(0.8)).padding(.leading, 18)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.black.opacity(0.72)))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.10), lineWidth: 2))
+                }
+                .padding(.horizontal, 84)
+                .padding(.bottom, 74)
+            }
+        }
+        .frame(width: CGFloat(vw), height: CGFloat(vh))
+    }
+}
+
+@MainActor func lockScreenImage() -> CGImage? {
+    let canvas = CGSize(width: 1900, height: 760)
+    let entry = makeEntry(.visual, canvas: canvas, surface: .lockScreen)
+    return renderImage(LockScreenMockView(entry: entry, time: 5.2))
+}
+
+// MARK: - 4K how-it-works diagram
+
+struct DiagramBullet {
+    let title: String
+    let text: String
+}
+
+struct DiagramCard: View {
+    let title: String
+    let tag: String
+    let accent: Color
+    let bullets: [DiagramBullet]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            Capsule().fill(accent).frame(width: 250, height: 9)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title)
+                    .font(.system(size: 48, weight: .heavy))
+                    .foregroundStyle(.white)
+                Text(tag)
+                    .font(.system(size: 26, weight: .bold))
+                    .tracking(1.6)
+                    .foregroundStyle(accent)
+            }
+            VStack(spacing: 20) {
+                ForEach(bullets.indices, id: \.self) { i in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(bullets[i].title)
+                            .font(.system(size: 33, weight: .bold))
+                            .foregroundStyle(.white)
+                        Text(bullets[i].text)
+                            .font(.system(size: 25, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.66))
+                            .lineSpacing(5)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(26)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.05)))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(36)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 34, style: .continuous).fill(Color(red: 0.07, green: 0.085, blue: 0.15)))
+        .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).stroke(accent.opacity(0.5), lineWidth: 3))
+    }
+}
+
+struct FamilyLegendRow: View {
+    let name: String
+    let styles: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 22) {
+            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(color).frame(width: 20, height: 20)
+            Text(name)
+                .font(.system(size: 29, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 290, alignment: .leading)
+            Text(styles)
+                .font(.system(size: 25, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.68))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+    }
+}
+
+struct HowItWorksView: View {
+    private let cyan = Color(red: 0.21, green: 0.78, blue: 1.0)
+    private let purple = Color(red: 0.65, green: 0.49, blue: 1.0)
+    private let pink = Color(red: 1.0, green: 0.37, blue: 0.64)
+    private let green = Color(red: 0.31, green: 0.90, blue: 0.66)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 46) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("How LyricScreen Works — Audio-Synced Lyrics")
+                    .font(.system(size: 96, weight: .heavy))
+                    .foregroundStyle(.white)
+                Text("Zero external servers for your audio. Private lock-screen space. Pure f(t) rendering at up to 120 fps. On-Mac vocal alignment.")
+                    .font(.system(size: 34, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.68))
+            }
+            HStack(alignment: .top, spacing: 32) {
+                DiagramCard(title: "1. Music & Lyrics", tag: "LRCLIB + ON-DEVICE GEN", accent: cyan, bullets: [
+                    DiagramBullet(title: "Player Polling", text: "Targeted Apple Events to Spotify & Music with midpoint clock smoothing (never launches closed apps)."),
+                    DiagramBullet(title: "LRCLIB + Syllable Timing", text: "Fetches word-timed lyrics from LRCLIB, or estimates per-word timing from line timestamps by syllables."),
+                    DiagramBullet(title: "Live Speech Lyrics", text: "Missing lyrics? On-device SpeechAnalyzer listens to Spotify, Music, or any browser tab live."),
+                ])
+                DiagramCard(title: "2. Vocal Audio Sync", tag: "SUB-FRAME PRECISION", accent: purple, bullets: [
+                    DiagramBullet(title: "Process Audio Tap", text: "Private Core Audio tap isolates only the player's audio stream in memory — nothing saved."),
+                    DiagramBullet(title: "HPSS Vocal Onsets", text: "Harmonic/percussive separation + semitone-band onset curve finds where sung words really start."),
+                    DiagramBullet(title: "Latency & Memory", text: "Smoothly slews clock offsets, remembers per-line lags, and compensates AirPods/AirPlay latency."),
+                ])
+                DiagramCard(title: "3. Pure f(t) Engine", tag: "38 STYLES · 5 FAMILIES", accent: pink, bullets: [
+                    DiagramBullet(title: "Stateless Layout", text: "CoreText widths, SF Symbol matching (NLTagger), and SettledSteps curves computed once off-main-thread."),
+                    DiagramBullet(title: "Album Art Palette", text: "Dominant & vivid artwork colors drive text, highlights, and Full Screen radial backdrops."),
+                    DiagramBullet(title: "120 Hz + Idle Sleep", text: "FrameDriver targets ProMotion 120 fps during motion and sleeps CPU between words."),
+                ])
+                DiagramCard(title: "4. Lock & Full Screen", tag: "LOCK SCREEN SPACE LEVEL 400", accent: green, bullets: [
+                    DiagramBullet(title: "Above Lock Screen", text: "Moves click-through, non-focusing panels into SkyLight NotificationCenter@AtScreenLock space."),
+                    DiagramBullet(title: "Smart Banding", text: "Sits cleanly between the clock and password field, or expands across the whole lock screen."),
+                    DiagramBullet(title: "Full Screen (⌃⌘F)", text: "Edge-to-edge Space beside the MacBook notch with keyboard & trackpad HUD controls."),
+                ])
+            }
+            .frame(height: 1060)
+            VStack(alignment: .leading, spacing: 16) {
+                Text("38 Styles Across 5 Families")
+                    .font(.system(size: 40, weight: .heavy))
+                    .foregroundStyle(.white)
+                FamilyLegendRow(name: "Kinetic Type (4)", styles: "Ship · Fisheye · Visual · Fisheye Visual", color: cyan)
+                FamilyLegendRow(name: "Motion Scenes (7)", styles: "Codestyle · Codestyle Visual · Branches · Web · Constellation · Typeset · Typeset Inverted", color: purple)
+                FamilyLegendRow(name: "Phone Screens (5)", styles: "Messages · Money · Map · Japan 3D (Metal Osaka relief) · Notifications", color: pink)
+                FamilyLegendRow(name: "Visualizers (13)", styles: "Aurora · Ink · Neon · Dot Matrix · Vinyl · Stardust · Prism · Rain · Orbit · Scope · Liquid Glass · Halo · Spatial", color: green)
+                FamilyLegendRow(name: "Showpieces (9)", styles: "Construction · Snakes · Hyperspace · Flame · Origami · Mosaic · DJ Booth · Darts · Cooking", color: Color(red: 1.0, green: 0.72, blue: 0.30))
+            }
+            .padding(.horizontal, 38)
+            .padding(.vertical, 32)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color(red: 0.07, green: 0.085, blue: 0.15)))
+            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 2))
+        }
+        .padding(.horizontal, 96)
+        .padding(.vertical, 60)
+        .frame(width: CGFloat(vw), height: CGFloat(vh), alignment: .center)
+        .background(Color(red: 0.035, green: 0.045, blue: 0.085))
+    }
+}
+
+@MainActor func diagramImage() -> CGImage? {
+    renderImage(HowItWorksView())
 }
 
 final class VideoWriter {
@@ -484,7 +876,7 @@ final class VideoWriter {
         eyebrow: "LYRICSCREEN 1.1.23",
         title: badge == "SHOWPIECES" ? "Nine Showpieces" : "\(ids.count) Styles",
         subtitle: badge == "SHOWPIECES" ? "Construction, Snakes, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts and Cooking." : "Word-by-word lyrics for Spotify and Apple Music, in 4K.",
-        footer: "3840 × 2160  ·  30 fps  ·  Style preview",
+        footer: "3840 × 2160  ·  \(fps) fps  ·  Style preview",
         mark: badge == "SHOWPIECES" ? "09" : "\(ids.count)"
     ))!
     let outroCard = renderImage(TitleCardView(
@@ -539,29 +931,68 @@ final class VideoWriter {
 
 @MainActor func renderStills(_ outDir: String) throws {
     let picks: [(StyleID, String)] = [
-        (.djBooth, "lyricscreen-dj-booth-4k.png"),
-        (.darts, "lyricscreen-darts-4k.png"),
-        (.cooking, "lyricscreen-cooking-4k.png"),
-        (.flame, "lyricscreen-flame-4k.png"),
-        (.mosaic, "lyricscreen-mosaic-4k.png"),
-        (.constellation, "lyricscreen-constellation-4k.png"),
+        (.djBooth, "lyricscreen-dj-booth-4k"),
+        (.darts, "lyricscreen-darts-4k"),
+        (.cooking, "lyricscreen-cooking-4k"),
+        (.flame, "lyricscreen-flame-4k"),
+        (.mosaic, "lyricscreen-mosaic-4k"),
+        (.constellation, "lyricscreen-constellation-4k"),
     ]
     let total = picks.count
     for (i, pick) in picks.enumerated() {
         let entry = makeEntry(pick.0, canvas: CGSize(width: CGFloat(vw), height: CGFloat(vh)))
         let view = ReelFrameView(entry: entry, time: heroTime(pick.0), index: i, total: total, badge: "4K SCREENSHOT", overlayOpacity: 1.0)
         guard let img = renderImage(view) else { continue }
-        let path = "\(outDir)/\(pick.1)"
-        try writePNG(img, to: path)
-        print("wrote \(path)")
+        let base = "\(outDir)/\(pick.1)"
+        try writePNG(img, to: "\(base).png")
+        try writeJPEG(img, to: "\(base).jpg")
+        print("wrote \(base).png and .jpg")
     }
+}
+
+@MainActor func renderPosters(_ outDir: String) throws {
+    for spec in posterSpecs() {
+        guard let img = familyPosterImage(spec) else { continue }
+        let base = "\(outDir)/\(spec.filename)"
+        try writePNG(img, to: "\(base).png")
+        try writeJPEG(img, to: "\(base).jpg")
+        print("wrote \(base).png and .jpg")
+    }
+}
+
+@MainActor func renderLockScreen(_ outDir: String) throws {
+    guard let img = lockScreenImage() else { return }
+    let base = "\(outDir)/lyricscreen-lockscreen-4k"
+    try writePNG(img, to: "\(base).png")
+    try writeJPEG(img, to: "\(base).jpg")
+    print("wrote \(base).png and .jpg")
+}
+
+@MainActor func renderDiagram(_ outDir: String) throws {
+    guard let img = diagramImage() else { return }
+    let path = "\(outDir)/lyricscreen-how-it-works-4k.png"
+    try writePNG(img, to: path)
+    print("wrote \(path)")
+}
+
+@MainActor func renderAllImages(_ outDir: String) throws {
+    try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+    guard let wall = wallImage(time: 5.2) else { return }
+    let wallBase = "\(outDir)/lyricscreen-38-styles-wall-4k"
+    try writePNG(wall, to: "\(wallBase).png")
+    try writeJPEG(wall, to: "\(wallBase).jpg")
+    print("wrote \(wallBase).png and .jpg")
+    try renderStills(outDir)
+    try renderPosters(outDir)
+    try renderLockScreen(outDir)
+    try renderDiagram(outDir)
 }
 
 let args = CommandLine.arguments
 MainActor.assumeIsolated {
     do {
         guard args.count >= 2 else {
-            print("usage: record4k wall <out.png> | stills <outdir> | reel <out.mp4> all|showpieces [sec] [mbps] | bench")
+            print("usage: record4k wall <out.png> | stills <outdir> | posters <outdir> | lock <out.jpg> | diagram <out.png> | images <outdir> | wallvideo <out.mp4> [sec] [mbps] [fps] | reel <out.mp4> all|showpieces [sec] [mbps] [fps] | bench")
             exit(2)
         }
         switch args[1] {
@@ -573,10 +1004,27 @@ MainActor.assumeIsolated {
             guard args.count >= 3 else { exit(2) }
             let sec = args.count > 3 ? Double(args[3]) ?? 18.0 : 18.0
             let mbps = args.count > 4 ? Int(args[4]) ?? 14 : 14
+            if args.count > 5, let f = Int32(args[5]), f > 0 { fps = f }
             try makeWallVideo(path: args[2], seconds: sec, bitrateMbps: mbps)
         case "stills":
             guard args.count >= 3 else { exit(2) }
             try renderStills(args[2])
+        case "posters":
+            guard args.count >= 3 else { exit(2) }
+            try renderPosters(args[2])
+        case "lock":
+            guard args.count >= 3 else { exit(2) }
+            guard let img = lockScreenImage() else { exit(2) }
+            try writeJPEG(img, to: args[2])
+            print("wrote \(args[2])")
+        case "diagram":
+            guard args.count >= 3 else { exit(2) }
+            guard let img = diagramImage() else { exit(2) }
+            try writePNG(img, to: args[2])
+            print("wrote \(args[2])")
+        case "images":
+            guard args.count >= 3 else { exit(2) }
+            try renderAllImages(args[2])
         case "reel":
             guard args.count >= 4 else { exit(2) }
             let ids: [StyleID]
@@ -590,6 +1038,7 @@ MainActor.assumeIsolated {
             }
             let seconds = args.count > 4 ? Double(args[4]) ?? 2.2 : 2.2
             let mbps = args.count > 5 ? Int(args[5]) ?? 14 : 14
+            if args.count > 6, let f = Int32(args[6]), f > 0 { fps = f }
             try makeReel(path: args[2], ids: ids, badge: badge, secondsPerStyle: seconds, bitrateMbps: mbps)
         case "bench":
             let ids: [StyleID] = [.darts, .djBooth, .cooking, .flame, .constellation]
