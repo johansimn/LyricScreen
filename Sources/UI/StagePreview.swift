@@ -37,11 +37,14 @@ extension StyleID {
         case .halo: return [c("#070617"), c("#1D1446"), c("#FF7AD9")]
         case .spatial: return [c("#07111C"), c("#14283E"), c("#7DDAFF")]
         case .construction: return [c("#0B1016"), c("#152331"), c("#FFB454")]
-        case .cables: return [c("#080B10"), c("#13202B"), c("#3DE0FF")]
+        case .cables: return [c("#06110B"), c("#132B1E"), c("#5CE68A")]
         case .hyperspace: return [c("#050510"), c("#17113A"), c("#7B5CFF")]
         case .flame: return [c("#100504"), c("#2A0A06"), c("#FF6A2A")]
         case .origami: return [c("#0E0D12"), c("#24202E"), c("#E8B6FF")]
         case .mosaic: return [c("#08070D"), c("#1B1730"), c("#FF8AD8")]
+        case .djBooth: return [c("#080512"), c("#1B1030"), c("#FF4FD8")]
+        case .darts: return [c("#0B0A08"), c("#241A12"), c("#E04B3C")]
+        case .cooking: return [c("#0E1418"), c("#26343C"), c("#FFB35C")]
         }
     }
 }
@@ -289,6 +292,7 @@ final class PreviewClock: NSObject {
     private var debugTimer: DispatchSourceTimer?
     private var wakeTimer: DispatchSourceTimer?
     private var currentFPS: Float = -1
+    private var pacer = FramePacer()
     private var running = false
     private var frame = 0
     private var windowVisible = false
@@ -379,15 +383,17 @@ final class PreviewClock: NSObject {
     }
 
     private var ceiling: Float {
-        min(PreviewDebug.ceiling ?? PowerState.shared.fpsCeiling, panelRate)
+        if let forced = PreviewDebug.ceiling { return max(min(forced, panelRate), 1) }
+        return FrameRatePolicy.ceiling(panel: panelRate, lowPowerCap: true)
     }
 
     private func setRate(_ fps: Float) {
-        let range = DisplayCadence.range(panel: panelRate, ceiling: fps)
-        let rate = range.preferred ?? fps
+        let plan = DisplayCadence.plan(panel: panelRate, ceiling: fps)
+        pacer.ceiling = plan.cap
+        let rate = plan.linkRate
         guard rate != currentFPS else { return }
         currentFPS = rate
-        link?.preferredFrameRateRange = range
+        link?.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
         if debugTimer != nil { startDebugTimer() }
     }
 
@@ -439,6 +445,7 @@ final class PreviewClock: NSObject {
         }
         let t = StyleSample.time(at: host)
         let ceiling = self.ceiling
+        let stageTick = pacer.shouldPublish(at: host)
         frame &+= 1
         log?.tickBegan(timestamp: timestamp)
 
@@ -455,8 +462,14 @@ final class PreviewClock: NSObject {
                 k.due = true
             }
             let rate = k.rate(ceiling: ceiling)
-            let every = max(1, Int((1 / (Double(rate) * interval)).rounded()))
+            // Stage previews publish every link tick that the pacer allows; only tiles are
+            // throttled to a fraction of the link's ticks.
+            let every = k.maxFPS == nil ? 1 : max(1, Int((1 / (Double(rate) * interval)).rounded()))
             if k.due || every == 1 || (frame + k.stagger) % every == 0 {
+                if k.maxFPS == nil, !stageTick {
+                    fps = max(fps, rate)
+                    continue
+                }
                 k.due = false
                 if k.t != t { k.t = t; log?.published(k) }
                 switch k.demand(t) {
@@ -500,7 +513,7 @@ final class PreviewClock: NSObject {
 }
 
 /// Measurement and debugging switches, read once (all off by default):
-///   LYRICSCREEN_PREVIEW_CEILING=120   ignore the power source / Low Power Mode ceiling
+///   LYRICSCREEN_PREVIEW_CEILING=120   override the preview window's frame-rate limit
 ///   LYRICSCREEN_PREVIEW_FORCE_VISIBLE=1 keep animating while the window is covered
 ///   LYRICSCREEN_PREVIEW_T=8.108       freeze every preview at this demo-loop time (seconds)
 ///   LYRICSCREEN_PREVIEW_FRAME=973     freeze at this 120 fps frame (t = frame / 120); T wins if both set

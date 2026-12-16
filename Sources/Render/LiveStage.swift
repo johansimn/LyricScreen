@@ -146,6 +146,13 @@ final class LiveStage: ObservableObject {
         settings.$audioSync.dropFirst().removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.lyricsChanged() }
         }.store(in: &bag)
+        settings.$frameRateLimit.dropFirst().removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.allWindows.forEach { $0.driver.reevaluate() }
+                self.fullScreen.driver?.reevaluate()
+            }
+        }.store(in: &bag)
         settings.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }.store(in: &bag)
 
         let nc = NotificationCenter.default

@@ -311,9 +311,29 @@ final class LyricsClock {
 /// Within one clock epoch (no seek / snap / offset change) it never goes backwards.
 @MainActor @Observable
 final class FrameTime {
-    private(set) var t = 0.0
+    private(set) var t = 0.0 {
+        didSet {
+            guard t != oldValue else { return }
+            layerTime = t
+            for handler in observers.values { handler(t) }
+        }
+    }
+    /// The same time without Observation tracking. Layer-backed stages read this so SwiftUI does
+    /// not subscribe its view graph to every frame tick.
+    @ObservationIgnored private(set) var layerTime = 0.0
     @ObservationIgnored private var epoch = -1
     @ObservationIgnored private var offset = Double.nan
+    @ObservationIgnored private var observers: [UUID: @MainActor (Double) -> Void] = [:]
+
+    /// A direct callback for layer-backed stages. Unlike Observation, it does not make SwiftUI
+    /// subscribe the stage view to every frame tick.
+    func observe(_ handler: @escaping @MainActor (Double) -> Void) -> UUID {
+        let id = UUID()
+        observers[id] = handler
+        return id
+    }
+
+    func removeObserver(_ id: UUID) { observers.removeValue(forKey: id) }
 
     func publish(_ clock: LyricsClock, atHost h: Double) {
         var v = clock.songTime(atHost: h)
@@ -357,6 +377,8 @@ final class FrameDriver: NSView {
     private var link: CADisplayLink?
     private var wakeTimer: DispatchSourceTimer?
     private var currentRange: CAFrameRateRange?
+    private var currentRate: Float = 60
+    private var pacer = FramePacer()
     private var cadenceSample: (start: Double, last: Double, frames: Int)?
     private var reportedCadence = false
 
@@ -398,10 +420,12 @@ final class FrameDriver: NSView {
     @objc private func tick(_ link: CADisplayLink) {
         sampleCadence(at: link.targetTimestamp)
         if let duration = overviewDuration {
+            guard pacer.shouldPublish(at: link.targetTimestamp) else { return }
             time.publishOverview(overviewTime(link.targetTimestamp, duration: duration))
             setRate(for: demand(time.t))
             return
         }
+        guard pacer.shouldPublish(at: link.targetTimestamp) else { return }
         time.publish(clock, atHost: link.targetTimestamp)
         // Paused playback: the frame just published is final until the clock is re-anchored.
         guard clock.isRunning else { link.isPaused = true; return }
@@ -431,7 +455,7 @@ final class FrameDriver: NSView {
             case .animating(let fps): setRate(for: .animating(fps: fps))
             case .idle: setRate(for: .animating(fps: 60))
             }
-            let period = 1 / Double(currentRange?.preferred ?? 60)
+            let period = 1 / Double(max(currentRate, 1))
             let wake = host - max(3 * period, 0.04)
             let delay = wake - CACurrentMediaTime()
             if delay <= period { link.isPaused = false; return }   // too close to sleep: keep ticking
@@ -451,14 +475,17 @@ final class FrameDriver: NSView {
     }
 
     private func setRate(for demand: FrameDemand) {
-        let ceiling = maximumRefresh ? maxFPS : PowerState.shared.fpsCeiling
+        let ceiling = FrameRatePolicy.ceiling(panel: maxFPS, lowPowerCap: !maximumRefresh)
         let target: Float
         if reduceMotion, case .animating(let fps) = demand {
             target = min(fps, ceiling, 60)
         } else {
             target = ceiling
         }
-        let range = DisplayCadence.range(panel: maxFPS, ceiling: target)
+        let plan = DisplayCadence.plan(panel: maxFPS, ceiling: target)
+        pacer.ceiling = plan.cap
+        currentRate = plan.cap ?? plan.linkRate
+        let range = CAFrameRateRange(minimum: plan.linkRate, maximum: plan.linkRate, preferred: plan.linkRate)
         guard currentRange != range, let link else { return }
         currentRange = range
         cadenceSample = nil
@@ -478,8 +505,8 @@ final class FrameDriver: NSView {
         guard elapsed >= 2 else { return }
         reportedCadence = true
         let pixels = content.convertToBacking(content.bounds).size
-        log.write(String(format: "fullscreen display: %.0f × %.0f px, %.0f Hz requested, %.1f display callbacks/s",
-                         pixels.width, pixels.height, currentRange?.preferred ?? 0, Double(frames) / elapsed))
+        log.write(String(format: "fullscreen display: %.0f × %.0f px, %.0f fps target, %.1f display callbacks/s",
+                         pixels.width, pixels.height, currentRate, Double(frames) / elapsed))
     }
 
     private func cancelWake() {
@@ -489,15 +516,64 @@ final class FrameDriver: NSView {
 }
 
 enum DisplayCadence {
-    /// Use a fixed divisor of the display refresh so adjacent frames spend equal time on screen.
-    static func rate(panel: Float, ceiling: Float) -> Float {
-        let panel = max(panel, 1)
-        return panel / max(1, (panel / max(ceiling, 1)).rounded(.up))
+    struct Plan {
+        /// Rate given to CADisplayLink. This is either the panel rate or a clean divisor of it.
+        let linkRate: Float
+        /// When set, the link runs faster and frames are paced to this average rate.
+        let cap: Float?
     }
 
-    static func range(panel: Float, ceiling: Float) -> CAFrameRateRange {
-        let fps = rate(panel: panel, ceiling: ceiling)
-        return CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
+    /// Pick the display link cadence for a frame-rate ceiling. A clean divisor keeps adjacent
+    /// frames evenly spaced; a non-divisor ceiling runs the link at the panel rate and lets the
+    /// caller pace frames so a 144 fps choice on a 165 Hz panel stays 144, not 82.5 or 165.
+    static func plan(panel: Float, ceiling: Float) -> Plan {
+        let panel = max(panel, 1)
+        let ceiling = max(ceiling, 1)
+        guard ceiling < panel else { return Plan(linkRate: panel, cap: nil) }
+        let ratio = panel / ceiling
+        let rounded = ratio.rounded()
+        if rounded >= 1, abs(ratio - rounded) <= 0.02 {
+            return Plan(linkRate: panel / rounded, cap: nil)
+        }
+        return Plan(linkRate: panel, cap: ceiling)
+    }
+
+}
+
+/// Publishes a subset of display-link ticks so the average rate matches `ceiling` even when the
+/// panel refresh is not a whole multiple of it.
+struct FramePacer {
+    var ceiling: Float? {
+        didSet { if ceiling != oldValue { reset() } }
+    }
+    private var last = 0.0
+    private var credit = 0.0
+
+    mutating func reset() {
+        last = 0
+        credit = 0
+    }
+
+    mutating func shouldPublish(at host: Double) -> Bool {
+        guard let ceiling, ceiling > 0 else { return true }
+        let period = 1.0 / Double(ceiling)
+        guard last > 0 else {
+            last = host
+            credit = 0
+            return true
+        }
+        let dt = host - last
+        last = host
+        if dt > 0.5 || dt < 0 {
+            credit = period
+        } else {
+            credit = min(credit + dt, period * 2)
+        }
+        if credit >= period - 0.0005 {
+            credit -= period
+            return true
+        }
+        return false
     }
 }
 
@@ -518,6 +594,18 @@ struct LyricStage<S: LyricStyle>: View {
 }
 
 
+/// Resolves the selected frame-rate cap against the display and Low Power Mode.
+@MainActor
+enum FrameRatePolicy {
+    static func ceiling(panel: Float, lowPowerCap: Bool = true) -> Float {
+        let panel = max(panel, 1)
+        let chosen = AppSettings.shared.frameRateLimit.fps ?? panel
+        var ceiling = min(panel, max(chosen, 1))
+        if lowPowerCap, PowerState.shared.lowPower { ceiling = min(ceiling, 60) }
+        return max(ceiling, 1)
+    }
+}
+
 /// Low Power Mode status, refreshed by the power-state notification.
 @MainActor
 final class PowerState {
@@ -535,7 +623,4 @@ final class PowerState {
     private func refresh() {
         lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     }
-
-    /// Keep motion smooth on battery as well. The drivers still sleep whenever the stage is idle.
-    var fpsCeiling: Float { lowPower ? 60 : 120 }
 }

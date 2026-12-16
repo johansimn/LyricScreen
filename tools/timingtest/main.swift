@@ -3,6 +3,14 @@ import Foundation
 // Stand-ins for app types that Clock.swift names but these tests do not exercise.
 struct LyricsTimeline: Sendable {}
 struct AlbumBackground: Sendable, Hashable {}
+enum FrameRateLimit: Sendable {
+    case infinite
+    var fps: Float? { nil }
+}
+@MainActor final class AppSettings {
+    static let shared = AppSettings()
+    var frameRateLimit: FrameRateLimit = .infinite
+}
 final class SyncLog: @unchecked Sendable {
     static let shared: SyncLog? = nil
     func write(_ s: String) {}

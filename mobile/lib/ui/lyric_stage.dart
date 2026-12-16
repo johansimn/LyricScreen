@@ -12,6 +12,9 @@ import 'styles/aurora_style.dart';
 import 'styles/cables_style.dart';
 import 'styles/constellation_style.dart';
 import 'styles/construction_style.dart';
+import 'styles/cooking_style.dart';
+import 'styles/darts_style.dart';
+import 'styles/dj_booth_style.dart';
 import 'styles/effect_stage.dart';
 import 'styles/flame_style.dart';
 import 'styles/hyperspace_style.dart';
@@ -199,12 +202,16 @@ class LyricStage extends StatelessWidget {
       StyleID.flame => FlameStage(args: effectArgs),
       StyleID.origami => OrigamiStage(args: effectArgs),
       StyleID.mosaic => MosaicStage(args: effectArgs),
+      StyleID.djBooth => DJBoothStage(args: effectArgs),
+      StyleID.darts => DartsStage(args: effectArgs),
+      StyleID.cooking => CookingStage(args: effectArgs),
     };
     final fullBleed = switch (style) {
       StyleID.web || StyleID.constellation || StyleID.aurora || StyleID.ink ||
       StyleID.matrix || StyleID.stardust || StyleID.orbit ||
       StyleID.construction || StyleID.cables || StyleID.hyperspace ||
-      StyleID.flame || StyleID.origami || StyleID.mosaic => true,
+      StyleID.flame || StyleID.origami || StyleID.mosaic ||
+      StyleID.djBooth || StyleID.darts || StyleID.cooking => true,
       _ => false,
     };
     if (fullBleed) return body;

@@ -231,49 +231,102 @@ struct MapStyle: LyricStyle {
         let roof = buildingInk.color
         let brightRoof = buildingLitInk.color
         let park = parkInk.color
+        // A subtle base wash gives the land under the grid some geographic depth.
+        g.fill(Path(card), with: .linearGradient(Gradient(colors: [PhoneKit.color(0x0A0C10), PhoneKit.color(0x12161C)]),
+                                                 startPoint: CGPoint(x: card.minX, y: card.minY), endPoint: CGPoint(x: card.maxX, y: card.maxY)))
         for tile in tiles { w.fill(tile.blocks, with: .color(block)) }
         for tile in tiles { w.fill(tile.buildings, with: .color(roof)) }
         for tile in tiles { w.fill(tile.buildingsLit, with: .color(brightRoof)) }
         for tile in tiles { w.fill(tile.parks, with: .color(park)) }
         let detail = smoothstep(0.2, 0.58, z)
+        let fine = smoothstep(0.42, 0.86, z)
         let pixel = 1 / (z * max(w.environment.displayScale, 1))
+        // Curbs and park water read at any zoom where the card shows blocks.
+        let curbPaint = PhoneKit.color(0x3B3F47).opacity(0.42 + 0.20 * detail)
+        let parkWaterFill = PhoneKit.color(0x1E4C63)
+        let parkWaterEdge = PhoneKit.color(0x6DB7D2).opacity(0.30 + 0.26 * detail)
+        for tile in tiles {
+            w.stroke(tile.blockCurbs, with: .color(curbPaint), lineWidth: max(1.2, city.street * 0.075))
+            w.fill(tile.parkWater, with: .color(parkWaterFill))
+            w.stroke(tile.parkWater, with: .color(parkWaterEdge), lineWidth: max(0.8, pixel))
+        }
         if detail > 0 {
             // Keep the thinnest edges at least one physical pixel wide on the active display.
-            let roofEdge = PhoneKit.color(0xBAC0C7).opacity(detail * (immersive ? 0.27 : 0.19))
-            let parkPath = PhoneKit.color(0x9CCCAC).opacity(detail * (immersive ? 0.34 : 0.25))
-            let shadows = PhoneKit.color(0x09090B).opacity(detail * 0.58)
-            let rooftopFixtures = PhoneKit.color(0x8A9297).opacity(detail * 0.22)
-            let foliage = PhoneKit.color(0x4D7655).opacity(detail * 0.68)
+            let roofEdge = PhoneKit.color(0xBAC0C7).opacity(detail * (immersive ? 0.30 : 0.22))
+            let parkPath = PhoneKit.color(0x9CCCAC).opacity(detail * (immersive ? 0.42 : 0.32))
+            let shadows = PhoneKit.color(0x07080B).opacity(detail * 0.62)
+            let rooftopFixtures = PhoneKit.color(0x8A9297).opacity(detail * 0.34)
+            let roofExtrasPaint = PhoneKit.color(0x587486).opacity(detail * 0.56)
+            let foliageShadow = PhoneKit.color(0x0B1A12).opacity(detail * 0.46)
+            let foliage = PhoneKit.color(0x4D8A5F).opacity(detail * 0.78)
+            let foliageLight = PhoneKit.color(0x77B786).opacity(detail * 0.46)
             for tile in tiles {
-                if immersive {
-                    w.fill(tile.roofShadows, with: .color(shadows))
-                    w.fill(tile.roofFixtures, with: .color(rooftopFixtures))
-                    w.fill(tile.treeCanopies, with: .color(foliage))
+                w.fill(tile.roofShadows, with: .color(shadows))
+                w.fill(tile.roofFixtures, with: .color(rooftopFixtures))
+                w.fill(tile.roofExtras, with: .color(roofExtrasPaint))
+                w.stroke(tile.rooftopDetails, with: .color(roofEdge), lineWidth: max(1.05, immersive ? 1.15 : 1.0))
+                w.stroke(tile.parkDetails, with: .color(parkPath), lineWidth: max(1.4, pixel))
+                let shadeTrees = tile.treeCanopies.applying(CGAffineTransform(translationX: 1.5, y: 1.9))
+                w.fill(shadeTrees, with: .color(foliageShadow))
+                w.fill(tile.treeCanopies, with: .color(foliage))
+                if fine > 0.05 {
+                    // Offset highlight copies create a second, sunlit tree layer.
+                    let litTrees = tile.treeCanopies.applying(CGAffineTransform(translationX: -0.9, y: -1.1))
+                    w.fill(litTrees, with: .color(foliageLight))
                 }
-                w.stroke(tile.rooftopDetails, with: .color(roofEdge), lineWidth: immersive ? max(1.15, pixel) : 1.15)
-                w.stroke(tile.parkDetails, with: .color(parkPath), lineWidth: immersive ? max(1.8, pixel) : 1.8)
             }
         }
+        // Roads: darker casing, sidewalk edge, filled asphalt and lane paint. Avenue and
+        // boulevard get the full treatment in every window size.
         let avenue = majorInk.color
+        let roadCasing = PhoneKit.color(0x0C0E12)
+        w.stroke(city.majors, with: .color(roadCasing.opacity(0.92)), style: StrokeStyle(lineWidth: city.street * 1.52, lineCap: .butt, lineJoin: .round))
         w.stroke(city.majors, with: .color(avenue), style: StrokeStyle(lineWidth: city.street * 1.25, lineCap: .butt))
+        w.stroke(city.boulevard, with: .color(roadCasing.opacity(0.95)),
+                 style: StrokeStyle(lineWidth: city.street * 1.88, lineCap: .butt))
         w.stroke(city.boulevard, with: .color(boulevardInk.color),
                  style: StrokeStyle(lineWidth: city.street * 1.6, lineCap: .butt))
-        if immersive, detail > 0 {
-            let lanePaint = PhoneKit.color(0xBBC5D5).opacity(detail * 0.42)
-            for tile in tiles { w.fill(tile.streetMarkings, with: .color(lanePaint)) }
+        let laneAlpha = 0.24 + 0.22 * detail
+        let lanePaint = PhoneKit.color(0xC8D4E4).opacity(laneAlpha)
+        for tile in tiles { w.fill(tile.streetMarkings, with: .color(lanePaint)) }
+        w.stroke(city.boulevardDashes, with: .color(PhoneKit.color(0xE2E7EE).opacity(laneAlpha * 0.85)),
+                 style: StrokeStyle(lineWidth: max(0.8, city.street * 0.045), lineCap: .butt))
+        if detail > 0.15 {
+            for tile in tiles { w.fill(tile.crosswalks, with: .color(PhoneKit.color(0xD8DFE8).opacity(detail * 0.52))) }
         }
+        // River: layered bank, water, current lines, drifting dashes and an animated shimmer.
+        w.stroke(city.river, with: .color(PhoneKit.color(0x0E1D26)), style: StrokeStyle(lineWidth: city.riverWidth + 14, lineCap: .round, lineJoin: .round))
         w.stroke(city.river, with: .color(shoreInk.color),
                  style: StrokeStyle(lineWidth: city.riverWidth + 10, lineCap: .round, lineJoin: .round))
+        w.stroke(city.river, with: .color(PhoneKit.color(0x35647A, 0.55)),
+                 style: StrokeStyle(lineWidth: city.riverWidth + 4, lineCap: .round, lineJoin: .round))
         w.stroke(city.river, with: .color(waterInk.color),
                  style: StrokeStyle(lineWidth: city.riverWidth, lineCap: .round, lineJoin: .round))
-        w.stroke(city.river, with: .color(PhoneKit.color(0x65B7DF, 0.06)),
-                 style: StrokeStyle(lineWidth: city.riverWidth * 0.48, lineCap: .round, lineJoin: .round))
-        if immersive, detail > 0 {
-            w.stroke(city.riverCurrents, with: .color(PhoneKit.color(0x86C9E5, detail * 0.16)),
-                     style: StrokeStyle(lineWidth: max(1.4, pixel), lineCap: .round, lineJoin: .round))
+        w.stroke(city.river, with: .color(PhoneKit.color(0x1B4C63, 0.72)),
+                 style: StrokeStyle(lineWidth: city.riverWidth * 0.78, lineCap: .round, lineJoin: .round))
+        w.stroke(city.river, with: .color(PhoneKit.color(0x65B7DF, 0.08)),
+                 style: StrokeStyle(lineWidth: city.riverWidth * 0.46, lineCap: .round, lineJoin: .round))
+        w.stroke(city.riverCurrents, with: .color(PhoneKit.color(0x86C9E5, 0.14 + detail * 0.10)),
+                 style: StrokeStyle(lineWidth: max(1.1, pixel), lineCap: .round, lineJoin: .round))
+        if motion {
+            w.stroke(city.riverCurrents, with: .color(PhoneKit.color(0xB8E4F4, 0.10 + detail * 0.12)),
+                     style: StrokeStyle(lineWidth: max(1.0, city.street * 0.035), lineCap: .round, lineJoin: .round,
+                                        dash: [city.blockSize * 0.10, city.blockSize * 0.30], dashPhase: -t * city.blockSize * 0.16))
         }
-        w.stroke(city.bridges, with: .color(PhoneKit.color(0x101114)), style: StrokeStyle(lineWidth: city.street * 1.5, lineCap: .butt))
-        w.stroke(city.bridges, with: .color(avenue), style: StrokeStyle(lineWidth: city.street * 1.1, lineCap: .butt))
+        w.stroke(city.riverGlints, with: .color(PhoneKit.color(0xCBEEFF, 0.22 + detail * 0.22)),
+                 style: StrokeStyle(lineWidth: max(0.85, city.street * 0.040), lineCap: .round))
+        if motion, detail > 0.08 {
+            w.stroke(city.riverGlints, with: .color(.white.opacity(0.10 + 0.12 * detail)),
+                     style: StrokeStyle(lineWidth: max(0.7, city.street * 0.026), lineCap: .round,
+                                        dash: [city.blockSize * 0.045, city.blockSize * 0.19], dashPhase: -t * city.blockSize * 0.34))
+        }
+        // Bridges: shadow, deck casing, asphalt, edge rails and centre line.
+        w.stroke(city.bridges, with: .color(PhoneKit.color(0x080A0D)), style: StrokeStyle(lineWidth: city.street * 1.72, lineCap: .butt))
+        w.stroke(city.bridges, with: .color(PhoneKit.color(0x4A5563)), style: StrokeStyle(lineWidth: city.street * 1.46, lineCap: .butt))
+        w.stroke(city.bridges, with: .color(avenue), style: StrokeStyle(lineWidth: city.street * 1.18, lineCap: .butt))
+        w.stroke(city.bridges, with: .color(PhoneKit.color(0xA9B7C7).opacity(0.34)),
+                 style: StrokeStyle(lineWidth: max(0.85, city.street * 0.055), lineCap: .butt,
+                                    dash: [city.street * 0.55, city.street * 0.95]))
         g.fill(Path(card), with: .linearGradient(Gradient(colors: [.black.opacity(0.22), .clear, .black.opacity(0.18)]),
                                                   startPoint: CGPoint(x: card.midX, y: card.minY),
                                                   endPoint: CGPoint(x: card.midX, y: card.maxY)))

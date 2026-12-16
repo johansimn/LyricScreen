@@ -1,13 +1,15 @@
 import SwiftUI
 import AppKit
 
-/// Cables: every word is assembled from thick braided cables. A loose, sagging tangle
-/// appears first, then its strands pull taut and route into the strokes of a crisp
-/// architectural 5x7 letter grid. Words lock with a small spark and a pressure clamp;
-/// the finished line stays lit until the next line pulls its cables back into a tangle.
+/// Snakes (registered as the Cables style): a deep pit of snakes writhes across the frame.
+/// Every word is then assembled by a knot of snakes that slither out of the pit, coil and
+/// straighten into the strokes of a crisp architectural 5x7 letter grid. Each letter stroke is
+/// a living snake with a tapered tail, banded scales, a rounded head with eyes and a flicking
+/// forked tongue. Words lock with a small spark; the finished line stays lit and faintly alive
+/// until the next line lets its snakes unwind back into the pit.
 ///
-/// The painting is a pure function of song time. Layouts, glyph strokes, tangled control
-/// points and clamps are all built once in `prepare`.
+/// The painting is a pure function of song time. Layouts, glyph strokes, lairs of tangled
+/// control points and snake colour slots are all built once in `prepare`.
 struct CablesStyle: LyricStyle {
     struct Run: Sendable {
         let a: CGPoint
@@ -21,9 +23,10 @@ struct CablesStyle: LyricStyle {
         let wobble: Double
         let seed: Double
         let endpoint: Bool
+        let colorSlot: Int
     }
 
-    struct CableWord: Sendable {
+    struct SnakeWord: Sendable {
         let text: String
         let start: Double
         let end: Double
@@ -36,14 +39,14 @@ struct CablesStyle: LyricStyle {
         let activeGlow: CGPoint
     }
 
-    struct CableLine: Sendable {
+    struct SnakeLine: Sendable {
         let enter: Double
         let exit: Double
         let center: CGPoint
-        let words: [CableWord]
+        let words: [SnakeWord]
     }
 
-    struct BackCable: Sendable {
+    struct PitSnake: Sendable {
         let p0: CGPoint
         let c1: CGPoint
         let c2: CGPoint
@@ -51,12 +54,13 @@ struct CablesStyle: LyricStyle {
         let width: Double
         let phase: Double
         let speed: Double
-        let hot: Bool
+        let colorSlot: Int
+        let front: Bool
     }
 
     struct Prepared: Sendable {
-        let lines: [CableLine]
-        let backCables: [BackCable]
+        let lines: [SnakeLine]
+        let pitSnakes: [PitSnake]
         let unit: Double
         let fontSize: Double
         let canvas: CGSize
@@ -148,7 +152,7 @@ struct CablesStyle: LyricStyle {
         let safeH = max(120, H - safeTop - 20)
         let contentW = W * (env.surface == .fullScreen ? 0.84 : 0.86)
 
-        var cableLines: [CableLine] = []
+        var snakeLines: [SnakeLine] = []
         for (li, line) in tl.lines.enumerated() {
             let words = line.words.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             guard !words.isEmpty else { continue }
@@ -161,7 +165,7 @@ struct CablesStyle: LyricStyle {
 
             // Choose a cell size that keeps the block letters large, then wrap into up to
             // three rows when a line is long. Long words scale down instead of clipping.
-            let desired = max(6.5, min(W / 46, H / 38) * Double(env.sizeScale))
+            let desired = max(6.5, min(W / 42, H / 30) * Double(env.sizeScale))
             var cell = desired
             var rows: [[LyricWord]] = []
             var rowWidths: [Double] = []
@@ -169,7 +173,7 @@ struct CablesStyle: LyricStyle {
                 rows = []; rowWidths = []
                 var current: [LyricWord] = []
                 var currentWidth = 0.0
-                let gap = cell * 2.4
+                let gap = cell * 3.2
                 for w in words {
                     let ww = Self.wordCell(w.text, cell: cell)
                     let add = current.isEmpty ? ww : gap + ww
@@ -187,8 +191,8 @@ struct CablesStyle: LyricStyle {
             }
             let totalH = Double(rows.count) * 7 * cell + Double(max(0, rows.count - 1)) * cell * 1.8
             let lineCY = safeTop + max(safeH * 0.12, (safeH - totalH) * 0.46)
-            let gap = cell * 2.4
-            var builtWords: [CableWord] = []
+            let gap = cell * 3.2
+            var builtWords: [SnakeWord] = []
             var wordCounter = 0
             for (ri, row) in rows.enumerated() {
                 let rowW = rowWidths[ri]
@@ -209,7 +213,7 @@ struct CablesStyle: LyricStyle {
                         let rowChars = rowsOfGlyph.map { Array($0) }
                         let gx = x + Double(colCursor) * cell
                         let gy = y
-                        // Horizontal cable runs.
+                        // Horizontal runs: one snake for each unbroken run of lit cells.
                         for r in 0..<7 {
                             let rowString = rowChars[r]
                             var c = 0
@@ -226,7 +230,7 @@ struct CablesStyle: LyricStyle {
                                 } else { c += 1 }
                             }
                         }
-                        // Vertical cable runs make the uprights of the letters.
+                        // Vertical runs make the uprights of the letters.
                         for c in 0..<5 {
                             var r = 0
                             while r < 7 {
@@ -244,7 +248,7 @@ struct CablesStyle: LyricStyle {
                         }
                         colCursor += 5 + 1
                     }
-                    builtWords.append(CableWord(text: w.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                    builtWords.append(SnakeWord(text: w.text.trimmingCharacters(in: .whitespacesAndNewlines),
                                                 start: w.start, end: w.end, center: center,
                                                 origin: CGPoint(x: x, y: y), width: ww, height: height,
                                                 cell: cell, runs: runs, activeGlow: center))
@@ -252,46 +256,101 @@ struct CablesStyle: LyricStyle {
                     wordCounter += 1
                 }
             }
-            cableLines.append(CableLine(enter: enter, exit: safeExit,
+            snakeLines.append(SnakeLine(enter: enter, exit: safeExit,
                                         center: CGPoint(x: W / 2, y: lineCY + totalH / 2), words: builtWords))
         }
 
-        // Loose conduit cables that live behind the lyric, kept subtle so the words own the stage.
-        var back: [BackCable] = []
+        // The snake pit: a huge heap of serpents crossing, looping and sliding over one another
+        // in layers. Some run horizontally, some plunge diagonally or vertically, and every one
+        // slithers on its own clock. A few sit in the foreground along the top and bottom edges;
+        // the rest stay behind the letters and are kept translucent so the letter snakes read first.
+        var pit: [PitSnake] = []
         var rng = SeededRandom(env.seed, 0xCAB1E5)
-        let count = env.reduceMotion ? 3 : (env.lowPower || env.surface == .preview ? 5 : 9)
+        let calm = env.reduceMotion
+        let count = calm ? 18 : (env.lowPower ? 40 : (env.surface == .preview ? 56 : 76))
         for i in 0..<count {
-            let y = H * (i % 3 == 0 ? rng.range(0.12, 0.3) : rng.range(0.68, 0.92))
-            let p0 = CGPoint(x: -W * 0.05, y: y + rng.range(-0.08, 0.08) * H)
-            let p3 = CGPoint(x: W * 1.05, y: y + rng.range(-0.12, 0.12) * H)
-            let c1 = CGPoint(x: W * rng.range(0.2, 0.42), y: y + rng.range(-0.24, 0.24) * H)
-            let c2 = CGPoint(x: W * rng.range(0.58, 0.82), y: y + rng.range(-0.24, 0.24) * H)
-            back.append(BackCable(p0: p0, c1: c1, c2: c2, p3: p3,
-                                  width: max(1.1, rng.range(2.2, 6.0) * unit),
-                                  phase: rng.range(0, 6.28), speed: rng.range(0.11, 0.25), hot: i % 4 == 0))
+            let front = !calm && i % 11 == 5
+            var p0: CGPoint, p3: CGPoint, c1: CGPoint, c2: CGPoint
+            if front {
+                // Foreground snakes hug the top and bottom edges. Some bring their heads right
+                // into the frame so the eyes and flicking tongues stay visible.
+                let topEdge = i % 2 == 0
+                let baseY = H * (topEdge ? rng.range(-0.05, 0.13) : rng.range(0.87, 1.05))
+                let endIn = rng.unit() < 0.55
+                p0 = CGPoint(x: -W * 0.08, y: baseY + rng.range(-0.07, 0.07) * H)
+                let endX = W * (endIn ? rng.range(0.26, 0.84) : 1.08)
+                p3 = CGPoint(x: endX, y: baseY + rng.range(-0.07, 0.07) * H)
+                let sag = topEdge ? H * rng.range(0.02, 0.12) : -H * rng.range(0.02, 0.12)
+                c1 = CGPoint(x: W * rng.range(0.12, 0.34), y: baseY + sag + rng.range(-0.05, 0.05) * H)
+                c2 = CGPoint(x: endIn ? min(endX - W * 0.10, W * rng.range(0.30, 0.62)) : W * rng.range(0.58, 0.84),
+                             y: baseY + sag + rng.range(-0.05, 0.05) * H)
+            } else {
+                let style = rng.unit()
+                if style < 0.58 {
+                    // Long horizontal snakes winding across the whole frame; some keep their head
+                    // inside the view so the pit reads as living snakes, not abstract cables.
+                    let y0 = H * rng.range(0.02, 0.98), y1 = H * rng.range(0.02, 0.98)
+                    let endIn = rng.unit() < 0.36
+                    p0 = CGPoint(x: -W * rng.range(0.04, 0.14), y: y0)
+                    let endX = W * (endIn ? rng.range(0.50, 0.97) : rng.range(1.04, 1.14))
+                    p3 = CGPoint(x: endX, y: y1)
+                    let swing = H * rng.range(0.12, 0.38)
+                    c1 = CGPoint(x: W * rng.range(0.14, 0.36), y: (y0 * 0.4 + y1 * 0.2) + rng.range(-swing, swing))
+                    c2 = CGPoint(x: endIn ? endX - W * rng.range(0.18, 0.36) : W * rng.range(0.58, 0.84),
+                                 y: (y1 * 0.4 + y0 * 0.2) + rng.range(-swing, swing))
+                } else if style < 0.86 {
+                    // Diagonal runs that knot the pit into crossing braids.
+                    let up = rng.unit() < 0.5
+                    let endIn = rng.unit() < 0.34
+                    let y0 = H * (up ? rng.range(0.55, 1.06) : rng.range(-0.06, 0.45))
+                    let y1 = H * (up ? rng.range(-0.06, 0.45) : rng.range(0.55, 1.06))
+                    p0 = CGPoint(x: -W * rng.range(0.04, 0.12), y: y0)
+                    let endX = W * (endIn ? rng.range(0.52, 0.97) : rng.range(1.04, 1.12))
+                    p3 = CGPoint(x: endX, y: y1)
+                    c1 = CGPoint(x: W * rng.range(0.22, 0.44), y: y0 + (y1 - y0) * rng.range(0.02, 0.42) + rng.range(-0.14, 0.14) * H)
+                    c2 = CGPoint(x: endIn ? endX - W * rng.range(0.18, 0.36) : W * rng.range(0.56, 0.78),
+                                 y: y0 + (y1 - y0) * rng.range(0.58, 0.98) + rng.range(-0.14, 0.14) * H)
+                } else {
+                    // Near-vertical drops threaded through the heap.
+                    let endIn = rng.unit() < 0.34
+                    let x0 = W * rng.range(0.02, 0.98), x1 = W * rng.range(0.02, 0.98)
+                    p0 = CGPoint(x: x0, y: -H * rng.range(0.06, 0.16))
+                    let endY = endIn ? H * rng.range(0.54, 0.97) : H * rng.range(1.06, 1.16)
+                    p3 = CGPoint(x: x1, y: endY)
+                    let swing = W * rng.range(0.05, 0.20)
+                    c1 = CGPoint(x: x0 + rng.range(-swing, swing), y: H * rng.range(0.08, 0.34))
+                    c2 = CGPoint(x: x1 + rng.range(-swing, swing),
+                                 y: endIn ? endY - H * rng.range(0.18, 0.34) : H * rng.range(0.52, 0.8))
+                }
+            }
+            let width = max(1.25, (front ? rng.range(4.0, 8.8) : rng.range(1.6, 5.4)) * max(unit, 0.55))
+            pit.append(PitSnake(p0: p0, c1: c1, c2: c2, p3: p3, width: width,
+                                  phase: rng.range(0, 6.28), speed: rng.range(0.09, 0.32),
+                                  colorSlot: Int(rng.next() % 7), front: front))
         }
 
-        return Prepared(lines: cableLines, backCables: back, unit: unit, fontSize: fontSize, canvas: env.canvas)
+        return Prepared(lines: snakeLines, pitSnakes: pit, unit: unit, fontSize: fontSize, canvas: env.canvas)
     }
 
     private func makeRun(a: CGPoint, b: CGPoint, rng: inout SeededRandom, cell: Double,
                          wordCenter: CGPoint, wordStart: Double, runIndex: Int,
                          W: Double, H: Double, unit: Double) -> Run {
-        let spreadX = W * (0.22 + 0.10 * rng.unit())
-        let spreadY = H * (0.18 + 0.09 * rng.unit())
+        let spreadX = W * (0.10 + 0.10 * rng.unit())
+        let spreadY = H * (0.08 + 0.08 * rng.unit())
         let tA = CGPoint(x: wordCenter.x + rng.range(-spreadX, spreadX),
                          y: wordCenter.y + rng.range(-spreadY, spreadY))
         let tB = CGPoint(x: wordCenter.x + rng.range(-spreadX, spreadX),
                          y: wordCenter.y + rng.range(-spreadY, spreadY))
-        let tC1 = CGPoint(x: wordCenter.x + rng.range(-spreadX, spreadX),
-                          y: wordCenter.y + rng.range(-spreadY * 1.3, spreadY * 1.3))
-        let tC2 = CGPoint(x: wordCenter.x + rng.range(-spreadX, spreadX),
-                          y: wordCenter.y + rng.range(-spreadY * 1.3, spreadY * 1.3))
-        let delay = Double(runIndex % 7) * Self.stagger + rng.range(0, 0.09)
-        let width = max(1.06, (cell * 0.155 + 0.54) * max(unit, 0.45))
+        let tC1 = CGPoint(x: wordCenter.x + rng.range(-spreadX * 0.85, spreadX * 0.85),
+                          y: wordCenter.y + rng.range(-spreadY * 1.1, spreadY * 1.1))
+        let tC2 = CGPoint(x: wordCenter.x + rng.range(-spreadX * 0.85, spreadX * 0.85),
+                          y: wordCenter.y + rng.range(-spreadY * 1.1, spreadY * 1.1))
+        let delay = Double(runIndex % 10) * 0.032 + rng.range(0, 0.10)
+        let width = max(1.4, (cell * 0.24 + 0.60) * max(unit, 0.45))
         return Run(a: a, b: b, tangleA: tA, tangleB: tB, tangleC1: tC1, tangleC2: tC2,
                    delay: delay, width: width, wobble: rng.range(-1, 1) * cell * 0.38,
-                   seed: rng.range(0, 6.28), endpoint: runIndex % 5 == 0)
+                   seed: rng.range(0, 6.28), endpoint: runIndex % 5 == 0,
+                   colorSlot: (runIndex * 2 + Int(rng.next() % 5)) % 7)
     }
 
     // MARK: View & demand
@@ -299,10 +358,11 @@ struct CablesStyle: LyricStyle {
     @MainActor
     func view(_ p: Prepared, at t: Double, env: StyleEnvironment) -> some View {
         Canvas(colorMode: .extendedLinear) { ctx, _ in
-            drawBackCables(p, t: t, env: env, ctx: &ctx)
+            drawPitSnakes(p, t: t, env: env, front: false, ctx: &ctx)
             let current = activeLine(p, at: t)
             if current > 0 { draw(p.lines[current - 1], p: p, t: t, env: env, ctx: &ctx) }
             if current >= 0 { draw(p.lines[current], p: p, t: t, env: env, ctx: &ctx) }
+            drawPitSnakes(p, t: t, env: env, front: true, ctx: &ctx)
         }
         .clipped()
     }
@@ -347,31 +407,225 @@ struct CablesStyle: LyricStyle {
         Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
     }
 
-    private func drawBackCables(_ p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
-        let u = max(p.unit, 0.5)
-        let calm = env.reduceMotion || env.lowPower
-        let ice = RGBA(0.42, 0.72, 1.0)
-        let accent = env.colors.highlight
-        for (i, c) in p.backCables.enumerated() {
-            let sway = calm ? 0 : sin(t * c.speed * 2.1 + c.phase) * 10 * u
-            let sway2 = calm ? 0 : cos(t * c.speed * 1.6 + c.phase * 1.7) * 8 * u
-            var path = Path()
-            path.move(to: c.p0)
-            path.addCurve(to: c.p3,
-                          control1: CGPoint(x: c.c1.x, y: c.c1.y + sway),
-                          control2: CGPoint(x: c.c2.x, y: c.c2.y + sway2))
-            let base = (i % 2 == 0 ? ice : env.colors.secondary).mix(accent, c.hot ? 0.34 : 0.12)
-            ctx.stroke(path, with: .color(base.alpha(0.045).color),
-                       style: StrokeStyle(lineWidth: c.width * 2.2, lineCap: .round))
-            ctx.stroke(path, with: .color(base.alpha(0.18).color),
-                       style: StrokeStyle(lineWidth: c.width, lineCap: .round))
-            ctx.stroke(path, with: .color(base.mix(RGBA(1, 1, 1), 0.35).alpha(0.16).color),
-                       style: StrokeStyle(lineWidth: max(0.55, c.width * 0.22), lineCap: .round,
-                                          dash: [c.width * 0.7, c.width * 1.4], dashPhase: t * 1.8 + c.phase))
+    // MARK: - Snake geometry and colour
+
+    private struct SnakeSample {
+        let point: CGPoint
+        let tangent: CGPoint
+    }
+
+    private struct SnakeShape {
+        let samples: [SnakeSample]
+        let ribbon: Path       // tapered closed body outline
+        let center: Path       // centre line for scales / dorsal stripe
+        let head: CGPoint
+        let headTangent: CGPoint
+    }
+
+    /// Album-matched snake palette: the highlight anchors the hot end, its hue neighbours supply
+    /// banded companions, and the album's secondary / neutral tones give cool, distant snakes.
+    private static func opaque(_ color: RGBA) -> RGBA { RGBA(color.r, color.g, color.b, 1) }
+
+    private static func snakePalette(_ env: StyleEnvironment) -> [RGBA] {
+        let c = env.colors
+        let h = opaque(c.highlight)
+        let s = opaque(c.secondary).saturated(0.45, value: 0.96).mix(opaque(c.text), 0.12)
+        let white = RGBA(1, 1, 1)
+        let sun = h.hueShifted(0.075).saturated(0.70, value: 1).mix(white, 0.06)
+        let coral = h.hueShifted(-0.065).saturated(0.66, value: 1).mix(RGBA(1.0, 0.32, 0.22), 0.20)
+        let ice = RGBA(0.42, 0.72, 1.0).mix(s, 0.30).mix(h, 0.10)
+        let gold = h.mix(RGBA(1.0, 0.82, 0.35), 0.30)
+        let violet = h.hueShifted(0.71).saturated(0.58, value: 0.98).mix(RGBA(0.58, 0.36, 1.0), 0.22)
+        return [h, sun, coral, ice, gold, s, violet]
+    }
+
+    /// Sample a cubic Bézier into a slithering body: endpoints stay locked while the middle
+    /// carries a travelling sine wave perpendicular to the path, so the snake never misses the
+    /// letter stroke it is forming. Returns a tapered closed ribbon, centreline and head tangent.
+    private static func snakeShape(start: CGPoint, c1: CGPoint, c2: CGPoint, end: CGPoint,
+                                   width: Double, steps: Int, phase: Double, time: Double,
+                                   waveAmp: Double, waves: Double, waveSpeed: Double) -> SnakeShape {
+        let n = max(4, steps)
+        var pts: [SnakeSample] = []
+        pts.reserveCapacity(n + 1)
+        for i in 0...n {
+            let u = Double(i) / Double(n)
+            let iu = 1 - u
+            let bx = iu * iu * iu * start.x + 3 * iu * iu * u * c1.x + 3 * iu * u * u * c2.x + u * u * u * end.x
+            let by = iu * iu * iu * start.y + 3 * iu * iu * u * c1.y + 3 * iu * u * u * c2.y + u * u * u * end.y
+            var tx = 3 * iu * iu * (c1.x - start.x) + 6 * iu * u * (c2.x - c1.x) + 3 * u * u * (end.x - c2.x)
+            var ty = 3 * iu * iu * (c1.y - start.y) + 6 * iu * u * (c2.y - c1.y) + 3 * u * u * (end.y - c2.y)
+            let tl = hypot(tx, ty)
+            if tl > 0.0001 { tx /= tl; ty /= tl } else { tx = 1; ty = 0 }
+            let env = pow(max(0.0, sin(.pi * u)), 0.85)
+            let wave = sin(u * waves * 2 * .pi - time * waveSpeed + phase)
+                + 0.34 * sin(u * waves * 4.9 * .pi + time * waveSpeed * 1.57 + phase * 2.1)
+            let off = env * waveAmp * wave
+            let nx = -ty, ny = tx
+            pts.append(SnakeSample(point: CGPoint(x: bx + nx * off, y: by + ny * off),
+                                   tangent: CGPoint(x: tx, y: ty)))
+        }
+        let half = width * 0.5
+        var left: [CGPoint] = [], right: [CGPoint] = []
+        left.reserveCapacity(n + 1); right.reserveCapacity(n + 1)
+        var center = Path()
+        for (i, smp) in pts.enumerated() {
+            let u = Double(i) / Double(n)
+            // Pointed tail -> full body -> slight neck where the head takes over.
+            let profile = (0.08 + 0.92 * smoothstep(0.0, 0.24, u)) * (1 - 0.14 * smoothstep(0.88, 1.0, u))
+            let r = half * profile
+            let nx = -smp.tangent.y, ny = smp.tangent.x
+            left.append(CGPoint(x: smp.point.x + nx * r, y: smp.point.y + ny * r))
+            right.append(CGPoint(x: smp.point.x - nx * r, y: smp.point.y - ny * r))
+            if i == 0 { center.move(to: smp.point) } else { center.addLine(to: smp.point) }
+        }
+        var ribbon = Path()
+        ribbon.move(to: left[0])
+        for q in left.dropFirst() { ribbon.addLine(to: q) }
+        for q in right.reversed() { ribbon.addLine(to: q) }
+        ribbon.closeSubpath()
+        let last = pts[pts.count - 1]
+        return SnakeShape(samples: pts, ribbon: ribbon, center: center,
+                          head: last.point, headTangent: last.tangent)
+    }
+
+    /// Rounded snake head with a lit crown, slit-pupil eyes and a flicking forked tongue.
+    /// Drawn in a local space where +x runs along the head tangent.
+    private static func drawSnakeHead(_ ctx: inout GraphicsContext, at point: CGPoint, tangent: CGPoint,
+                                      width: Double, body: RGBA, highlight: RGBA, tongue: RGBA,
+                                      white: RGBA, alpha: Double, time: Double, phase: Double,
+                                      flick: Double, detail: Bool) {
+        guard alpha > 0.008, width > 0.25 else { return }
+        let a = min(1, alpha)
+        let headLen = width * 1.16
+        let headW = width * 1.02
+        let angle = atan2(tangent.y, tangent.x)
+        let center = CGPoint(x: point.x - tangent.x * headLen * 0.22,
+                             y: point.y - tangent.y * headLen * 0.22)
+        var l = ctx
+        l.translateBy(x: center.x, y: center.y)
+        l.rotate(by: .radians(angle))
+        let headRect = CGRect(x: -headLen * 0.5, y: -headW * 0.5, width: headLen, height: headW)
+        let headPath = Path(ellipseIn: headRect)
+        l.stroke(headPath, with: .color(RGBA(0, 0, 0, 0.46 * a).color),
+                 style: StrokeStyle(lineWidth: max(0.9, width * 0.20)))
+        l.fill(headPath, with: .color(body.mix(highlight, 0.10).alpha(a).color))
+        // Lit crown and jaw edge make the head read as rounded instead of a flat dot.
+        l.fill(Path(ellipseIn: CGRect(x: -headLen * 0.34, y: -headW * 0.38, width: headLen * 0.72, height: headW * 0.34)),
+               with: .color(highlight.alpha(0.32 * a).color))
+        l.stroke(Path(ellipseIn: headRect.insetBy(dx: headW * 0.05, dy: headW * 0.05)),
+                 with: .color(highlight.mix(white, 0.35).alpha(0.26 * a).color),
+                 style: StrokeStyle(lineWidth: max(0.40, width * 0.07)))
+        if detail, width >= 1.05 {
+            let eyeR = max(0.42, width * 0.105)
+            for side in [-1.0, 1.0] {
+                let eye = CGPoint(x: headLen * 0.09, y: side * headW * 0.26)
+                l.fill(Self.disc(eye, eyeR * 1.45), with: .color(RGBA(0.02, 0.015, 0.01, 0.62 * a).color))
+                l.fill(Self.disc(eye, eyeR), with: .color(RGBA(1.0, 0.86, 0.38, a).color))
+                var slit = Path()
+                slit.move(to: CGPoint(x: eye.x + eyeR * 0.06, y: eye.y - eyeR * 0.74))
+                slit.addLine(to: CGPoint(x: eye.x + eyeR * 0.06, y: eye.y + eyeR * 0.74))
+                l.stroke(slit, with: .color(RGBA(0.04, 0.025, 0.015, 0.92 * a).color),
+                         style: StrokeStyle(lineWidth: max(0.34, eyeR * 0.42), lineCap: .round))
+            }
+        }
+        // Forked tongue flicks out of the snout. It stays in front of the head in local space.
+        let baseX = headLen * 0.44
+        let ext = width * (0.42 + 1.45 * flick)
+        let sway = sin(time * 6.4 + phase * 2.3) * width * 0.15 * (0.4 + 0.6 * flick)
+        if ext > width * 0.25 {
+            let fork = width * 0.48
+            var tonguePath = Path()
+            tonguePath.move(to: CGPoint(x: baseX, y: 0))
+            tonguePath.addLine(to: CGPoint(x: baseX + ext, y: sway))
+            tonguePath.addLine(to: CGPoint(x: baseX + ext + fork, y: sway - width * 0.25))
+            tonguePath.move(to: CGPoint(x: baseX + ext, y: sway))
+            tonguePath.addLine(to: CGPoint(x: baseX + ext + fork, y: sway + width * 0.25))
+            l.stroke(tonguePath,
+                     with: .color(tongue.alpha(min(1, (0.50 + 0.40 * flick) * a)).color),
+                     style: StrokeStyle(lineWidth: max(0.52, width * 0.17), lineCap: .round, lineJoin: .round))
         }
     }
 
-    private func draw(_ line: CableLine, p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
+    // MARK: - Background snake pit
+
+    private func drawPitSnakes(_ p: Prepared, t: Double, env: StyleEnvironment, front: Bool,
+                               ctx: inout GraphicsContext) {
+        let u = max(p.unit, 0.5)
+        let calm = env.reduceMotion
+        let low = env.lowPower
+        let palette = Self.snakePalette(env)
+        let accent = Self.opaque(env.colors.highlight)
+        let white = RGBA(1, 1, 1)
+        let tongueCol = accent.hueShifted(-0.12).saturated(0.76, value: 1).mix(RGBA(1.0, 0.30, 0.42), 0.38)
+        var energy = 0.0
+        for line in p.lines {
+            guard t >= line.enter - 0.2, t <= line.exit + Self.exitTime + 2.0 else { continue }
+            for w in line.words where w.start <= t && t - w.start < 2.0 {
+                let age = t - w.start
+                energy += smoothstep(0, 0.09, age) * exp(-age / 0.35)
+            }
+        }
+        energy = 1.6 * (1 - exp(-energy / 1.6))
+        for (i, c) in p.pitSnakes.enumerated() where c.front == front {
+            // The whole lair keeps its old slow sway, then a faster travelling slither runs down
+            // every body so the pile is never still.
+            let swayAmp = (front ? 13.0 : 9.0) * u
+            let sway = calm ? 0 : sin(t * c.speed * 2.1 + c.phase) * swayAmp
+            let sway2 = calm ? 0 : cos(t * c.speed * 1.6 + c.phase * 1.7) * swayAmp * 0.82
+            let swing3 = calm ? 0 : sin(t * c.speed * 3.1 + c.phase * 2.3) * swayAmp * 0.32
+            let c1 = CGPoint(x: c.c1.x + swing3, y: c.c1.y + sway)
+            let c2 = CGPoint(x: c.c2.x - swing3, y: c.c2.y + sway2)
+            let length = hypot(c.p3.x - c.p0.x, c.p3.y - c.p0.y) * 1.12
+            let waves = min(11.0, max(2.4, length / (175 * max(u, 0.55))))
+            let amp = (front ? 1.05 : 0.84) * max(4.2 * u, c.width * 1.05) * (calm ? 0.20 : 1.0)
+            let steps = calm ? 10 : (front ? 24 : 16)
+            let shape = Self.snakeShape(start: c.p0, c1: c1, c2: c2, end: c.p3, width: c.width,
+                                        steps: steps, phase: c.phase, time: t, waveAmp: amp, waves: waves,
+                                        waveSpeed: 2.2 + c.speed * 17.0)
+            var base = palette[c.colorSlot % palette.count].mix(accent, 0.08 + 0.12 * min(energy, 1.2))
+            if !front { base = base.mix(RGBA(0.015, 0.02, 0.045), 0.16) }
+            let layerK = front ? 0.92 : 0.82
+            let dim = (low ? 0.72 : 1.0) * layerK
+            let bodyA = min(1, (front ? 0.44 : 0.23) * dim * (0.86 + 0.22 * min(energy, 1.2)))
+            // Dark outline separates crossing snakes against one another.
+            ctx.stroke(shape.ribbon, with: .color(RGBA(0, 0, 0, 0.38 * dim).color),
+                       style: StrokeStyle(lineWidth: max(0.85, c.width * 0.22), lineJoin: .round))
+            // Soft coloured spill.
+            ctx.stroke(shape.center, with: .color(base.alpha((0.045 + 0.03 * min(energy, 1.2)) * dim).color),
+                       style: StrokeStyle(lineWidth: c.width * 2.5, lineCap: .round, lineJoin: .round))
+            // Tapered body with album-matched skin.
+            ctx.fill(shape.ribbon, with: .color(base.alpha(bodyA).color))
+            // Bright dorsal streak.
+            ctx.stroke(shape.center, with: .color(base.mix(white, 0.28).alpha(bodyA * 0.46).color),
+                       style: StrokeStyle(lineWidth: max(0.5, c.width * 0.20), lineCap: .round, lineJoin: .round))
+            // Dark bands travelling slowly down the body.
+            ctx.stroke(shape.center, with: .color(RGBA(0.02, 0.02, 0.035, 0.42 * bodyA).color),
+                       style: StrokeStyle(lineWidth: max(0.55, c.width * 0.68), lineCap: .butt,
+                                          dash: [max(1.3, c.width * 0.52), max(1.7, c.width * 0.70)],
+                                          dashPhase: -(c.phase * 3 + t * (calm ? 0 : (1.1 + c.speed * 2.2)))))
+            // Scale diamonds / spine spots.
+            ctx.stroke(shape.center, with: .color(base.mix(white, 0.55).alpha(bodyA * 0.40).color),
+                       style: StrokeStyle(lineWidth: max(0.42, c.width * 0.34), lineCap: .round,
+                                          dash: [max(0.55, c.width * 0.16), max(2.2, c.width * 0.86)],
+                                          dashPhase: -(c.phase * 5 + t * (calm ? 0 : 0.9))))
+            // A bright pulse races along some bodies when a word lands.
+            if !calm, i % 5 == 0, energy > 0.05 {
+                ctx.stroke(shape.center, with: .color(accent.mix(white, 0.45).alpha(0.30 * min(energy, 1.3) * layerK).color),
+                           style: StrokeStyle(lineWidth: max(0.65, c.width * 0.18), lineCap: .round,
+                                              dash: [max(1.4, c.width * 1.5), max(6, c.width * 7.0)],
+                                              dashPhase: -(t * 46.0 + c.phase * 3.0)))
+            }
+            let flick = calm ? 0.20 : pow(max(0, sin(t * (4.2 + c.speed * 9.0) + c.phase * 1.9)), 2.2)
+            Self.drawSnakeHead(&ctx, at: shape.head, tangent: shape.headTangent, width: c.width,
+                               body: base.mix(accent, 0.10), highlight: base.mix(white, 0.58),
+                               tongue: tongueCol, white: white, alpha: min(1, bodyA * 1.75),
+                               time: t, phase: c.phase, flick: flick,
+                               detail: c.width >= 1.35 * max(u, 0.55) || front)
+        }
+    }
+
+    private func draw(_ line: SnakeLine, p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
         let enterK = smoothstep(line.enter - 0.06, line.enter + 0.28, t)
         let exitK = smoothstep(line.exit, line.exit + Self.exitTime, t)
         guard t >= line.enter - 0.08, t <= line.exit + Self.exitTime + 0.08 else { return }
@@ -380,14 +634,24 @@ struct CablesStyle: LyricStyle {
         let u = max(p.unit, 0.45)
         let calm = env.reduceMotion || env.lowPower
         let c = env.colors
-        let cold = c.secondary.mix(c.text, 0.22)
-        let hot = c.highlight
+        let cold = Self.opaque(c.secondary).mix(Self.opaque(c.text), 0.22)
+        let hot = Self.opaque(c.highlight)
         let white = RGBA(1, 1, 1)
-        let lineShift = 20.0 * Ease.inOutCubic(exitK) * u
-        let scale = 1.0 - 0.035 * Ease.inOutCubic(exitK)
         let lineCenter = line.center
+        let lineShift = 20.0 * Ease.inOutCubic(exitK) * u
+        let bandH = max(210.0, Double(p.canvas.height) * 0.54)
+        let bandTop = lineCenter.y - bandH * 0.5
+        ctx.fill(Path(CGRect(x: 0, y: bandTop, width: Double(p.canvas.width), height: bandH)),
+                 with: .linearGradient(
+                    Gradient(colors: [RGBA(0.01, 0.014, 0.028, 0).color,
+                                      RGBA(0.01, 0.014, 0.028, 0.46 * fade).color,
+                                      RGBA(0.01, 0.014, 0.028, 0.46 * fade).color,
+                                      RGBA(0.01, 0.014, 0.028, 0).color]),
+                    startPoint: CGPoint(x: 0, y: bandTop),
+                    endPoint: CGPoint(x: 0, y: bandTop + bandH)))
+        let scale = 1.0 - 0.035 * Ease.inOutCubic(exitK)
 
-        // Soft light pooled behind each word so the cable letters stay legible over album art.
+        // Soft light pooled behind each word so the snake letters stay legible over the pit.
         for w in line.words {
             let pre = smoothstep(w.start - 0.62, w.start - 0.35, t)
             let lit = smoothstep(w.start - 0.05, w.start + 0.25, t)
@@ -397,8 +661,8 @@ struct CablesStyle: LyricStyle {
                                  y: lineCenter.y + (w.center.y - lineCenter.y) * scale + lineShift)
             let radius = max(w.width * 0.66 * scale, w.cell * 7)
             ctx.fill(Self.disc(center, radius),
-                     with: .radialGradient(Gradient(colors: [hot.alpha(0.11 * halo).color,
-                                                             hot.alpha(0.035 * halo).color, .clear]),
+                     with: .radialGradient(Gradient(colors: [RGBA(0, 0, 0, 0.44 * halo).color,
+                                                             RGBA(0, 0, 0, 0.18 * halo).color, .clear]),
                                            center: center, startRadius: 0, endRadius: radius))
         }
         _ = cold
@@ -412,10 +676,6 @@ struct CablesStyle: LyricStyle {
                 (1 - smoothstep(max(w.end, w.start + 0.14) - 0.03, max(w.end, w.start + 0.14) + 0.25, t))
             let wordFade = appear * fade
             let cell = w.cell * scale
-            let wordCX = lineCenter.x + (w.center.x - lineCenter.x) * scale
-            let wordCY = lineCenter.y + (w.center.y - lineCenter.y) * scale + lineShift
-            let origin = CGPoint(x: wordCX - w.width * scale / 2, y: wordCY - w.height * scale / 2)
-
             // Local transform: map stored target coordinates into the current line transform.
             func tx(_ q: CGPoint) -> CGPoint {
                 let rx = lineCenter.x + (q.x - lineCenter.x) * scale
@@ -423,9 +683,9 @@ struct CablesStyle: LyricStyle {
                 return CGPoint(x: rx, y: ry)
             }
 
-            let baseCol = cold.mix(c.text, 0.35 + 0.65 * lit)
-            let cableCol = baseCol.mix(hot, 0.18 + 0.36 * active)
+            let palette = Self.snakePalette(env)
             let glowCol = hot.mix(c.text, 0.10 + 0.28 * lit)
+            let tongueCol = hot.hueShifted(-0.12).saturated(0.76, value: 1).mix(RGBA(1.0, 0.30, 0.42), 0.38)
 
             for run in w.runs {
                 let local = clamp01((t - base - run.delay) / Self.assemblyTime)
@@ -446,61 +706,65 @@ struct CablesStyle: LyricStyle {
                 let cp1 = CGPoint(x: c1.x, y: c1.y + sag + swayY)
                 let cp2 = CGPoint(x: c2.x, y: c2.y - sag + swayY)
 
-                var path = Path()
-                path.move(to: start)
-                path.addCurve(to: end, control1: cp1, control2: cp2)
-
                 let wK = run.width * (0.72 + 0.28 * progress) * max(scale, 0.5)
+                let snakeBase = palette[run.colorSlot % palette.count]
+                    .mix(hot, 0.08 + 0.16 * lit + 0.18 * active)
+                    .mix(cold, 0.06)
+                let bodyCol = snakeBase.mix(white, 0.04 + 0.14 * lit + 0.08 * active)
+                let highlight = bodyCol.mix(white, 0.28)
                 let glowA = (0.07 + 0.20 * lit + 0.12 * active) * wordFade * (0.35 + 0.65 * progress)
-                // A dark jacket and cool under-glow give depth on bright album art.
-                ctx.stroke(path, with: .color(RGBA(0, 0, 0, 0.34 * wordFade).color),
-                           style: StrokeStyle(lineWidth: wK + 2.2, lineCap: .round))
-                ctx.stroke(path, with: .color(glowCol.alpha(glowA).color),
-                           style: StrokeStyle(lineWidth: wK * 3.1, lineCap: .round))
-                ctx.stroke(path, with: .color(cableCol.alpha((0.50 + 0.50 * progress) * wordFade).color),
-                           style: StrokeStyle(lineWidth: wK, lineCap: .round))
-                ctx.stroke(path, with: .color(white.alpha((0.22 + 0.34 * lit + 0.16 * active) * wordFade).color),
-                           style: StrokeStyle(lineWidth: max(0.55, wK * 0.27), lineCap: .round))
-                if !calm && wK > 0.9 {
-                    ctx.stroke(path, with: .color(RGBA(0.02, 0.03, 0.05, 0.36 * wordFade).color),
-                               style: StrokeStyle(lineWidth: wK * 0.48, lineCap: .butt,
-                                                  dash: [wK * 0.48, wK * 0.72],
-                                                  dashPhase: run.seed + t * 0.6))
+
+                // Slither: a big travelling sine wave while the snake is still loose in the pit,
+                // settling to a tiny living quiver once it has straightened into the letter stroke.
+                let slitherAmp = (1 - progress) * cell * (calm ? 0.16 : 0.46)
+                    + progress * cell * (calm ? 0.012 : 0.034)
+                let waves = 1.45 + 0.75 * (0.5 + 0.5 * sin(run.seed * 1.7))
+                let snake = Self.snakeShape(start: start, c1: cp1, c2: cp2, end: end, width: wK,
+                                            steps: calm ? 10 : 15, phase: run.seed, time: t,
+                                            waveAmp: slitherAmp, waves: waves,
+                                            waveSpeed: 3.0 + 1.4 * (0.5 + 0.5 * cos(run.seed)))
+
+                // Dark outline, soft glow, tapered body, dorsal highlight, then snake bands.
+                ctx.stroke(snake.ribbon, with: .color(RGBA(0, 0, 0, 0.42 * wordFade).color),
+                           style: StrokeStyle(lineWidth: max(1.0, wK * 0.20), lineJoin: .round))
+                ctx.stroke(snake.center, with: .color(glowCol.alpha(glowA).color),
+                           style: StrokeStyle(lineWidth: wK * 3.0, lineCap: .round, lineJoin: .round))
+                ctx.fill(snake.ribbon, with: .color(bodyCol.alpha((0.74 + 0.26 * progress) * wordFade).color))
+                ctx.stroke(snake.center,
+                           with: .color(highlight.alpha((0.16 + 0.18 * lit + 0.10 * active) * wordFade).color),
+                           style: StrokeStyle(lineWidth: max(0.55, wK * 0.20), lineCap: .round, lineJoin: .round))
+                if wK > 0.75 {
+                    // Dark cross-bands and bright scale spots make the stroke read as living skin.
+                    ctx.stroke(snake.center, with: .color(RGBA(0.02, 0.02, 0.035, 0.28 * wordFade).color),
+                               style: StrokeStyle(lineWidth: max(0.55, wK * 0.58), lineCap: .butt,
+                                                  dash: [max(1.0, wK * 0.42), max(1.2, wK * 0.86)],
+                                                  dashPhase: -(run.seed + t * (calm ? 0 : 1.35))))
+                    ctx.stroke(snake.center, with: .color(highlight.alpha(0.22 * wordFade).color),
+                               style: StrokeStyle(lineWidth: max(0.42, wK * 0.24), lineCap: .round,
+                                                  dash: [max(0.55, wK * 0.12), max(1.8, wK * 1.10)],
+                                                  dashPhase: -(run.seed * 2.1 + t * (calm ? 0 : 0.85))))
                 }
-                // Sparks right as the strand locks into its letter stroke.
+
+                // Rounded head, slit eyes and a forked tongue flicking as the snake works into place.
+                let flick = calm ? 0.22 : pow(max(0, sin(t * (5.2 + 0.8 * cos(run.seed)) + run.seed * 2.7)), 2.2)
+                let headAlpha = (0.72 + 0.28 * progress) * wordFade
+                Self.drawSnakeHead(&ctx, at: snake.head, tangent: snake.headTangent, width: wK * 1.22,
+                                   body: bodyCol, highlight: highlight, tongue: tongueCol, white: white,
+                                   alpha: headAlpha, time: t, phase: run.seed, flick: flick,
+                                   detail: wK > 0.85 * max(u, 0.45))
+
+                // Sparks right as the snake locks into its letter stroke.
                 let lockAge = t - (base + run.delay + Self.assemblyTime)
                 if !calm, lockAge > 0, lockAge < 0.42 {
                     let s = sin(clamp01(lockAge / 0.42) * .pi)
-                    let sparkCenter = Self.mixP(start, end, 0.5)
+                    let mid = snake.samples[snake.samples.count / 2].point
                     for k in 0..<4 {
                         let angle = run.seed + Double(k) * 1.9 + lockAge * 4
                         let reach = (2.5 + Double(k) * 2.2) * u * (1 + lockAge * 2.2)
-                        let sp = CGPoint(x: sparkCenter.x + cos(angle) * reach * 2.1,
-                                         y: sparkCenter.y + sin(angle) * reach * 1.4)
+                        let sp = CGPoint(x: mid.x + cos(angle) * reach * 2.1,
+                                         y: mid.y + sin(angle) * reach * 1.4)
                         ctx.fill(Self.disc(sp, max(0.5, (1.35 - Double(k) * 0.16) * u)),
                                  with: .color(glowCol.mix(white, 0.55).alpha(0.86 * s * wordFade).color))
-                    }
-                }
-            }
-
-            // Pressure clamps and a compact plug at each end of the word once it is assembled.
-            if lit > 0.02 && exitK < 0.7 {
-                let clampAlpha = lit * fade * (1 - exitK)
-                let left = CGPoint(x: origin.x - cell * 1.0, y: wordCY)
-                let right = CGPoint(x: origin.x + w.width * scale + cell * 1.0, y: wordCY)
-                for (side, point) in [(0, left), (1, right)] {
-                    let cw = cell * 2.1, ch = cell * 2.7
-                    let rect = CGRect(x: point.x - cw / 2, y: point.y - ch / 2, width: cw, height: ch)
-                    let pth = Path(roundedRect: rect, cornerRadius: cell * 0.52)
-                    ctx.fill(pth, with: .color(RGBA(0.04, 0.06, 0.08, 0.92 * clampAlpha).color))
-                    ctx.stroke(pth, with: .color(hot.mix(c.text, 0.35).alpha(0.72 * clampAlpha).color),
-                               lineWidth: max(0.72, cell * 0.12))
-                    for k in 0..<2 {
-                        let py = rect.minY + rect.height * (k == 0 ? 0.31 : 0.69)
-                        let pr = max(0.8, cell * 0.15)
-                        let px = point.x + (side == 0 ? -cw * 0.18 : cw * 0.18)
-                        ctx.fill(Self.disc(CGPoint(x: px, y: py), pr),
-                                 with: .color(hot.mix(white, 0.2).alpha(0.88 * clampAlpha).color))
                     }
                 }
             }

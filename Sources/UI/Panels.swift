@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum TopPanel: String, CaseIterable, Identifiable {
-    case size = "Size", font = "Font", lockScreen = "Lock Screen", colors = "Colors", lyrics = "Live Lyrics"
+    case size = "Size", font = "Font", lockScreen = "Lock Screen", colors = "Colors", lyrics = "Live Lyrics", frameRate = "Frame Rate"
     var id: String { rawValue }
 }
 
@@ -58,6 +58,38 @@ struct FontPanel: View {
                 }
             }
             Text("Phone-screen styles always use the system font.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct FrameRatePanel: View {
+    @ObservedObject var s = AppSettings.shared
+    private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+
+    var body: some View {
+        PanelCard {
+            Text("Frame Rate").font(.headline)
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(FrameRateLimit.allCases) { rate in
+                    Button { s.frameRateLimit = rate } label: {
+                        HStack(spacing: 4) {
+                            Text(rate.title)
+                            Spacer(minLength: 0)
+                            if s.frameRateLimit == rate {
+                                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                            }
+                        }
+                        .font(.callout.weight(.medium))
+                        .padding(.horizontal, 9).padding(.vertical, 7)
+                        .background(s.frameRateLimit == rate ? Color.white.opacity(0.14) : Color.white.opacity(0.05),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text(s.frameRateLimit.detail).font(.caption).foregroundStyle(.secondary)
+            Text("Higher rates use more CPU and GPU.").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

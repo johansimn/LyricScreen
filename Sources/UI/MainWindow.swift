@@ -228,6 +228,7 @@ struct MainView: View {
         case .lockScreen: LockScreenPanel(lockScreenAvailable: lockScreenAvailable)
         case .colors: ColorsPanel()
         case .lyrics: LiveLyricsPanel()
+        case .frameRate: FrameRatePanel()
         }
     }
 

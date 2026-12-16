@@ -87,12 +87,12 @@ class _StylesScreenState extends State<StylesScreen> with SingleTickerProviderSt
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Styles', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
-                          Text('All 35 styles · live preview uses the current album palette', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                          const Text('Styles', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
+                          Text('All ${StyleID.values.length} styles · live preview uses the current album palette', style: const TextStyle(fontSize: 12, color: Colors.white60)),
                         ],
                       ),
                     ),

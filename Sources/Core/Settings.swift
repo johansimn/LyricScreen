@@ -8,7 +8,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
     case messages, money, map, japanMap, notifications
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
     case liquidGlass, halo, spatial
-    case construction, cables, hyperspace, flame, origami, mosaic
+    case construction, cables, hyperspace, flame, origami, mosaic, djBooth, darts, cooking
 
     var id: String { rawValue }
 
@@ -44,11 +44,14 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .halo: return "Halo"
         case .spatial: return "Spatial"
         case .construction: return "Construction"
-        case .cables: return "Cables"
+        case .cables: return "Snakes"
         case .hyperspace: return "Hyperspace"
         case .flame: return "Flame"
         case .origami: return "Origami"
         case .mosaic: return "Mosaic"
+        case .djBooth: return "DJ Booth"
+        case .darts: return "Darts"
+        case .cooking: return "Cooking"
         }
     }
 
@@ -59,7 +62,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .messages, .money, .map, .japanMap, .notifications: return "Phone Screens"
         case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
              .liquidGlass, .halo, .spatial: return "Visualizers"
-        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic: return "Showpieces"
+        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .cooking: return "Showpieces"
         }
     }
 
@@ -73,7 +76,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .codestyleVisual: return "Codestyle, with icons."
         case .branches: return "A line grows, and each word lights a node on it."
         case .web: return "Each line spun into a web, one strand per word."
-        case .constellation: return "Each line traced across the sky, star by star."
+        case .constellation: return "Real constellations turn across the night sky while each lyric line lights in turn."
         case .messages: return "The song as a message thread, a bubble per line."
         case .typeset: return "Lyrics build one word at a time in a centered block of type."
         case .typesetInverted: return "Light album-colored type on a dark canvas."
@@ -81,10 +84,10 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .money: return "The song as a run of payments, one per line."
         case .map: return "A night walk through the city, with a pin for every lyric line."
         case .notifications: return "Lines arrive as notifications, stacks and widgets."
-        case .aurora: return "Northern lights in the album's colours, surging on every sung word."
+        case .aurora: return "Multi-colour northern lights that surge and ripple on every sung word."
         case .ink: return "Each word blooms as a drop of ink that bleeds into the page."
         case .neon: return "Glass tubes bent into the words, striking on with a flicker as they're sung."
-        case .matrix: return "A departures board of LEDs that flips to each new line."
+        case .matrix: return "A split-flap departures board where real flights flip to each lyric line."
         case .vinyl: return "The lyrics ride a record's groove and light as they pass under the needle."
         case .stardust: return "Words condense out of drifting dust and blow away after."
         case .prism: return "Each word waits split into spectrum and converges into white light when sung."
@@ -94,12 +97,15 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .liquidGlass: return "A liquid-glass lens glides from word to word, magnifying each one as it lights."
         case .halo: return "Living ribbons of coloured light circle each word as it's sung."
         case .spatial: return "Glass word tiles float on a shelf and the sung word lifts into focus."
-        case .construction: return "Buildings rise from the blueprint and window lights draw each word."
-        case .cables: return "Tangled cables unwind and route themselves into glowing letters."
+        case .construction: return "A neon-lit building site where towers rise and window lights draw each word."
+        case .cables: return "A pit of snakes slither together into glowing letters."
         case .hyperspace: return "Turns through a wormhole bring every new word to the front."
         case .flame: return "White-hot flame letters burn bright and surge with the beat."
         case .origami: return "Folded paper facets unfold into sculptural words."
         case .mosaic: return "Glass tiles swirl together into bright mosaic words."
+        case .djBooth: return "A live DJ booth, club lights and a jumping crowd while the lyrics roll past."
+        case .darts: return "Giant lyric darts fly into a dartboard, hitting the bullseye and every corner of the board."
+        case .cooking: return "Season, sear, slice and plate a full steak dinner as the lyrics cook along."
         }
     }
 
@@ -155,6 +161,53 @@ enum LyricFont: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Frame-rate cap for every stage. The list follows common display refresh rates, with an
+/// uncapped option last.
+enum FrameRateLimit: String, CaseIterable, Identifiable, Sendable {
+    case fps30 = "30"
+    case fps60 = "60"
+    case fps75 = "75"
+    case fps90 = "90"
+    case fps120 = "120"
+    case fps144 = "144"
+    case fps165 = "165"
+    case fps180 = "180"
+    case fps240 = "240"
+    case fps360 = "360"
+    case fps480 = "480"
+    case infinite = "infinite"
+
+    var id: String { rawValue }
+    var fps: Float? {
+        switch self {
+        case .fps30: return 30
+        case .fps60: return 60
+        case .fps75: return 75
+        case .fps90: return 90
+        case .fps120: return 120
+        case .fps144: return 144
+        case .fps165: return 165
+        case .fps180: return 180
+        case .fps240: return 240
+        case .fps360: return 360
+        case .fps480: return 480
+        case .infinite: return nil
+        }
+    }
+
+    var title: String {
+        if let fps { return "\(Int(fps)) fps" }
+        return "Infinite"
+    }
+
+    var detail: String {
+        if let fps {
+            return "Cap the stage at \(Int(fps)) fps, up to your display's refresh rate."
+        }
+        return "Use your display's full refresh rate, with no software cap."
+    }
+}
+
 /// UserDefaults-backed settings, observable from SwiftUI.
 @MainActor
 final class AppSettings: ObservableObject {
@@ -166,6 +219,7 @@ final class AppSettings: ObservableObject {
             "enabled": true,
             "style": StyleID.visual.rawValue,
             "pinned": [StyleID.visual.rawValue, StyleID.messages.rawValue],
+            "frameRateLimit": FrameRateLimit.infinite.rawValue,
             "textScale": 1.0,
             "font": LyricFont.sfPro.rawValue,
             "showWhileUnlocked": false,
@@ -187,6 +241,7 @@ final class AppSettings: ObservableObject {
 
     @Published var enabled = true { didSet { d.set(enabled, forKey: "enabled") } }
     @Published var style: StyleID = .visual { didSet { d.set(style.rawValue, forKey: "style") } }
+    @Published var frameRateLimit: FrameRateLimit = .infinite { didSet { d.set(frameRateLimit.rawValue, forKey: "frameRateLimit") } }
     @Published var pinned: [StyleID] = [] { didSet { d.set(pinned.map(\.rawValue), forKey: "pinned") } }
     @Published var textScale: Double = 1 { didSet { d.set(textScale, forKey: "textScale") } }
     @Published var font: LyricFont = .sfPro { didSet { d.set(font.rawValue, forKey: "font") } }
@@ -226,6 +281,7 @@ final class AppSettings: ObservableObject {
     private func load() {
         enabled = d.bool(forKey: "enabled")
         style = StyleID(rawValue: d.string(forKey: "style") ?? "") ?? .visual
+        frameRateLimit = FrameRateLimit(rawValue: d.string(forKey: "frameRateLimit") ?? "") ?? .infinite
         pinned = (d.stringArray(forKey: "pinned") ?? []).compactMap(StyleID.init(rawValue:))
         textScale = d.double(forKey: "textScale")
         font = LyricFont(rawValue: d.string(forKey: "font") ?? "") ?? .sfPro

@@ -2,7 +2,7 @@
 
 Word-by-word lyrics of whatever you play in **Spotify** or **Apple Music** — in **full-screen
 desktop mode**, **floating on your desktop**, or **over your Mac's lock screen** — each word
-lighting up as it's sung, in 35 styles across 5 families, with local on-device lyric generation
+lighting up as it's sung, in 38 styles across 5 families, with local on-device lyric generation
 for tracks that LRCLIB does not have timed lyrics for.
 
 ![LyricScreen word-by-word lyrics on the macOS lock screen in Visual style](docs/media/lyricscreen-hero.png)
@@ -32,22 +32,29 @@ You need **macOS 26 (Tahoe) or newer** and **Spotify** or **Apple Music**.
    paid Apple developer account. Click Done, open **System Settings → Privacy & Security**, scroll
    down and click **Open Anyway** next to LyricScreen. You only do this once.
 
-## Mobile (Android and iOS)
+## Phone and desktop (Android, iOS, Windows, Linux)
 
-A Flutter companion app lives in [`mobile/`](mobile/README.md). It adapts all 35 styles for phones,
-with word-by-word demo playback, LRCLIB search and cache, line-to-word timing, True Match /
-Vibrant / True Whites & Blacks album palettes with the same readability floor, and Battery Saver /
-Balanced / Maximum playback quality tiers.
+A Flutter companion app lives in [`mobile/`](mobile/README.md). It matches the Mac app's style
+catalog 1:1: the same 38 styles in the same order, titles, families, descriptions and backdrops,
+including the new DJ Booth, Darts and Cooking Showpieces and the Snakes (Cables) title. It has
+word-by-word demo playback, LRCLIB search and cache, line-to-word timing, True Match / Vibrant /
+True Whites & Blacks album palettes with the same readability floor, and Battery Saver / Balanced /
+Maximum playback quality tiers.
 
-- **Android:** the debug APK builds and 81 tests pass. Build it with
-  `cd mobile && flutter build apk --debug`.
+- **Android:** release APK builds and 84 tests pass. Build it with
+  `cd mobile && flutter build apk --release`.
+- **Windows and Linux:** Flutter desktop projects are included with LyricScreen titles and desktop
+  window sizes, and the GitHub Actions workflow builds both release bundles on Windows and Linux.
+  Build locally with `flutter build windows --release` or `flutter build linux --release` on that
+  system.
 - **iOS:** the Flutter iOS project is included, but it was not built here because this Mac has no
   full Xcode. Build it on a Mac with Xcode: `cd mobile && flutter build ios --no-codesign`.
 - **Platform limits:** iOS cannot draw over other apps or capture Spotify/Apple Music audio.
-  Android system media sync is not enabled yet. The mobile app is a standalone lyric player and
-  LRCLIB browser, not a system-wide overlay.
+  Android, Windows and Linux do not have system-wide overlay or media-control sync in this build.
+  The cross-platform app is a standalone lyric player and LRCLIB browser, while the Mac app keeps
+  the lock-screen overlay, Core Audio tap, speech generation and Apple Events player sync.
 
-See [`mobile/README.md`](mobile/README.md) for the full feature list and tests.
+See [`mobile/README.md`](mobile/README.md) for the full feature list, tests and build commands.
 
 ## Using it
 
@@ -72,7 +79,7 @@ See [`mobile/README.md`](mobile/README.md) for the full feature list and tests.
 
 ![LyricScreen studio window, Audio Sync status popover, and Live Lyrics settings](docs/media/lyricscreen-window-and-sync.png)
 
-## The 35 styles
+## The 38 styles
 
 | Family | Styles |
 |---|---|
@@ -80,7 +87,7 @@ See [`mobile/README.md`](mobile/README.md) for the full feature list and tests.
 | Motion scenes (7) | Codestyle, Codestyle Visual, Branches, Web, Constellation, Typeset, Typeset Inverted |
 | Phone screens (5) | Messages, Money, Map, Japan 3D (Metal Osaka relief), Notifications |
 | Visualizers (13) | Aurora, Ink, Neon, Dot Matrix, Vinyl, Stardust, Prism, Rain, Orbit, Scope, Liquid Glass, Halo, Spatial |
-| Showpieces (6) | Construction, Cables, Hyperspace, Flame, Origami, Mosaic |
+| Showpieces (9) | Construction, Snakes, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts, Cooking |
 
 ![LyricScreen Kinetic Type, Motion Scenes, and Phone Screens style gallery](docs/media/lyricscreen-styles-kinetic-motion-phone.png)
 
@@ -89,13 +96,16 @@ See [`mobile/README.md`](mobile/README.md) for the full feature list and tests.
 The newest Visualizers are **Liquid Glass**, a magnifying capsule of glass that rides the line and
 settles on each word as it lights; **Halo**, living multi-colour ribbons that circle each sung word;
 and **Spatial**, floating glass word tiles where the sung word lifts into focus like an Apple TV row.
-The **Showpieces** family adds six full-stage effects: **Construction** raises buildings and lights
-their windows into letters, **Cables** untangles and routes glowing wires into words,
-**Hyperspace** flies through a wormhole with each new word large at the centre, **Flame** burns
-white-hot letters that surge with the beat, **Origami** unfolds folded-paper facets and folds finished
-lines into a crane, and **Mosaic** swirls glass tiles into each word. **Constellation**, **Web**,
-**Dot Matrix**, **Stardust**, **Ink**, **Aurora** and **Orbit** are rebuilt with deeper lighting,
-motion and line hand-offs.
+The **Showpieces** family has nine full-stage effects: **Construction** raises buildings and lights
+their windows into letters, **Snakes** (Cables) slithers glowing snakes into words, **Hyperspace**
+flies through a wormhole with each new word large at the centre, **Flame** burns white-hot letters
+that surge with the beat, **Origami** unfolds folded-paper facets and folds finished lines into a
+crane, and **Mosaic** swirls glass tiles into each word. **DJ Booth** puts the lyrics on a backlit
+screen above a live DJ, decks, lights and a jumping club crowd; **Darts** sends a giant lyric dart
+arcing into a 20-sector dartboard with score pops and stuck markers; **Cooking** follows a full
+steak dinner from seasoning and searing to slicing, plating and serving with wine and candlelight.
+**Constellation**, **Web**, **Dot Matrix**, **Stardust**, **Ink**, **Aurora** and **Orbit** are
+rebuilt with deeper lighting, motion and line hand-offs.
 
 The window previews every style with sample text, so you can browse with no
 music playing. With **Match the album cover** on, the window's stage and tiles use the same album

@@ -221,21 +221,104 @@ struct DistrictGeography: Sendable {
             let tone = 0.105 + Double(i) * 0.012
             fill(path, CGColor(red: tone, green: tone + 0.028, blue: tone + 0.065, alpha: 1))
         }
-        fill(areas[0], color(0x28413D))
-        fill(areas[1], color(0x1B4057))
+        // Faint metre grid under the city, like a surveyed base map.
+        bitmap.setStrokeColor(color(0x9AB9D8, alpha: 0.055))
+        bitmap.setLineWidth(0.55)
+        var gridPos = -basemapExtent
+        while gridPos <= basemapExtent {
+            bitmap.move(to: CGPoint(x: gridPos, y: -basemapExtent))
+            bitmap.addLine(to: CGPoint(x: gridPos, y: basemapExtent))
+            bitmap.move(to: CGPoint(x: -basemapExtent, y: gridPos))
+            bitmap.addLine(to: CGPoint(x: basemapExtent, y: gridPos))
+            gridPos += 86
+        }
+        bitmap.strokePath()
+
+        // Parks: fill, soft inner edge, scattered tree canopies.
+        fill(areas[0], color(0x27423A))
+        stroke(areas[0], color(0x537A62, alpha: 0.72), 2.2)
+        bitmap.saveGState()
+        bitmap.addPath(areas[0].cgPath)
+        bitmap.clip()
+        var treeSeed: UInt64 = 0x5EED_1234
+        func nextRand() -> Double {
+            treeSeed = treeSeed &* 6364136223846793005 &+ 1442695040888963407
+            return Double((treeSeed >> 11) & 0x1FFF_FFFF) / Double(0x2000_0000)
+        }
+        for _ in 0..<520 {
+            let tx = -basemapExtent + nextRand() * 2 * basemapExtent
+            let ty = -basemapExtent + nextRand() * 2 * basemapExtent
+            let r = 2.4 + nextRand() * 5.6
+            let light = nextRand() > 0.55
+            bitmap.setFillColor(light ? color(0x406B4F, alpha: 0.65) : color(0x1E342C, alpha: 0.72))
+            bitmap.fillEllipse(in: CGRect(x: tx - r, y: ty - r, width: r * 2, height: r * 2))
+        }
+        bitmap.restoreGState()
+
+        // Water: shoreline, deep fill, clipped ripple lines.
+        fill(areas[1], color(0x173B52))
+        stroke(areas[1], color(0x4E87A2, alpha: 0.78), 2.4)
+        bitmap.saveGState()
+        bitmap.addPath(areas[1].cgPath)
+        bitmap.clip()
+        for (i, yy) in stride(from: -basemapExtent, through: basemapExtent, by: 15.0).enumerated() {
+            bitmap.setStrokeColor(i % 3 == 0 ? color(0x93C6DC, alpha: 0.26) : color(0x69A8C5, alpha: 0.15))
+            bitmap.setLineWidth(i % 3 == 0 ? 1.3 : 0.8)
+            bitmap.move(to: CGPoint(x: -basemapExtent, y: yy))
+            var xx = -basemapExtent
+            while xx <= basemapExtent {
+                let wave = sin((xx + yy * 0.45) / 21.0) * 3.0
+                bitmap.addLine(to: CGPoint(x: xx, y: yy + wave))
+                xx += 26
+            }
+            bitmap.strokePath()
+        }
+        bitmap.restoreGState()
+
+        // Major road with sidewalks, casing, fill and lane dashes.
+        stroke(roads[7], color(0x0E1722), 16.5)
+        stroke(roads[7], color(0x56697A, alpha: 0.85), 13.8)
         stroke(roads[7], color(0x2E5367), 11)
+        bitmap.setLineDash(phase: 0, lengths: [5.5, 6.0])
+        stroke(roads[7], color(0xD3DFEA, alpha: 0.38), 0.9)
+        bitmap.setLineDash(phase: 0, lengths: [])
         let widths: [Double] = [1.15, 2.8, 5.4, 7.9, 10.2, 13.7]
         let inks: [UInt32] = [0x4A5967, 0x3D4B5D, 0x455362, 0x535B68, 0x655F67, 0x73666C]
-        for (i, width) in widths.enumerated() { stroke(roads[i], color(0x141C28), width + 1.15) }
+        for (i, width) in widths.enumerated() { stroke(roads[i], color(0x0C131D), width + 3.0) }
+        for (i, width) in widths.enumerated() { stroke(roads[i], color(0x3C4A5B, alpha: 0.85), width + 1.35) }
         for (i, width) in widths.enumerated() { stroke(roads[i], color(inks[i]), width) }
+        // Lane markings on the widest streets.
+        bitmap.setLineDash(phase: 0, lengths: [3.6, 6.2])
+        for i in 3..<widths.count { stroke(roads[i], color(0xD9E3EE, alpha: 0.25), 0.62) }
         bitmap.setLineDash(phase: 0, lengths: [2.5, 4])
-        stroke(roads[6], color(0x8B778B, alpha: 0.7), 1.9)
+        stroke(roads[6], color(0x9C86A0, alpha: 0.78), 1.9)
         bitmap.setLineDash(phase: 0, lengths: [])
-        for (path, ink) in zip(buildings, [UInt32(0x333F50), 0x374858, 0x465669]) {
-            fill(path, color(ink))
-            stroke(path, color(0x647083, alpha: 0.65), 0.9)
+
+        // Building blocks, roof edge highlights and clipped diagonal roof hatching.
+        let buildingInks: [UInt32] = [0x333F50, 0x374858, 0x465669]
+        let allBuildings = CGMutablePath()
+        for (i, path) in buildings.enumerated() {
+            fill(path, color(buildingInks[min(i, buildingInks.count - 1)]))
+            stroke(path, color(0x8493A6, alpha: 0.68), 1.15)
+            allBuildings.addPath(path.cgPath)
         }
-        fill(Path(roundedRect: CGRect(x: -36, y: -23, width: 72, height: 46), cornerRadius: 6), color(0x587083))
+        bitmap.saveGState()
+        bitmap.addPath(allBuildings)
+        bitmap.clip()
+        bitmap.setStrokeColor(color(0xB4C6D8, alpha: 0.10))
+        bitmap.setLineWidth(0.7)
+        var hatch = -basemapExtent * 1.6
+        while hatch <= basemapExtent * 1.6 {
+            bitmap.move(to: CGPoint(x: hatch, y: -basemapExtent))
+            bitmap.addLine(to: CGPoint(x: hatch + basemapExtent * 2, y: basemapExtent))
+            hatch += 11.5
+        }
+        bitmap.strokePath()
+        bitmap.restoreGState()
+        // Subtle district centre plate.
+        let block = Path(roundedRect: CGRect(x: -36, y: -23, width: 72, height: 46), cornerRadius: 6)
+        fill(block, color(0x4B6377))
+        stroke(block, color(0xB7D3E6, alpha: 0.55), 1.1)
         return bitmap.makeImage()
     }
 
@@ -403,15 +486,41 @@ struct DistrictTerrainLayer: View {
         let upcoming = city.trail(from: walk.progress, to: goal)
         let travelled = city.trail(from: walk.recentStart, to: walk.progress)
         let extended = city.trail(from: walk.recentStart, to: goal)
-        // Draw the active route in the navigation overlay so rooftops cannot cover it.
-        ctx.stroke(extended, with: .color(PhoneKit.color(0x101A24, 0.88)),
-                   style: StrokeStyle(lineWidth: 9 * s, lineCap: .round, lineJoin: .round))
-        ctx.stroke(upcoming, with: .color(PhoneKit.color(0x9CDEFF, 0.95)),
-                   style: StrokeStyle(lineWidth: 4 * s, lineCap: .round, lineJoin: .round, dash: [0.1 * s, 9 * s]))
-        ctx.stroke(travelled, with: .color(MapStyle.route.alpha(0.23).color),
-                   style: StrokeStyle(lineWidth: 16 * s, lineCap: .round, lineJoin: .round))
+        let flow = walk.time
+        // Draw the active route in the navigation overlay so rooftops cannot cover it. The path
+        // gets a wide glow, dark casing, bright core and animated flow markings.
+        ctx.drawLayer { glow in
+            glow.blendMode = .plusLighter
+            glow.addFilter(.blur(radius: 5 * s))
+            glow.stroke(extended, with: .color(MapStyle.route.alpha(0.35).color),
+                        style: StrokeStyle(lineWidth: 14 * s, lineCap: .round, lineJoin: .round))
+        }
+        ctx.stroke(extended, with: .color(PhoneKit.color(0x0B151F, 0.92)),
+                   style: StrokeStyle(lineWidth: 11.5 * s, lineCap: .round, lineJoin: .round))
+        ctx.stroke(extended, with: .color(PhoneKit.color(0x2A536C, 0.90)),
+                   style: StrokeStyle(lineWidth: 7.4 * s, lineCap: .round, lineJoin: .round))
+        // Upcoming leg: dotted light over a darker casing, moving toward the next stop.
+        ctx.stroke(upcoming, with: .color(PhoneKit.color(0x102838, 0.80)),
+                   style: StrokeStyle(lineWidth: 7.6 * s, lineCap: .round, lineJoin: .round))
+        ctx.stroke(upcoming, with: .color(PhoneKit.color(0x9CDEFF, 0.30)),
+                   style: StrokeStyle(lineWidth: 10 * s, lineCap: .round, lineJoin: .round))
+        ctx.stroke(upcoming, with: .color(PhoneKit.color(0xC8EEFF, 0.98)),
+                   style: StrokeStyle(lineWidth: 3.6 * s, lineCap: .round, lineJoin: .round,
+                                      dash: [0.1 * s, 9.0 * s], dashPhase: -flow * 14 * s))
+        // Travelled leg: broad glow, casing, solid route line, hot centre line and flow dashes.
+        ctx.stroke(travelled, with: .color(MapStyle.route.alpha(0.24).color),
+                   style: StrokeStyle(lineWidth: 17 * s, lineCap: .round, lineJoin: .round))
+        ctx.stroke(travelled, with: .color(PhoneKit.color(0x082638, 0.95)),
+                   style: StrokeStyle(lineWidth: 8.8 * s, lineCap: .round, lineJoin: .round))
         ctx.stroke(travelled, with: .color(MapStyle.route.color),
-                   style: StrokeStyle(lineWidth: 5.5 * s, lineCap: .round, lineJoin: .round))
+                   style: StrokeStyle(lineWidth: 5.6 * s, lineCap: .round, lineJoin: .round))
+        ctx.stroke(travelled, with: .color(PhoneKit.color(0xCBEEFF, 0.72)),
+                   style: StrokeStyle(lineWidth: 1.5 * s, lineCap: .round, lineJoin: .round))
+        if !reduceMotion {
+            ctx.stroke(travelled, with: .color(.white.opacity(0.80)),
+                       style: StrokeStyle(lineWidth: 2.1 * s, lineCap: .round, lineJoin: .round,
+                                          dash: [4.5 * s, 28 * s], dashPhase: -flow * 34 * s))
+        }
     }
 
     private func placeLabel(_ name: String, anchor p: CGPoint, bounds: CGRect, scale: Double,
