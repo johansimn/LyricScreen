@@ -42,13 +42,32 @@ https://github.com/user-attachments/assets/48319bf4-4bdd-4404-9f36-95e42215ea62
 
 Click any still to open the lossless PNG pack. All twelve images are 3840 × 2160.
 
-| DJ Booth | Darts |
-| --- | --- |
-| <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-dj-booth-4k.jpg" alt="DJ Booth in 4K" width="380" height="214"></a> | <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-darts-4k.jpg" alt="Darts in 4K" width="380" height="214"></a> |
-| **Cooking** | **Flame** |
-| <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-cooking-4k.jpg" alt="Cooking in 4K" width="380" height="214"></a> | <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-flame-4k.jpg" alt="Flame in 4K" width="380" height="214"></a> |
-| **Mosaic** | **Constellation** |
-| <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-mosaic-4k.jpg" alt="Mosaic in 4K" width="380" height="214"></a> | <a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-constellation-4k.jpg" alt="Constellation in 4K" width="380" height="214"></a> |
+<table>
+<tr>
+<th width="50%">DJ Booth</th>
+<th width="50%">Darts</th>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-dj-booth-4k.jpg" alt="DJ Booth in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-darts-4k.jpg" alt="Darts in 4K" width="380" height="214"></a></td>
+</tr>
+<tr>
+<td width="50%"><strong>Cooking</strong></td>
+<td width="50%"><strong>Flame</strong></td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-cooking-4k.jpg" alt="Cooking in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-flame-4k.jpg" alt="Flame in 4K" width="380" height="214"></a></td>
+</tr>
+<tr>
+<td width="50%"><strong>Mosaic</strong></td>
+<td width="50%"><strong>Constellation</strong></td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-mosaic-4k.jpg" alt="Mosaic in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-constellation-4k.jpg" alt="Constellation in 4K" width="380" height="214"></a></td>
+</tr>
+</table>
 
 [Download the lossless PNG pack](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip)
 
