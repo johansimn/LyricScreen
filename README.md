@@ -41,12 +41,12 @@ word-by-word demo playback, LRCLIB search and cache, line-to-word timing, True M
 True Whites & Blacks album palettes with the same readability floor, and Battery Saver / Balanced /
 Maximum playback quality tiers.
 
-- **Android:** release APK builds and 84 tests pass. Build it with
+- **Android:** the release APK builds and 84 tests pass. Get it from the
+  [v1.1.23 release](../../releases/download/v1.1.23/LyricScreen-Android.apk), or build it with
   `cd mobile && flutter build apk --release`.
 - **Windows and Linux:** Flutter desktop projects are included with LyricScreen titles and desktop
-  window sizes, and the GitHub Actions workflow builds both release bundles on Windows and Linux.
-  Build locally with `flutter build windows --release` or `flutter build linux --release` on that
-  system.
+  window sizes. Build them on the target system with `flutter build windows --release` or
+  `flutter build linux --release`; they were not compiled on this Mac.
 - **iOS:** the Flutter iOS project is included, but it was not built here because this Mac has no
   full Xcode. Build it on a Mac with Xcode: `cd mobile && flutter build ios --no-codesign`.
 - **Platform limits:** iOS cannot draw over other apps or capture Spotify/Apple Music audio.

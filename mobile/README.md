@@ -43,8 +43,8 @@ connection.
 |---|---|---|---|
 | Android | `android/` | `flutter build apk` | Standalone player. System overlay and media-control sync are not enabled. |
 | iOS | `ios/` | Not built (no full Xcode here) | Standalone player. Apps cannot draw over other apps or capture audio. |
-| Windows | `windows/` | Built by the GitHub Actions workflow | `LyricScreen.exe`; native runner is not compiled on this Mac. |
-| Linux | `linux/` | Built by the GitHub Actions workflow | `lyricscreen` bundle; native runner is not compiled on this Mac. |
+| Windows | `windows/` | Not built here (run on Windows) | `LyricScreen.exe`; native runner is not compiled on this Mac. |
+| Linux | `linux/` | Not built here (run on Linux) | `lyricscreen` bundle; native runner is not compiled on this Mac. |
 
 The macOS-only lock-screen overlay, Core Audio process tap, local speech generation and Apple
 Events player integration are not part of this cross-platform build. Windows, Linux, Android and
@@ -56,8 +56,8 @@ iOS versions are standalone lyric players and LRCLIB browsers.
   including all 38 styles, the three new Showpiece stages at preview and phone sizes, and reduce
   motion.
 - **Android:** release APK is built from this tree and attached to the GitHub release.
-- **Windows and Linux:** desktop runner projects are included, customised with the LyricScreen name
-  and desktop window sizes, and built on GitHub Actions. They were not compiled in this workspace.
+- **Windows and Linux:** desktop runner projects are included and customised with the LyricScreen
+  name and desktop window sizes. They were not compiled in this workspace.
 - **iOS:** the Flutter iOS project is included, but it was not built here because this Mac has no
   full Xcode. Build it on a Mac with Xcode and CocoaPods.
 - The app was not run on a phone or emulator in this workspace.
@@ -107,8 +107,3 @@ lib/ui/         app shell, live stage, 38 style renderers, gallery, search, sett
 test/           unit and widget tests
 android/ ios/ windows/ linux/   Flutter platform projects
 ```
-
-## GitHub Actions
-
-`.github/workflows/build.yml` runs analysis and tests, then builds release artifacts for Android,
-Windows and Linux and uploads them as workflow artifacts.
