@@ -658,61 +658,46 @@ struct DiagramCard: View {
     let bullets: [DiagramBullet]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            Capsule().fill(accent).frame(width: 250, height: 9)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title)
-                    .font(.system(size: 48, weight: .heavy))
-                    .foregroundStyle(.white)
-                Text(tag)
-                    .font(.system(size: 26, weight: .bold))
-                    .tracking(1.6)
-                    .foregroundStyle(accent)
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 18) {
+                Capsule().fill(accent).frame(width: 180, height: 10)
+                Text(tag).font(.system(size: 40, weight: .bold)).tracking(1.5).foregroundStyle(accent)
+                Spacer()
             }
-            VStack(spacing: 20) {
+            Text(title)
+                .font(.system(size: 78, weight: .heavy))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            VStack(spacing: 16) {
                 ForEach(bullets.indices, id: \.self) { i in
-                    VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .center, spacing: 18) {
+                        Circle().fill(accent).frame(width: 16, height: 16)
                         Text(bullets[i].title)
-                            .font(.system(size: 33, weight: .bold))
+                            .font(.system(size: 56, weight: .bold))
                             .foregroundStyle(.white)
+                            .frame(width: 470, alignment: .leading)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                         Text(bullets[i].text)
-                            .font(.system(size: 25, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.66))
-                            .lineSpacing(5)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .font(.system(size: 46, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.75)
+                        Spacer(minLength: 0)
                     }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 18)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(26)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.05)))
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.055)))
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(36)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 34, style: .continuous).fill(Color(red: 0.07, green: 0.085, blue: 0.15)))
-        .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).stroke(accent.opacity(0.5), lineWidth: 3))
-    }
-}
-
-struct FamilyLegendRow: View {
-    let name: String
-    let styles: String
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: 22) {
-            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(color).frame(width: 20, height: 20)
-            Text(name)
-                .font(.system(size: 29, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 290, alignment: .leading)
-            Text(styles)
-                .font(.system(size: 25, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.68))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
+        .background(RoundedRectangle(cornerRadius: 36, style: .continuous).fill(Color(red: 0.07, green: 0.085, blue: 0.15)))
+        .overlay(RoundedRectangle(cornerRadius: 36, style: .continuous).stroke(accent.opacity(0.55), lineWidth: 4))
     }
 }
 
@@ -723,56 +708,58 @@ struct HowItWorksView: View {
     private let green = Color(red: 0.31, green: 0.90, blue: 0.66)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 46) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("How LyricScreen Works — Audio-Synced Lyrics")
-                    .font(.system(size: 96, weight: .heavy))
+        VStack(alignment: .leading, spacing: 34) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("How LyricScreen Works")
+                    .font(.system(size: 140, weight: .heavy))
                     .foregroundStyle(.white)
-                Text("Zero external servers for your audio. Private lock-screen space. Pure f(t) rendering at up to 120 fps. On-Mac vocal alignment.")
-                    .font(.system(size: 34, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.68))
+                Text("Audio-synced word-by-word lyrics · 38 styles · up to 120 fps on Mac")
+                    .font(.system(size: 50, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
             }
-            HStack(alignment: .top, spacing: 32) {
-                DiagramCard(title: "1. Music & Lyrics", tag: "LRCLIB + ON-DEVICE GEN", accent: cyan, bullets: [
-                    DiagramBullet(title: "Player Polling", text: "Targeted Apple Events to Spotify & Music with midpoint clock smoothing (never launches closed apps)."),
-                    DiagramBullet(title: "LRCLIB + Syllable Timing", text: "Fetches word-timed lyrics from LRCLIB, or estimates per-word timing from line timestamps by syllables."),
-                    DiagramBullet(title: "Live Speech Lyrics", text: "Missing lyrics? On-device SpeechAnalyzer listens to Spotify, Music, or any browser tab live."),
-                ])
-                DiagramCard(title: "2. Vocal Audio Sync", tag: "SUB-FRAME PRECISION", accent: purple, bullets: [
-                    DiagramBullet(title: "Process Audio Tap", text: "Private Core Audio tap isolates only the player's audio stream in memory — nothing saved."),
-                    DiagramBullet(title: "HPSS Vocal Onsets", text: "Harmonic/percussive separation + semitone-band onset curve finds where sung words really start."),
-                    DiagramBullet(title: "Latency & Memory", text: "Smoothly slews clock offsets, remembers per-line lags, and compensates AirPods/AirPlay latency."),
-                ])
-                DiagramCard(title: "3. Pure f(t) Engine", tag: "38 STYLES · 5 FAMILIES", accent: pink, bullets: [
-                    DiagramBullet(title: "Stateless Layout", text: "CoreText widths, SF Symbol matching (NLTagger), and SettledSteps curves computed once off-main-thread."),
-                    DiagramBullet(title: "Album Art Palette", text: "Dominant & vivid artwork colors drive text, highlights, and Full Screen radial backdrops."),
-                    DiagramBullet(title: "120 Hz + Idle Sleep", text: "FrameDriver targets ProMotion 120 fps during motion and sleeps CPU between words."),
-                ])
-                DiagramCard(title: "4. Lock & Full Screen", tag: "LOCK SCREEN SPACE LEVEL 400", accent: green, bullets: [
-                    DiagramBullet(title: "Above Lock Screen", text: "Moves click-through, non-focusing panels into SkyLight NotificationCenter@AtScreenLock space."),
-                    DiagramBullet(title: "Smart Banding", text: "Sits cleanly between the clock and password field, or expands across the whole lock screen."),
-                    DiagramBullet(title: "Full Screen (⌃⌘F)", text: "Edge-to-edge Space beside the MacBook notch with keyboard & trackpad HUD controls."),
-                ])
+            VStack(spacing: 30) {
+                HStack(alignment: .top, spacing: 30) {
+                    DiagramCard(title: "1. Music & Lyrics", tag: "LRCLIB + ON-DEVICE GEN", accent: cyan, bullets: [
+                        DiagramBullet(title: "Player polling", text: "Apple Events with clock smoothing."),
+                        DiagramBullet(title: "LRCLIB + syllables", text: "Word timing from lines when needed."),
+                        DiagramBullet(title: "Live speech", text: "On-device SpeechAnalyzer fills gaps."),
+                    ])
+                    DiagramCard(title: "2. Vocal Audio Sync", tag: "SUB-FRAME PRECISION", accent: purple, bullets: [
+                        DiagramBullet(title: "Process audio tap", text: "Private Core Audio capture in memory."),
+                        DiagramBullet(title: "Vocal onsets", text: "HPSS + semitone-band onset curve."),
+                        DiagramBullet(title: "Latency memory", text: "Slews offsets and follows AirPlay."),
+                    ])
+                }
+                .frame(height: 640)
+                HStack(alignment: .top, spacing: 30) {
+                    DiagramCard(title: "3. Pure f(t) Engine", tag: "38 STYLES · 5 FAMILIES", accent: pink, bullets: [
+                        DiagramBullet(title: "Stateless layout", text: "CoreText + SettledSteps off-main."),
+                        DiagramBullet(title: "Album art palette", text: "Cover colors drive text and backdrops."),
+                        DiagramBullet(title: "120 Hz + idle sleep", text: "ProMotion pacing and CPU sleep."),
+                    ])
+                    DiagramCard(title: "4. Lock & Full Screen", tag: "LOCK SCREEN SPACE LEVEL 400", accent: green, bullets: [
+                        DiagramBullet(title: "Above lock screen", text: "Click-through panels never take focus."),
+                        DiagramBullet(title: "Smart banding", text: "Between clock and password or full screen."),
+                        DiagramBullet(title: "Full Screen ⌃⌘F", text: "Own Space beside the notch with HUD."),
+                    ])
+                }
+                .frame(height: 640)
             }
-            .frame(height: 1060)
-            VStack(alignment: .leading, spacing: 16) {
-                Text("38 Styles Across 5 Families")
-                    .font(.system(size: 40, weight: .heavy))
-                    .foregroundStyle(.white)
-                FamilyLegendRow(name: "Kinetic Type (4)", styles: "Ship · Fisheye · Visual · Fisheye Visual", color: cyan)
-                FamilyLegendRow(name: "Motion Scenes (7)", styles: "Codestyle · Codestyle Visual · Branches · Web · Constellation · Typeset · Typeset Inverted", color: purple)
-                FamilyLegendRow(name: "Phone Screens (5)", styles: "Messages · Money · Map · Japan 3D (Metal Osaka relief) · Notifications", color: pink)
-                FamilyLegendRow(name: "Visualizers (13)", styles: "Aurora · Ink · Neon · Dot Matrix · Vinyl · Stardust · Prism · Rain · Orbit · Scope · Liquid Glass · Halo · Spatial", color: green)
-                FamilyLegendRow(name: "Showpieces (9)", styles: "Construction · Snakes · Hyperspace · Flame · Origami · Mosaic · DJ Booth · Darts · Cooking", color: Color(red: 1.0, green: 0.72, blue: 0.30))
+            HStack(spacing: 16) {
+                Text("Kinetic Type (4) · Motion Scenes (7) · Phone Screens (5) · Visualizers (13) · Showpieces (9)")
+                    .font(.system(size: 42, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.82))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 38)
-            .padding(.vertical, 32)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color(red: 0.07, green: 0.085, blue: 0.15)))
-            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 2))
+            .padding(.horizontal, 34)
+            .padding(.vertical, 24)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(red: 0.07, green: 0.085, blue: 0.15)))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 2))
         }
-        .padding(.horizontal, 96)
-        .padding(.vertical, 60)
+        .padding(.horizontal, 90)
+        .padding(.vertical, 64)
         .frame(width: CGFloat(vw), height: CGFloat(vh), alignment: .center)
         .background(Color(red: 0.035, green: 0.045, blue: 0.085))
     }
