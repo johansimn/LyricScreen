@@ -144,7 +144,7 @@ void main() {
     await tester.tap(find.byKey(const Key('nav-styles')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('All (35)'), findsOneWidget);
+    expect(find.text('All (38)'), findsOneWidget);
     expect(find.byKey(const Key('style-tile-ship')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('style-tile-ship')));
@@ -280,7 +280,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('all 35 styles render the timed sample without errors', (tester) async {
+  testWidgets('all 38 styles render the timed sample without errors', (tester) async {
     final settings = AppSettings.memory()..setPreviewAnimations(false);
     addTearDown(settings.dispose);
     final palette = AlbumColors.fallback().vibrant;

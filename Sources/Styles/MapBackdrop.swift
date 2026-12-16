@@ -19,6 +19,10 @@ enum MapBackdrop {
         let roofFixtures: Path
         let treeCanopies: Path
         let streetMarkings: Path
+        let blockCurbs: Path
+        let parkWater: Path
+        let roofExtras: Path
+        let crosswalks: Path
     }
     struct Label: Sendable {
         let text: String
@@ -34,9 +38,11 @@ enum MapBackdrop {
         let river: Path                 // centre line
         let riverWidth: CGFloat
         let riverCurrents: Path
+        let riverGlints: Path
         let bridges: Path
         let majors: Path
         let boulevard: Path
+        let boulevardDashes: Path
         let labels: [Label]
         let route: [CGPoint]            // walking polyline through street intersections
         let routeLength: [CGFloat]      // cumulative length at each route point
@@ -91,18 +97,37 @@ enum MapBackdrop {
         }
         let river = smoothLine(riverPts)
         var riverCurrents = Path()
-        if fineDetail {
-            for offset in [-0.38, -0.25, 0.18, 0.36] {
-                let points = riverPts.indices.map { index in
-                    let a = riverPts[max(index - 1, 0)]
-                    let b = riverPts[min(index + 1, riverPts.count - 1)]
-                    let p = riverPts[index]
-                    let length = hypot(b.x - a.x, b.y - a.y)
-                    let distance = riverWidth * offset + 2.5 * sin(Double(index) * 0.65 + offset * 8)
-                    return CGPoint(x: p.x + (b.y - a.y) * distance / length,
-                                   y: p.y - (b.x - a.x) * distance / length)
-                }
-                riverCurrents.addPath(smoothLine(points))
+        var riverGlints = Path()
+        let currentOffsets: [CGFloat] = fineDetail ? [-0.42, -0.30, -0.18, -0.06, 0.08, 0.20, 0.32, 0.43]
+                                                   : [-0.38, -0.16, 0.10, 0.34]
+        for offset in currentOffsets {
+            let points = riverPts.indices.map { index in
+                let a = riverPts[max(index - 1, 0)]
+                let b = riverPts[min(index + 1, riverPts.count - 1)]
+                let p = riverPts[index]
+                let length = hypot(b.x - a.x, b.y - a.y)
+                let distance = riverWidth * offset + 2.5 * sin(Double(index) * 0.65 + offset * 8)
+                return CGPoint(x: p.x + (b.y - a.y) * distance / length,
+                               y: p.y - (b.x - a.x) * distance / length)
+            }
+            riverCurrents.addPath(smoothLine(points))
+        }
+        // Small transverse wave caps scattered along the river for animated glints.
+        let glintStride = fineDetail ? 3 : 6
+        for index in stride(from: 3, to: riverPts.count - 3, by: glintStride) {
+            let p = riverPts[index]
+            let a = riverPts[index - 1], b = riverPts[index + 1]
+            let length = max(hypot(b.x - a.x, b.y - a.y), 0.001)
+            let nx = (b.y - a.y) / length, ny = -(b.x - a.x) / length
+            for lane in [-0.28, 0.02, 0.27] {
+                let h = Double((index * 37 + Int(lane * 100)) % 23) / 23.0
+                let cx = p.x + nx * riverWidth * lane + (h - 0.5) * 16
+                let cy = p.y + ny * riverWidth * lane + (h - 0.5) * 10
+                let half = riverWidth * (0.035 + 0.030 * h)
+                let lift = riverWidth * 0.018
+                riverGlints.move(to: CGPoint(x: cx - half, y: cy))
+                riverGlints.addQuadCurve(to: CGPoint(x: cx + half, y: cy),
+                                         control: CGPoint(x: cx, y: cy - lift * 2))
             }
         }
         func riverDistance(_ p: CGPoint) -> CGFloat {
@@ -134,8 +159,25 @@ enum MapBackdrop {
         var boulevard = Path()
         let by0 = size.height * CGFloat(rng.range(0.1, 0.4)), by1 = size.height * CGFloat(rng.range(0.6, 0.95))
         let flip = rng.unit() < 0.5
-        boulevard.move(to: CGPoint(x: 0, y: flip ? by1 : by0))
-        boulevard.addLine(to: CGPoint(x: size.width, y: flip ? by0 : by1))
+        let blStart = CGPoint(x: 0, y: flip ? by1 : by0)
+        let blEnd = CGPoint(x: size.width, y: flip ? by0 : by1)
+        boulevard.move(to: blStart)
+        boulevard.addLine(to: blEnd)
+        var boulevardDashes = Path()
+        let blLen = hypot(blEnd.x - blStart.x, blEnd.y - blStart.y)
+        let blDir = CGPoint(x: (blEnd.x - blStart.x) / max(blLen, 1), y: (blEnd.y - blStart.y) / max(blLen, 1))
+        let blN = CGPoint(x: blDir.y, y: -blDir.x)
+        let blStep = B * 0.30
+        var blS = blStep * 0.5
+        while blS < blLen - blStep {
+            let a = CGPoint(x: blStart.x + blDir.x * blS, y: blStart.y + blDir.y * blS)
+            let b = CGPoint(x: blStart.x + blDir.x * (blS + blStep * 0.48), y: blStart.y + blDir.y * (blS + blStep * 0.48))
+            boulevardDashes.move(to: CGPoint(x: a.x + blN.x * 2.2, y: a.y + blN.y * 2.2))
+            boulevardDashes.addLine(to: CGPoint(x: b.x + blN.x * 2.2, y: b.y + blN.y * 2.2))
+            boulevardDashes.move(to: CGPoint(x: a.x - blN.x * 2.2, y: a.y - blN.y * 2.2))
+            boulevardDashes.addLine(to: CGPoint(x: b.x - blN.x * 2.2, y: b.y - blN.y * 2.2))
+            blS += blStep
+        }
 
         // Blocks: footprints split into buildings; some are parks; none in the river.
         let tileBlocks = 4
@@ -144,6 +186,7 @@ enum MapBackdrop {
         var tBuild = tBlocks, tLit = tBlocks, tParks = tBlocks
         var roofs = tBlocks, trails = tBlocks
         var shadows = tBlocks, fixtures = tBlocks, canopies = tBlocks, markings = tBlocks
+        var curbs = tBlocks, parkWater = tBlocks, roofExtras = tBlocks, crosswalks = tBlocks
         var dry: [(Int, Int)] = []
         let inset = sw / 2
         for j in 0..<rows {
@@ -153,70 +196,137 @@ enum MapBackdrop {
                 let d = riverDistance(centre)
                 if d < riverWidth / 2 + B * 0.42 { continue }
                 let ti = (j / tileBlocks) * tileCols + i / tileBlocks
-                if fineDetail {
-                    if i % majorEvery == mx {
-                        let roadX = cell.minX - inset
-                        for k in 0..<5 {
-                            let y = cell.minY + 7 + CGFloat(k) * 24
-                            markings[ti].addRect(CGRect(x: roadX - 0.5, y: y, width: 1, height: 9))
-                        }
-                    }
-                    if j % majorEvery == my {
-                        let roadY = cell.minY - inset
-                        for k in 0..<5 {
-                            let x = cell.minX + 7 + CGFloat(k) * 24
-                            markings[ti].addRect(CGRect(x: x, y: roadY - 0.5, width: 9, height: 1))
-                        }
-                    }
-                    if i % majorEvery == mx, j % majorEvery == my {
-                        for k in -2...2 {
-                            let y = cell.minY - inset + CGFloat(k) * 3.4
-                            markings[ti].addRect(CGRect(x: cell.minX + 1, y: y, width: 7, height: 1.4))
-                        }
+                // Lane paint on avenues, always present so the map reads as streets even in
+                // small windows; full-screen adds denser dashes.
+                if i % majorEvery == mx {
+                    let roadX = cell.minX - inset
+                    let dashCount = fineDetail ? 6 : 4
+                    for k in 0..<dashCount {
+                        let y = cell.minY + 6 + CGFloat(k) * (cell.height - 10) / CGFloat(max(dashCount - 1, 1))
+                        markings[ti].addRect(CGRect(x: roadX - 0.5, y: y, width: 1, height: fineDetail ? 9 : 7))
                     }
                 }
-                if rng.unit() < 0.075 {
+                if j % majorEvery == my {
+                    let roadY = cell.minY - inset
+                    let dashCount = fineDetail ? 6 : 4
+                    for k in 0..<dashCount {
+                        let x = cell.minX + 6 + CGFloat(k) * (cell.width - 10) / CGFloat(max(dashCount - 1, 1))
+                        markings[ti].addRect(CGRect(x: x, y: roadY - 0.5, width: fineDetail ? 9 : 7, height: 1))
+                    }
+                }
+                if i % majorEvery == mx, j % majorEvery == my {
+                    let ax = CGFloat(i) * B, ay = CGFloat(j) * B
+                    // Stop bars and zebra crossings on all four arms of the junction.
+                    markings[ti].addRect(CGRect(x: ax - 1.5, y: ay + 4, width: 3, height: 7))
+                    crosswalks[ti].addRect(CGRect(x: ax - sw * 0.5 + 2, y: ay + 12.5, width: sw - 4, height: 1.6))
+                    for k in 0..<4 {
+                        let off = 4.5 + CGFloat(k) * 3.0
+                        crosswalks[ti].addRect(CGRect(x: ax - sw * 0.5 + 2.5, y: ay - off - 1.2, width: sw - 5, height: 1.4))
+                        crosswalks[ti].addRect(CGRect(x: ax - off - 1.2, y: ay - sw * 0.5 + 2.5, width: 1.4, height: sw - 5))
+                        crosswalks[ti].addRect(CGRect(x: ax + off, y: ay + sw * 0.5 - 3, width: 1.4, height: 2))
+                    }
+                }
+                if rng.unit() < 0.085 {
                     tParks[ti].addRoundedRect(in: cell, cornerSize: CGSize(width: 10, height: 10))
-                    let inner = cell.insetBy(dx: 14, dy: 14)
+                    curbs[ti].addRoundedRect(in: cell.insetBy(dx: -2, dy: -2), cornerSize: CGSize(width: 11, height: 11))
+                    let inner = cell.insetBy(dx: 11, dy: 11)
+                    // Curving footpaths and a diagonal shortcut.
                     trails[ti].move(to: CGPoint(x: inner.minX, y: inner.midY))
                     trails[ti].addQuadCurve(to: CGPoint(x: inner.maxX, y: inner.midY),
-                                           control: CGPoint(x: inner.midX, y: inner.minY))
-                    trails[ti].addEllipse(in: CGRect(x: inner.midX - 12, y: inner.midY + 5, width: 24, height: 18))
+                                           control: CGPoint(x: inner.midX, y: inner.minY - 4))
+                    trails[ti].move(to: CGPoint(x: inner.midX - inner.width * 0.34, y: inner.minY))
+                    trails[ti].addQuadCurve(to: CGPoint(x: inner.midX + inner.width * 0.32, y: inner.maxY),
+                                           control: CGPoint(x: inner.midX - 20, y: inner.midY))
+                    trails[ti].move(to: CGPoint(x: inner.minX + 6, y: inner.maxY - 10))
+                    trails[ti].addQuadCurve(to: CGPoint(x: inner.maxX - 5, y: inner.minY + 12),
+                                           control: CGPoint(x: inner.midX + 16, y: inner.midY + 8))
+                    // A pond or fountain, with a path looping around it.
+                    let pondW = inner.width * CGFloat(detailRng.range(0.28, 0.42))
+                    let pondH = inner.height * CGFloat(detailRng.range(0.22, 0.34))
+                    let pondC = CGPoint(x: inner.midX + detailRng.range(-inner.width * 0.16, inner.width * 0.16),
+                                        y: inner.midY + detailRng.range(-inner.height * 0.12, inner.height * 0.18))
+                    let pond = CGRect(x: pondC.x - pondW / 2, y: pondC.y - pondH / 2, width: pondW, height: pondH)
+                    parkWater[ti].addEllipse(in: pond)
+                    trails[ti].addEllipse(in: pond.insetBy(dx: -3.5, dy: -3.5))
                     if fineDetail {
-                        for k in 0..<10 {
-                            let x = inner.minX + CGFloat(k % 5) * inner.width / 4 + detailRng.range(-5, 5)
-                            let y = (k < 5 ? inner.minY + 4 : inner.maxY - 4) + detailRng.range(-5, 5)
-                            let radius = detailRng.range(3, 7)
-                            let crown = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
-                            shadows[ti].addEllipse(in: crown.offsetBy(dx: 2, dy: 3))
-                            canopies[ti].addEllipse(in: crown)
+                        trails[ti].addEllipse(in: pond.insetBy(dx: 3.5, dy: 3))
+                    }
+                    // Dense, varied tree canopies around the edge and beside the paths.
+                    let treeCount = fineDetail ? 26 : 13
+                    for k in 0..<treeCount {
+                        let angle = CGFloat(k) * 2.399 + CGFloat(detailRng.range(0, 0.4))
+                        let ring = 0.26 + 0.50 * CGFloat((k % 3)) / 2 + CGFloat(detailRng.range(-0.08, 0.08))
+                        let tx = inner.midX + cos(angle) * inner.width * 0.46 * ring + detailRng.range(-4, 4)
+                        let ty = inner.midY + sin(angle) * inner.height * 0.46 * ring + detailRng.range(-4, 4)
+                        // Keep canopies from landing in the pond.
+                        guard !pond.insetBy(dx: 3, dy: 3).contains(CGPoint(x: tx, y: ty)) else { continue }
+                        let radius = detailRng.range(2.6, fineDetail ? 6.4 : 5.6)
+                        let crown = CGRect(x: tx - radius, y: ty - radius, width: radius * 2, height: radius * 2)
+                        shadows[ti].addEllipse(in: crown.offsetBy(dx: 2, dy: 2.6))
+                        canopies[ti].addEllipse(in: crown)
+                    }
+                    // Benches and a small pavilion pad beside the main path.
+                    if fineDetail {
+                        for k in 0..<3 {
+                            let bx = inner.minX + 15 + CGFloat(k) * (inner.width - 30) / 2
+                            fixtures[ti].addRect(CGRect(x: bx, y: inner.maxY - 5, width: 10, height: 2.4))
                         }
-                        trails[ti].move(to: CGPoint(x: inner.midX, y: inner.minY))
-                        trails[ti].addQuadCurve(to: CGPoint(x: inner.midX, y: inner.maxY),
-                                               control: CGPoint(x: inner.midX - 34, y: inner.midY))
+                        let padC = CGPoint(x: inner.minX + 13, y: inner.minY + 13)
+                        roofs[ti].addEllipse(in: CGRect(x: padC.x - 8, y: padC.y - 6, width: 16, height: 12))
                     }
                     continue
                 }
                 dry.append((i, j))
                 tBlocks[ti].addRoundedRect(in: cell, cornerSize: CGSize(width: 6, height: 6))
+                curbs[ti].addRoundedRect(in: cell.insetBy(dx: -2.2, dy: -2.2), cornerSize: CGSize(width: 7, height: 7))
                 func add(_ r: CGRect) {
                     if rng.unit() < 0.3 { tLit[ti].addRect(r) } else { tBuild[ti].addRect(r) }
                     let rim = r.insetBy(dx: 3.5, dy: 3.5)
                     roofs[ti].addRect(rim)
+                    // Roof edge highlight, inner parapet and a varied roof silhouette.
+                    roofs[ti].addRect(rim.insetBy(dx: 2.2, dy: 2.2))
+                    let style = Int(detailRng.unit() * 6)
                     if r.width >= 32, r.height >= 30 {
                         roofs[ti].addRoundedRect(in: CGRect(x: r.midX - 7, y: r.midY - 4, width: 14, height: 8),
                                                  cornerSize: CGSize(width: 1.5, height: 1.5))
                     }
-                    guard fineDetail else { return }
+                    if style == 0, r.width > 26, r.height > 22 {
+                        // Solar array or skylight grid.
+                        let cols = r.width > 46 ? 4 : 2, rows = 2
+                        let cellW = min(10, (r.width - 14) / CGFloat(cols))
+                        let cellH = min(7, (r.height - 14) / CGFloat(rows))
+                        for rr in 0..<rows {
+                            for cc in 0..<cols {
+                                roofExtras[ti].addRect(CGRect(x: rim.minX + 4 + CGFloat(cc) * (cellW + 2.5),
+                                                              y: rim.minY + 4 + CGFloat(rr) * (cellH + 2.5),
+                                                              width: cellW, height: cellH))
+                            }
+                        }
+                    } else if style == 1, r.width > 30, r.height > 28 {
+                        // Rooftop pool or garden pad.
+                        let pw = min(r.width * 0.42, 24), ph = min(r.height * 0.32, 15)
+                        roofExtras[ti].addRoundedRect(in: CGRect(x: r.midX - pw / 2, y: r.midY - ph / 2, width: pw, height: ph),
+                                                      cornerSize: CGSize(width: 2.5, height: 2.5))
+                    } else if style == 2, r.width > 32, r.height > 30 {
+                        // Helipad or circular tank.
+                        let rr = min(r.width, r.height) * 0.26
+                        roofs[ti].addEllipse(in: CGRect(x: r.midX - rr, y: r.midY - rr, width: rr * 2, height: rr * 2))
+                    }
                     shadows[ti].addRect(CGRect(x: r.maxX, y: r.minY + 3, width: 3, height: r.height))
                     shadows[ti].addRect(CGRect(x: r.minX + 3, y: r.maxY, width: r.width - 3, height: 3))
-                    guard r.width >= 25, r.height >= 24 else { return }
+                    guard r.width >= 24, r.height >= 22 else { return }
                     let length = detailRng.range(4, min(14, r.width - 12))
                     let x = r.minX + 7
                     let y = (detailRng.unit() < 0.5 ? r.minY + 7 : r.maxY - 12)
-                    for k in 0..<3 {
-                        fixtures[ti].addRect(CGRect(x: x + CGFloat(k) * length / 3, y: y,
-                                                    width: length / 3 - 0.6, height: 4))
+                    let units = fineDetail ? 3 : 2
+                    for k in 0..<units {
+                        fixtures[ti].addRect(CGRect(x: x + CGFloat(k) * length / CGFloat(units), y: y,
+                                                    width: length / CGFloat(units) - 0.6, height: 4))
+                    }
+                    // Roof access stair box / water tank dot.
+                    if r.width > 38, r.height > 30 {
+                        let box = CGRect(x: rim.maxX - 12, y: rim.maxY - 11, width: 8, height: 7)
+                        fixtures[ti].addRect(box)
                     }
                 }
                 // Two to four buildings: one split across, then maybe one each way.
@@ -248,7 +358,9 @@ enum MapBackdrop {
                 tiles.append(Tile(rect: CGRect(x: CGFloat(c) * tSize, y: CGFloat(r) * tSize, width: tSize, height: tSize),
                                   blocks: tBlocks[i], buildings: tBuild[i], buildingsLit: tLit[i], parks: tParks[i],
                                   rooftopDetails: roofs[i], parkDetails: trails[i], roofShadows: shadows[i],
-                                  roofFixtures: fixtures[i], treeCanopies: canopies[i], streetMarkings: markings[i]))
+                                  roofFixtures: fixtures[i], treeCanopies: canopies[i], streetMarkings: markings[i],
+                                  blockCurbs: curbs[i], parkWater: parkWater[i], roofExtras: roofExtras[i],
+                                  crosswalks: crosswalks[i]))
             }
         }
 
@@ -333,8 +445,8 @@ enum MapBackdrop {
 
         return City(size: size, blockSize: B, street: sw, tiles: tiles, tileCols: tileCols, tileRows: tileRows,
                     tileSize: tSize, river: river, riverWidth: riverWidth, riverCurrents: riverCurrents,
-                    bridges: bridges, majors: majors,
-                    boulevard: boulevard, labels: labels, route: route, routeLength: lengths, stops: stops)
+                    riverGlints: riverGlints, bridges: bridges, majors: majors, boulevard: boulevard,
+                    boulevardDashes: boulevardDashes, labels: labels, route: route, routeLength: lengths, stops: stops)
     }
 
     /// A curve through the sampled shore positions, with continuous tangents at the joins.

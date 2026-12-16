@@ -14,7 +14,7 @@ enum OrbitFX {
 
     /// Angle between neighbouring words on the orbit, and how many words either side stay visible.
     static let step = 2 * Double.pi / 7
-    static let window = 3.5
+    static let window = 3.15
     /// Line visibility: in before the line starts, out after it ends.
     static let gateIn = (from: 1.2, to: 0.35)
     static let gateOut = 0.6
@@ -251,7 +251,7 @@ enum OrbitFX {
             hue = ss < 0.1 ? 0.09 : hh
             sat = ss
             sun = star
-            sunCore = star.mix(RGBA(1, 1, 1), 0.9)
+            sunCore = star.mix(RGBA(1, 1, 1), 0.82)
             sunLimb = RGBA.hsv(ss < 0.1 ? 0.06 : hh,
                                min(1, min(max(ss, 0.55), 0.85) * 1.12), 0.76)
             corona = star.mix(RGBA(1, 1, 1), 0.22)
@@ -475,8 +475,8 @@ enum OrbitFX {
         guard let shape = p.shape(it.line, it.k) else { return }
         let w = it.w
         let visW = shape.letters.last?.x1 ?? w.width
-        let sz = (0.40 + 0.64 * pow(near, 1.18)) * (it.current ? 1.04 : 0.96)
-        let alpha = (0.22 + 0.78 * pow(near, 1.45)) * vis * (it.current ? 1 : 0.68)
+        let sz = (0.55 + 0.50 * pow(near, 0.80)) * (it.current ? 1.04 : 0.97)
+        let alpha = (0.45 + 0.55 * pow(near, 0.75)) * vis * (it.current ? 1 : 0.85)
         let labelY = min(p.H - fs * 0.6, max(fs * 0.55, pt.y - pr - fs * sz * 0.62))
         let lc = CGPoint(x: pt.x, y: labelY)
         let T = CGAffineTransform(translationX: lc.x, y: lc.y)
@@ -524,80 +524,116 @@ enum OrbitFX {
 
     static func drawSun(_ c: CGPoint, R: Double, pal: Palette, pulse: Double, t: Double, seed: UInt64,
                         reduce: Bool, ctx: inout GraphicsContext) {
-        var l = ctx
-        l.blendMode = .plusLighter
-        let outer = R * 15
-        let gain = 0.62 * (1 + 0.24 * pulse)
-        func corona(_ r: Double) -> Double {
-            let x = R / max(r, R)
-            return 0.86 * pow(x, 2.6) + 0.14 * x - (0.86 * pow(R / outer, 2.6) + 0.14 * R / outer)
-        }
-        var stops: [Gradient.Stop] = []
-        for i in 0...18 {
-            let x = pow(Double(i) / 18, 1.8)
-            stops.append(.init(color: pal.corona.alpha(gain * max(corona(x * outer), 0)).color, location: x))
-        }
-        l.fill(FX.circle(c, outer), with: .radialGradient(Gradient(stops: stops), center: c, startRadius: 0, endRadius: outer))
+        let live = 1 + 0.16 * min(max(pulse, 0), 1.4)
+        let core = pal.sunCore
+        let warm = pal.sun
+        let limb = pal.sunLimb
+        var additive = ctx
+        additive.blendMode = .plusLighter
 
-        // Anamorphic lens streak: reads as a real bright star through a camera lens.
-        if !reduce {
-            let streak = CGRect(x: c.x - R * 8.5, y: c.y - R * 0.16, width: R * 17, height: R * 0.32)
-            l.fill(Path(ellipseIn: streak), with: .radialGradient(
-                Gradient(colors: [pal.sunCore.alpha(0.20 * (1 + 0.25 * pulse)).color, pal.sun.alpha(0).color]),
-                center: c, startRadius: 0, endRadius: R * 8.5))
-            let vstreak = CGRect(x: c.x - R * 0.14, y: c.y - R * 3.2, width: R * 0.28, height: R * 6.4)
-            l.fill(Path(ellipseIn: vstreak), with: .radialGradient(
-                Gradient(colors: [pal.sunCore.alpha(0.12 * (1 + 0.2 * pulse)).color, pal.sun.alpha(0).color]),
-                center: c, startRadius: 0, endRadius: R * 3.2))
+        // Broad atmospheric halo: a smooth radial falloff that reaches zero before its edge.
+        let haloR = R * 9.0
+        let edgeFall = pow(R / haloR, 2.4)
+        var haloStops: [Gradient.Stop] = []
+        for i in 0...20 {
+            let x = Double(i) / 20
+            let q = max(R / max(x * haloR, R), R / haloR)
+            let f = max(0, (pow(q, 2.4) - edgeFall) / max(1 - edgeFall, 1e-5))
+            haloStops.append(.init(color: warm.alpha(0.20 * live * f).color, location: x))
         }
+        additive.fill(FX.circle(c, haloR), with: .radialGradient(Gradient(stops: haloStops),
+                                                                 center: c, startRadius: 0, endRadius: haloR))
 
-        // Slow solar prominences: arcs that lift off the limb and fade into the corona.
-        if !reduce, R > 8 {
-            for i in 0..<3 {
-                let (a, b, s) = hash3(i, 19, 7, seed)
-                let start = t * (0.10 + 0.06 * a) + b * 6.283
-                let span = 0.35 + 0.35 * s
-                var arc = Path()
-                arc.addArc(center: c, radius: R * (1.06 + 0.08 * b), startAngle: .radians(start),
-                           endAngle: .radians(start + span), clockwise: false)
-                let pcol = pal.corona.mix(pal.sunLimb, 0.35).alpha(0.30 + 0.12 * pulse)
-                l.stroke(arc, with: .color(pcol.color), style: StrokeStyle(lineWidth: max(0.6, R * 0.055), lineCap: .round))
+        // Tight inner bloom hugging the limb.
+        let bloomR = R * 3.2
+        additive.fill(FX.circle(c, bloomR), with: .radialGradient(Gradient(stops: [
+            .init(color: core.alpha(0.52 * live).color, location: 0),
+            .init(color: warm.alpha(0.30 * live).color, location: 0.34),
+            .init(color: warm.alpha(0.09 * live).color, location: 0.68),
+            .init(color: warm.alpha(0).color, location: 1),
+        ]), center: c, startRadius: 0, endRadius: bloomR))
+
+        // Solar wisps: soft, short filaments lifting off the limb, never hard rings.
+        if !reduce, R > 6 {
+            additive.drawLayer { l in
+                l.blendMode = .plusLighter
+                l.addFilter(.blur(radius: max(0.8, R * 0.22)))
+                for i in 0..<4 {
+                    let (a, b, s) = hash3(i, 19, 7, seed)
+                    let start = t * (0.08 + 0.05 * a) + b * 6.283
+                    let span = 0.5 + 0.5 * s
+                    var arc = Path()
+                    arc.addArc(center: c, radius: R * (1.05 + 0.07 * b), startAngle: .radians(start),
+                               endAngle: .radians(start + span), clockwise: false)
+                    let col = pal.corona.mix(limb, 0.35).alpha(0.20 + 0.10 * min(max(pulse, 0), 1.4))
+                    l.stroke(arc, with: .color(col.color),
+                             style: StrokeStyle(lineWidth: max(0.8, R * 0.07), lineCap: .round))
+                }
             }
         }
 
-        // Photosphere: limb darkening (hotter, whiter centre; cooler, deeper limb).
-        var disc: [Gradient.Stop] = []
-        for i in 0...12 {
-            let x = sin(Double(i) / 12 * .pi / 2)
-            let mu = (1 - x * x).squareRoot()
-            let I = 1 - 0.58 * (1 - mu) - 0.2 * (1 - mu) * (1 - mu)
-            disc.append(.init(color: pal.sunLimb.mix(pal.sunCore, pow(max(I, 0), 1.6)).color, location: x))
+        // Controlled tapered rays. Each fades to nothing at its tip; there is no anamorphic bar.
+        if !reduce, R > 5 {
+            let rayCount = 10
+            for i in 0..<rayCount {
+                let (a, b, c3) = hash3(i, 5, 29, seed)
+                let angle = Double(i) / Double(rayCount) * 2 * .pi + t * 0.028 + (a - 0.5) * 0.24
+                let long = i % 2 == 0
+                let length = R * ((long ? 4.2 : 2.6) + (b - 0.5) * 1.1 + 0.45 * min(max(pulse, 0), 1.4))
+                let base = R * 1.04
+                let spread = 0.035 + 0.02 * c3
+                func polar(_ r: Double, _ da: Double) -> CGPoint {
+                    CGPoint(x: c.x + cos(angle + da) * r, y: c.y + sin(angle + da) * r)
+                }
+                var ray = Path()
+                ray.move(to: polar(base, -spread))
+                ray.addQuadCurve(to: polar(length, 0), control: polar(base + (length - base) * 0.42, -spread * 0.55))
+                ray.addQuadCurve(to: polar(base, spread), control: polar(base + (length - base) * 0.42, spread * 0.55))
+                ray.closeSubpath()
+                let rayAlpha = (0.16 + 0.07 * min(max(pulse, 0), 1.4)) * (long ? 1.0 : 0.72)
+                additive.fill(ray, with: .linearGradient(
+                    Gradient(colors: [core.alpha(rayAlpha).color, warm.alpha(0).color]),
+                    startPoint: c, endPoint: polar(length, 0)))
+            }
         }
-        ctx.fill(FX.circle(c, R), with: .radialGradient(Gradient(stops: disc), center: c, startRadius: 0, endRadius: R))
 
-        // Granulation: a hint of cells, foreshortened towards the limb.
+        // Photosphere: a soft limb that melts into the corona instead of a cut-out white disc.
+        let discR = R * 1.07
+        let discStops: [(Double, RGBA)] = [
+            (0.00, core),
+            (0.22, core.mix(warm, 0.35)),
+            (0.46, warm.mix(limb, 0.20)),
+            (0.72, warm.mix(limb, 0.62)),
+            (0.86, limb),
+            (0.93, limb.alpha(0.65)),
+            (1.00, limb.alpha(0)),
+        ]
+        let disc = discStops.map { Gradient.Stop(color: $0.1.color, location: $0.0) }
+        ctx.fill(FX.circle(c, discR), with: .radialGradient(Gradient(stops: disc),
+                                                             center: c, startRadius: 0, endRadius: discR))
+
+        // Granulation: a faint hint of cells, kept inside the limb so the edge stays clean.
         if R >= 8 {
             var cells = Path()
-            let n = min(150, Int(R * R * 0.13))
+            let n = min(110, Int(R * R * 0.10))
             for i in 0..<n {
                 let (a, b, s) = hash3(i, 3, 17, seed)
-                let rr = 0.9 * sqrt(a), ang = b * 2 * .pi
+                let rr = 0.82 * sqrt(a), ang = b * 2 * .pi
                 let mu = (1 - rr * rr).squareRoot()
-                let size = R * 0.07 * (0.6 + 0.8 * s)
+                let size = R * 0.06 * (0.6 + 0.8 * s)
                 let px = c.x + R * rr * cos(ang), py = c.y + R * rr * sin(ang)
                 let rot = CGAffineTransform(translationX: px, y: py).rotated(by: ang)
                     .scaledBy(x: max(mu, 0.3), y: 1)
                 cells.addEllipse(in: CGRect(x: -size, y: -size, width: size * 2, height: size * 2), transform: rot)
             }
-            ctx.fill(cells, with: .color(pal.sunLimb.mix(RGBA(0, 0, 0), 0.15).alpha(0.11).color))
+            ctx.fill(cells, with: .color(limb.mix(RGBA(0, 0, 0), 0.15).alpha(0.09).color))
         }
 
-        // Halation: the brightest light spreads past the edge.
-        l.fill(FX.circle(c, R * 2.0), with: .radialGradient(Gradient(stops: [
-            .init(color: pal.sunCore.alpha(0.22 * (1 + 0.2 * pulse)).color, location: 0),
-            .init(color: pal.sun.alpha(0.16 * (1 + 0.2 * pulse)).color, location: 0.5),
-            .init(color: pal.sun.alpha(0).color, location: 1),
-        ]), center: c, startRadius: 0, endRadius: R * 2.0))
+        // Warm inner light, kept gentle so the centre stays luminous rather than clipped white.
+        additive.fill(FX.circle(c, R * 0.72), with: .radialGradient(Gradient(stops: [
+            .init(color: core.alpha(0.26 * live).color, location: 0),
+            .init(color: core.alpha(0).color, location: 1),
+        ]), center: c, startRadius: 0, endRadius: R * 0.72))
     }
 
     // MARK: - Space, stars and dust

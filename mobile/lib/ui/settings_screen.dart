@@ -447,14 +447,14 @@ class SettingsScreen extends StatelessWidget {
 
   Widget _limitsCard(LyricColors colors) {
     return _card(
-      title: 'Mobile playback',
-      subtitle: 'What works in this standalone app, and what phone systems do not allow.',
+      title: 'Standalone playback',
+      subtitle: 'What works in this app, and what phone and desktop systems do not allow.',
       accent: colors.highlight.color,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: const [
-          _NoteRow(icon: Icons.check_circle_outline_rounded, text: 'Works on its own: built-in demo songs, a precise playback clock, all 35 lyric styles, LRCLIB search and timed lyrics, offline cache, album-color palettes and settings.'),
-          _NoteRow(icon: Icons.info_outline_rounded, text: 'On iOS, apps cannot draw over other apps or capture Spotify or Apple Music audio. On Android, system media-control sync is not enabled in this build.'),
+          _NoteRow(icon: Icons.check_circle_outline_rounded, text: 'Works on its own: built-in demo songs, a precise playback clock, all 38 lyric styles, LRCLIB search and timed lyrics, offline cache, album-color palettes and settings.'),
+          _NoteRow(icon: Icons.info_outline_rounded, text: 'On iOS, apps cannot draw over other apps or capture Spotify or Apple Music audio. On Android, Windows and Linux, a system-wide overlay and player sync are not enabled in this build.'),
           _NoteRow(icon: Icons.palette_outlined, text: 'Colors use the same OKLab True Match / Vibrant / True Whites & Blacks hues and 4.5:1 readability floor as LyricScreen on Mac.'),
         ],
       ),

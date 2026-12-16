@@ -27,10 +27,10 @@ enum MatrixFX {
     }
 
     static func draw(_ p: EffectLayout, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
-        guard let b = Board.make(p, env) else { return }
-        let pal = Palette(env)
-        b.drawChassis(&ctx, pal, unit: p.unit, p: p)
-        b.drawFlapGrid(&ctx, pal)
+        guard let cached = MainActor.assumeIsolated({ MatrixPlateCache.shared.entry(p, env) }) else { return }
+        let b = cached.board
+        let pal = cached.palette
+        ctx.draw(Image(decorative: cached.background, scale: 2), in: cached.rect)
 
         // Every cell is a physical split-flap. Claims are built oldest-to-newest so a new line
         // takes over a cell from the old one; the old face stays visible until its flap turns.
@@ -64,6 +64,73 @@ enum MatrixFX {
         }
         b.drawFlaps(&ctx, pal, lit: lit, hot: hot, flips: flips, t: t)
         b.drawGlass(&ctx, pal)
+    }
+}
+
+// MARK: - Static board cache
+
+/// The chassis and unlit flap grid do not change over a song. Rendering them once into a
+/// 2x-resolution plate keeps every 120 fps frame to the moving flaps, light and glass.
+@MainActor
+private final class MatrixPlateCache {
+    static let shared = MatrixPlateCache()
+
+    private struct Key: Hashable {
+        let env: StyleEnvironment
+        let seed: UInt64
+        let fontSize: Double
+        let unit: Double
+        let textHash: UInt64
+    }
+
+    struct Entry {
+        let board: Board
+        let palette: Palette
+        let background: CGImage
+        let rect: CGRect
+    }
+
+    private var entries: [Key: Entry] = [:]
+    private var order: [Key] = []
+
+    func entry(_ p: EffectLayout, _ env: StyleEnvironment) -> Entry? {
+        var textHash: UInt64 = 0xcbf29ce484222325
+        for line in p.lines {
+            for word in line.words { textHash = (textHash ^ stableHash(word.text)) &* 0x100000001b3 }
+        }
+        let key = Key(env: env, seed: p.seed, fontSize: p.fontSize, unit: p.unit, textHash: textHash)
+        if let hit = entries[key] { return hit }
+        guard let board = Board.make(p, env) else { return nil }
+        let palette = Palette(env)
+        let pad = max(36, 86 * p.unit)
+        let rect = board.frame.insetBy(dx: -pad, dy: -pad)
+        let content = Canvas { ctx, _ in
+            ctx.translateBy(x: -rect.minX, y: -rect.minY)
+            board.drawChassis(&ctx, palette, unit: p.unit, p: p)
+            board.drawFlapGrid(&ctx, palette)
+        }
+        .frame(width: rect.width, height: rect.height)
+        let renderer = ImageRenderer(content: content)
+        renderer.proposedSize = .init(width: rect.width, height: rect.height)
+        renderer.scale = 2
+        guard let raw = renderer.cgImage else { return nil }
+        // Materialise the nested plate into a plain bitmap before it is drawn in the live pass.
+        // This keeps the first frame identical to every cached frame (and avoids transient
+        // interpolation differences from a lazily resolved nested ImageRenderer surface).
+        let image: CGImage
+        if let bitmap = CGContext(data: nil, width: raw.width, height: raw.height, bitsPerComponent: 8,
+                                  bytesPerRow: raw.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            bitmap.draw(raw, in: CGRect(x: 0, y: 0, width: raw.width, height: raw.height))
+            image = bitmap.makeImage() ?? raw
+        } else {
+            image = raw
+        }
+        let made = Entry(board: board, palette: palette, background: image, rect: rect)
+        entries[key] = made
+        order.append(key)
+        if order.count > 3 { entries[order.removeFirst()] = nil }
+        return made
     }
 }
 
@@ -153,10 +220,15 @@ private struct Board {
     let bezel: Double
     let fallbackPitch: Double    // the builder's sampling pitch (for sampled glyphs)
     let ascent: Double
+    let lyricTop: Int            // first row of the lyric zone (below the fixed header)
+    let lyricAreaRows: Int       // rows reserved for the lyric slot(s)
+    let footerTop: Int           // first row of the fixed destination strip
 
     static let slotRows = 10     // accent row, 7 cap rows, 2 descender rows
     static let slotStride = 11
     static let margin = 3        // columns kept clear at each side
+    static let headerRows = 12   // fixed DEPARTURES header strip
+    static let footerRows = 44   // fixed four-row flight strip
 
     /// The panel is the same for the whole song: sized from the canvas and the longest wrapped line.
     static func make(_ p: EffectLayout, _ env: StyleEnvironment) -> Board? {
@@ -174,7 +246,8 @@ private struct Board {
             let cols = Int((maxW - bezel * 2) / pr)
             guard cols > 12 else { return nil }
             let slots = min(6, max(1, Layout.maxRows(p, cols: cols - margin * 2, fallbackPitch: fb)))
-            let rows = slots * slotStride + 1
+            let lyricRows = slots * slotStride + 1
+            let rows = headerRows + lyricRows + footerRows
             let h = Double(rows) * pr + bezel * 2
             if h <= availH || attempt == 7 || pr <= 1.5 {
                 let ww = Double(cols) * pr, wh = Double(rows) * pr
@@ -182,7 +255,8 @@ private struct Board {
                 let win = CGRect(x: (cx - ww / 2).rounded(), y: (cy - wh / 2).rounded(), width: ww, height: wh)
                 return Board(pitch: pr, cols: cols, rows: rows, slots: slots,
                              origin: CGPoint(x: win.minX + pr / 2, y: win.minY + pr / 2), window: win,
-                             frame: win.insetBy(dx: -bezel, dy: -bezel), bezel: bezel, fallbackPitch: fb, ascent: p.ascent)
+                             frame: win.insetBy(dx: -bezel, dy: -bezel), bezel: bezel, fallbackPitch: fb, ascent: p.ascent,
+                             lyricTop: headerRows, lyricAreaRows: lyricRows, footerTop: headerRows + lyricRows)
             }
             pitch *= 0.88
         }
@@ -283,15 +357,16 @@ private struct Board {
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - sr * 0.22, y: c.y - sr * 0.28, width: sr * 0.22, height: sr * 0.22)),
                      with: .color(.white.opacity(0.16)))
         }
-        // Etched maker's plate under the glass, like a real departure board.
+        // A shallow machined groove under the glass replaces the old printed watermark; the
+        // departures-board labels now live inside the display itself.
         if bezel > 8 {
-            let plate = CGRect(x: frame.midX - bezel * 2.4, y: frame.maxY - bezel * 0.78,
-                               width: bezel * 4.8, height: bezel * 0.38)
-            ctx.fill(Path(roundedRect: plate, cornerRadius: plate.height * 0.25, style: .continuous),
-                     with: .color(.black.opacity(0.30)))
-            ctx.draw(p.text("LYRICSCREEN  /  DEPARTURES", RGBA(0.72, 0.72, 0.70, 0.55))
-                .font(.system(size: max(bezel * 0.22, 5), weight: .semibold, design: .monospaced)),
-                     at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
+            let groove = CGRect(x: frame.midX - bezel * 1.6, y: frame.maxY - bezel * 0.56,
+                                width: bezel * 3.2, height: max(1.2, bezel * 0.08))
+            ctx.fill(Path(roundedRect: groove, cornerRadius: groove.height / 2, style: .continuous),
+                     with: .color(.black.opacity(0.32)))
+            ctx.stroke(Path(roundedRect: groove.offsetBy(dx: 0, dy: max(0.6, bezel * 0.06)),
+                            cornerRadius: groove.height / 2, style: .continuous),
+                       with: .color(.white.opacity(0.045)), lineWidth: max(0.4, bezel * 0.025))
         }
     }
 
@@ -463,8 +538,108 @@ private struct Board {
         ctx.fill(Path(CGRect(x: window.minX, y: window.minY, width: window.width, height: sh)),
                  with: .linearGradient(Gradient(colors: [.black.opacity(0.62), .black.opacity(0)]),
                                        startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.minY + sh)))
+        // Fixed board furniture: header labels, zone dividers and the city / airport strip.
+        drawLegend(&ctx, pal)
         // Inner edge of the smoked-glass window.
         ctx.stroke(win, with: .color(.black.opacity(0.90)), lineWidth: max(1.2, pitch * 0.20))
+    }
+
+    // MARK: Fixed departures-board legend
+
+    /// Width in board columns of a fixed 5x7 label. Spaces are two cells wide; letters are one
+    /// cell apart, so the legend stays compact enough to fit three city rows on any canvas.
+    func legendWidth(_ text: String) -> Int {
+        var x = 0
+        var any = false
+        for s in text.unicodeScalars {
+            if s.properties.isWhitespace { x += 2; continue }
+            guard let g = PixelFont.glyph(s) else { x += 3; continue }
+            if any { x += 1 }
+            x += g.width
+            any = true
+        }
+        return x
+    }
+
+    func legendPath(_ text: String, col: Int, capRow: Int) -> (base: Path, hot: Path) {
+        let rad = max(0.6, pitch * 0.13)
+        var base = Path(), hot = Path()
+        var x = col
+        var any = false
+        for s in text.unicodeScalars {
+            if s.properties.isWhitespace { x += 2; continue }
+            guard let g = PixelFont.glyph(s) else { x += 3; continue }
+            if any { x += 1 }
+            for d in g.dots {
+                let c = x + d.c, r = capRow + d.r
+                guard c >= 0, c < cols, r >= 0, r < rows else { continue }
+                let rect = flapRect(col: c, row: r)
+                base.addRoundedRect(in: rect, cornerSize: CGSize(width: rad, height: rad))
+                let inset = pitch * 0.18
+                hot.addRoundedRect(in: rect.insetBy(dx: inset, dy: inset * 1.15),
+                                   cornerSize: CGSize(width: rad * 0.5, height: rad * 0.5))
+            }
+            x += g.width
+            any = true
+        }
+        return (base, hot)
+    }
+
+    func drawLegend(_ ctx: inout GraphicsContext, _ pal: Palette) {
+        // Recessed dividers separate the header, lyric stage and city strip without adding clutter.
+        let sep = max(1.0, pitch * 0.55)
+        for y in [window.minY + Double(Board.headerRows) * pitch,
+                  window.minY + Double(Board.headerRows + lyricAreaRows) * pitch] {
+            let rect = CGRect(x: window.minX + pitch * 0.8, y: y - sep / 2,
+                              width: window.width - pitch * 1.6, height: sep)
+            ctx.fill(Path(roundedRect: rect, cornerRadius: sep / 2, style: .continuous),
+                     with: .color(pal.back.mix(RGBA(0, 0, 0), 0.35).color))
+            var glint = Path()
+            glint.move(to: CGPoint(x: rect.minX + sep, y: y - sep / 2))
+            glint.addLine(to: CGPoint(x: rect.maxX - sep, y: y - sep / 2))
+            ctx.stroke(glint, with: .color(pal.led.alpha(0.10).color), lineWidth: max(0.4, pitch * 0.045))
+        }
+
+        func run(_ text: String, col: Int, row: Int, color: RGBA, hot: RGBA) {
+            let (base, hotPath) = legendPath(text, col: col, capRow: row)
+            guard !base.isEmpty else { return }
+            ctx.fill(base, with: .linearGradient(
+                Gradient(colors: [color.mix(RGBA(1, 1, 1), 0.10).color, color.mix(RGBA(0, 0, 0), 0.14).color]),
+                startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.maxY)))
+            ctx.fill(hotPath, with: .color(hot.color))
+        }
+
+        let headerInk = pal.led.mix(RGBA(1, 0.97, 0.88), 0.14).alpha(0.66)
+        let headerHot = pal.hot.alpha(0.28)
+        run("DEPARTURES", col: Board.margin + 1, row: 3, color: headerInk, hot: headerHot)
+        let clock = "LOCAL 09:41"
+        run(clock, col: cols - Board.margin - 1 - legendWidth(clock), row: 3, color: headerInk, hot: headerHot)
+
+        // Stacked flight strip: real IATA codes, 24-hour times and the statuses a departures
+        // board actually uses. Codes, times and statuses each align in their own column so the
+        // four rows read as one mechanical board rather than centred captions.
+        struct Flight { let code: String; let time: String; let status: String; let accent: RGBA; let hotK: Double }
+        let flights = [
+            Flight(code: "SNA", time: "09:41", status: "ON TIME", accent: pal.led, hotK: 0.12),
+            Flight(code: "LAX", time: "10:05", status: "DELAYED", accent: pal.hot.mix(RGBA(1.0, 0.62, 0.25), 0.25), hotK: 0.34),
+            Flight(code: "HND", time: "10:20", status: "BOARDING", accent: pal.led, hotK: 0.30),
+            Flight(code: "COK", time: "10:35", status: "DEPARTED", accent: pal.led.mix(RGBA(1, 1, 1), 0.20), hotK: 0.10),
+        ]
+        let rowStep = 9
+        let usable = max(1, cols - Board.margin * 2)
+        let codeCol = Board.margin + 2
+        let timeCol = Board.margin + max(legendWidth("SNA") + 6, usable * 3 / 10)
+        let statusCol = max(timeCol + legendWidth("09:41") + 6,
+                            cols - Board.margin - 3 - legendWidth("DEPARTED"))
+        for (i, f) in flights.enumerated() {
+            let row = footerTop + 4 + i * rowStep
+            let dim = i == flights.count - 1 ? 0.72 : 1.0
+            let ink = f.accent.alpha(0.56 * dim)
+            let hot = (f.hotK <= 0.14 && f.status != "ON TIME" ? pal.hot : f.accent).alpha(f.hotK * dim)
+            run(f.code, col: codeCol, row: row, color: f.accent == pal.led ? pal.led.mix(pal.hot, 0.08).alpha(0.62 * dim) : ink, hot: hot)
+            run(f.time, col: timeCol, row: row, color: ink, hot: hot)
+            run(f.status, col: statusCol, row: row, color: ink, hot: hot)
+        }
     }
 
     /// Lit cards, hot centres, halos, wide bloom and every flap currently caught mid-turn.
@@ -697,7 +872,7 @@ private enum Layout {
         let rowOf = wrap(words.map(\.width), cols: b.cols - Board.margin * 2)
         let nRows = (rowOf.last ?? 0) + 1
         let block = nRows * Board.slotStride - 1
-        let top = (b.rows - block) / 2 + 1          // cap line of the first row (row above is accents)
+        let top = b.lyricTop + (b.lyricAreaRows - block) / 2 + 1   // cap line of the first row (row above is accents)
         var rowWidth = [Int](repeating: 0, count: nRows)
         for (i, w) in words.enumerated() { rowWidth[rowOf[i]] += (rowWidth[rowOf[i]] > 0 ? wordGap : 0) + w.width }
         var x = rowWidth.map { (b.cols - $0) / 2 }

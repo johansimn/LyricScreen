@@ -60,7 +60,8 @@ enum AuroraFX {
         let pal = AuroraPalette(env.colors.highlight)
         // Keep the scene alive on battery, but spend the saved time on more rays and ice.
         let detail = env.reduceMotion ? 0.52 : (env.lowPower ? 0.74 : 1.0)
-        let beatEnergy = EffectTiming.energy(p, at: t, decay: 0.55)
+        let beatEnergy = EffectTiming.energy(p, at: t, decay: 0.72)
+        let surge = 1 + 0.62 * min(beatEnergy, 1.7)
 
         // Static night sky and stars cached once per track/canvas so 120 Hz frames only draw curtains and lyrics.
         let night = (env.albumBackground?.shadow ?? RGBA(0.02, 0.03, 0.07)).mix(RGBA(0.005, 0.01, 0.025), 0.72)
@@ -90,8 +91,8 @@ enum AuroraFX {
             drawStars(p, top: top, sky: sky, ctx: &ctx)
         }
 
-        drawHorizonHaze(p, top: top, sky: sky, t: tm, pal: pal, detail: detail, ctx: &ctx)
-        drawTwinkles(p, top: top, sky: sky, t: tm, detail: detail, ctx: &ctx)
+        drawHorizonHaze(p, top: top, sky: sky, t: tm, pal: pal, detail: detail, energy: beatEnergy, ctx: &ctx)
+        drawTwinkles(p, top: top, sky: sky, t: tm, detail: detail, energy: beatEnergy, ctx: &ctx)
 
         // Sung words swell the curtain above them; the swell spreads out along it and fades.
         var pulses: [(x: Double, a: Double, sigma: Double)] = []
@@ -99,8 +100,8 @@ enum AuroraFX {
             for w in s.line.words {
                 let age = t - w.start
                 guard age > 0, age < 1.35 else { continue }
-                let a = Attack.light(age, tau: 0.04) * exp(-age / 0.55) * smoothstep(1.35, 0.95, age)
-                pulses.append((W / 2 + w.x + w.width / 2, a, (110 + 520 * age) * u))
+                let a = Attack.light(age, tau: 0.04) * exp(-age / 0.68) * smoothstep(1.35, 0.95, age)
+                pulses.append((W / 2 + w.x + w.width / 2, a * 1.35, (120 + 560 * age) * u))
             }
         }
 
@@ -117,44 +118,84 @@ enum AuroraFX {
         }
 
         // Diffuse sheet light and bloom: the continuous sheets and hem, widely blurred.
+        // Each curtain has its own place in the colour spectrum (violet, cyan-pink, green-to-magenta),
+        // and the whole sky lifts on every sung word.
         ctx.drawLayer { l in
             l.blendMode = .plusLighter
             l.addFilter(.blur(radius: 10 * u))
-            for (c, b) in zip(curtains, built) {
-                l.fill(b.hem, with: .color(pal.hot.alpha(0.65 * c.gain * pal.gain).color))
+            for (ci, (c, b)) in zip(curtains, built).enumerated() {
+                let cols = pal.segSets[ci % pal.segSets.count]
+                l.fill(b.hem, with: .color(pal.hemColors[ci % pal.hemColors.count].alpha(0.65 * surge * c.gain * pal.gain).color))
                 for (k, band) in b.sheet.enumerated() {
-                    l.fill(band, with: .color(pal.seg[min(k + 1, Seg.count - 1)].alpha([0.28, 0.16, 0.09][k] * c.gain * pal.gain).color))
+                    l.fill(band, with: .color(cols[min(k + 1, cols.count - 1)].alpha([0.28, 0.16, 0.09][k] * surge * c.gain * pal.gain).color))
                 }
             }
         }
         // Crisp rays and hot hems composited with additive glow directly (Pass 1 already supplies wide atmospheric bloom).
         ctx.drawLayer { l in
             l.blendMode = .plusLighter
-            for (c, b) in zip(curtains, built) {
+            for (ci, (c, b)) in zip(curtains, built).enumerated() {
+                let cols = pal.segSets[ci % pal.segSets.count]
+                let hemCol = pal.hemColors[ci % pal.hemColors.count]
+                let fringeCol = pal.fringeColors[ci % pal.fringeColors.count]
                 for seg in 0..<Seg.count {
                     for lv in 0..<Seg.levels {
-                        l.fill(b.rays[seg * Seg.levels + lv], with: .color(pal.seg[seg].alpha(Seg.alpha[seg] * Seg.level[lv] * c.gain * pal.gain).color))
+                        l.fill(b.rays[seg * Seg.levels + lv], with: .color(cols[seg].alpha(min(1, Seg.alpha[seg] * Seg.level[lv] * surge * c.gain * pal.gain)).color))
                     }
                 }
-                l.fill(b.fringe, with: .color(pal.fringe.alpha(0.2 * c.gain * pal.gain).color))
-                l.fill(b.hem, with: .color(pal.hot.alpha(0.7 * c.gain * pal.gain).color))
-                l.stroke(b.filaments, with: .color(pal.hot.alpha(0.12 * c.gain * pal.gain).color),
+                l.fill(b.fringe, with: .color(fringeCol.alpha(min(1, 0.24 * surge * c.gain * pal.gain)).color))
+                l.fill(b.hem, with: .color(hemCol.alpha(min(1, 0.72 * surge * c.gain * pal.gain)).color))
+                l.stroke(b.filaments, with: .color(cols[0].alpha(min(1, 0.15 * surge * c.gain * pal.gain)).color),
                          style: StrokeStyle(lineWidth: max(0.55, 0.8 * u), lineCap: .round))
+            }
+        }
+
+        // Beat surge: bright ripples of colour race along the curtains when words land.
+        if beatEnergy > 0.02 {
+            ctx.drawLayer { l in
+                l.blendMode = .plusLighter
+                l.addFilter(.blur(radius: 14 * u))
+                for (ci, (c, b)) in zip(curtains, built).enumerated() {
+                    let col = pal.hemColors[ci % pal.hemColors.count]
+                    l.fill(b.hem, with: .color(col.alpha(0.17 * min(beatEnergy, 1.7) * c.gain).color))
+                }
+                for k in 0..<3 {
+                    let cols = pal.segSets[k % pal.segSets.count]
+                    let yBase = top + sky * (0.56 + 0.06 * Double(k))
+                    var wave = Path()
+                    var first = true
+                    for step in 0...40 {
+                        let x = W * Double(step) / 40
+                        let yy = yBase + sin(Double(step) * 0.34 + t * (1.7 + 0.4 * Double(k)) + Double(k) * 1.9) * sky * (0.035 + 0.02 * min(beatEnergy, 1.5))
+                        if first { wave.move(to: CGPoint(x: x, y: yy)); first = false } else { wave.addLine(to: CGPoint(x: x, y: yy)) }
+                    }
+                    l.stroke(wave, with: .color(cols[2].alpha(0.12 * min(beatEnergy, 1.7)).color),
+                             style: StrokeStyle(lineWidth: (2.2 + 2.0 * Double(k)) * u, lineCap: .round))
+                }
             }
         }
 
         // A low aurora veil sits behind the words, so the text feels inside the light rather than
         // pasted on top of it. It is deliberately soft: the glyphs stay the sharpest thing on screen.
         let cy = p.centreY(env, at: 0.72)
+        // A soft dark pocket behind the lyric block keeps both sung and unsung words legible
+        // even when a bright multi-colour curtain passes directly behind them.
+        ctx.drawLayer { l in
+            l.addFilter(.blur(radius: 26 * u))
+            l.fill(Path(ellipseIn: CGRect(x: W * 0.10, y: cy - p.lineHeight * 1.05,
+                                          width: W * 0.80, height: p.lineHeight * 2.10)),
+                    with: .color(RGBA(0.005, 0.010, 0.028, 0.34).color))
+        }
         ctx.drawLayer { l in
             l.blendMode = .plusLighter
             l.addFilter(.blur(radius: 26 * u))
             let veil = Path(ellipseIn: CGRect(x: W * 0.08, y: cy - p.lineHeight * 1.35,
                                               width: W * 0.84, height: p.lineHeight * 2.7))
-            l.fill(veil, with: .radialGradient(Gradient(colors: [pal.glow.alpha(0.12 + 0.05 * beatEnergy).color,
-                                                                  pal.lower.alpha(0.05).color,
+            l.fill(veil, with: .radialGradient(Gradient(colors: [pal.glow.alpha(0.12 + 0.16 * beatEnergy).color,
+                                                                  pal.lower.alpha(0.05 + 0.04 * beatEnergy).color,
+                                                                  pal.upper.alpha(0.02 * beatEnergy).color,
                                                                   pal.glow.alpha(0).color]),
-                                               center: CGPoint(x: W / 2, y: cy), startRadius: 0, endRadius: W * 0.46))
+                                               center: CGPoint(x: W / 2, y: cy), startRadius: 0, endRadius: W * (0.46 + 0.05 * min(beatEnergy, 1.5))))
         }
 
         // Ice crystals: a few behind the curtains, a few in front of the words for depth.
@@ -174,13 +215,17 @@ enum AuroraFX {
                 // The lit edge leads by a feather as the word begins, so its first letter catches light
                 // on the very frame it is sung, then sweeps the word over its sung duration.
                 let edge = o.x + w.width * w.progress(at: t) + feather * on
+                // Contact shadow below the glyphs so thin letters hold their edge over the curtains.
+                ctx.fill(glyphs.offsetBy(dx: 0, dy: p.fontSize * 0.045),
+                         with: .color(.black.opacity(0.58 * alpha)))
                 wipe(&ctx, glyphs, x: o.x, edge: edge, feather: feather, lit: on > 0,
-                     unlit: env.colors.secondary.alpha(alpha), litColor: env.colors.text.alpha(alpha))
+                     unlit: env.colors.secondary.mix(env.colors.text, 0.62).alpha(alpha),
+                     litColor: env.colors.text.mix(RGBA(1, 1, 1), 0.18).alpha(alpha))
                 if on > 0 {
                     // A thin aurora rim keeps the letter edge crisp against the moving curtains.
-                    ctx.stroke(glyphs, with: .color(pal.hot.alpha(0.20 * on * alpha).color),
-                               style: StrokeStyle(lineWidth: max(0.7, 1.05 * u), lineJoin: .round))
-                    let g = on * (0.22 + 0.78 * exp(-age / 0.5)) * alpha
+                    ctx.stroke(glyphs, with: .color(pal.hot.alpha(min(1, (0.22 + 0.22 * min(beatEnergy, 1.5)) * on * alpha)).color),
+                               style: StrokeStyle(lineWidth: max(0.7, (1.05 + 0.35 * min(beatEnergy, 1.5)) * u), lineJoin: .round))
+                    let g = on * (0.22 + 0.78 * exp(-age / 0.5)) * alpha * (0.9 + 0.25 * min(beatEnergy, 1.5))
                     if g > 0.01 { glows.append((glyphs, edge, o.x, g)) }
                 }
             }
@@ -193,7 +238,7 @@ enum AuroraFX {
                 for (path, edge, x0, g) in glows {
                     var c = l
                     c.clip(to: Path(CGRect(x: x0 - 50, y: -1e5, width: edge - x0 + 50, height: 2e5)))
-                    c.fill(path, with: .color(pal.glow.alpha(0.5 * g).color))
+                    c.fill(path, with: .color(pal.glow.mix(pal.hot, 0.25 + 0.25 * min(beatEnergy, 1.5)).alpha(min(1, 0.5 * g * surge)).color))
                 }
             }
         }
@@ -205,7 +250,8 @@ enum AuroraFX {
     /// A soft, warm horizon band under the curtains. It gives the sky depth and stops the aurora
     /// from looking like it floats on a flat black rectangle.
     private static func drawHorizonHaze(_ p: EffectLayout, top: Double, sky: Double, t: Double,
-                                        pal: AuroraPalette, detail: Double, ctx: inout GraphicsContext) {
+                                        pal: AuroraPalette, detail: Double, energy: Double, ctx: inout GraphicsContext) {
+        let surge = 1 + 0.55 * min(energy, 1.6)
         let W = p.W, u = p.unit
         let y = top + sky * 0.66
         ctx.drawLayer { l in
@@ -214,8 +260,8 @@ enum AuroraFX {
             let band = Path(CGRect(x: -W * 0.1, y: y, width: W * 1.2, height: sky * 0.24))
             l.fill(band, with: .linearGradient(Gradient(stops: [
                 .init(color: pal.lower.alpha(0.0).color, location: 0),
-                .init(color: pal.lower.alpha(0.10 * detail).color, location: 0.42),
-                .init(color: pal.upper.alpha(0.045 * detail).color, location: 0.72),
+                .init(color: pal.lower.alpha(min(1, 0.10 * surge * detail)).color, location: 0.42),
+                .init(color: pal.upper.alpha(min(1, 0.045 * surge * detail)).color, location: 0.72),
                 .init(color: pal.lower.alpha(0.0).color, location: 1),
             ]), startPoint: CGPoint(x: 0, y: y), endPoint: CGPoint(x: 0, y: y + sky * 0.24)))
         }
@@ -225,13 +271,13 @@ enum AuroraFX {
             l.blendMode = .plusLighter
             l.addFilter(.blur(radius: 42 * u))
             l.fill(Path(ellipseIn: CGRect(x: W * 0.12, y: y - sky * 0.04, width: W * 0.76, height: sky * 0.14)),
-                   with: .color(pal.glow.alpha((0.025 + 0.025 * breathe) * detail).color))
+                   with: .color(pal.glow.alpha((0.025 + 0.025 * breathe) * surge * detail).color))
         }
     }
 
     /// A handful of brighter stars that breathe, layered over the cached static sky plate.
     private static func drawTwinkles(_ p: EffectLayout, top: Double, sky: Double, t: Double,
-                                     detail: Double, ctx: inout GraphicsContext) {
+                                     detail: Double, energy: Double, ctx: inout GraphicsContext) {
         let W = p.W, u = p.unit
         let count = Int(Double(p.W > 900 ? 26 : 16) * detail)
         guard count > 0 else { return }
@@ -245,7 +291,7 @@ enum AuroraFX {
                 let tw = pow(max(0, sin(phase)), 7)
                 guard tw > 0.015 else { continue }
                 let r = (0.55 + 1.15 * c * c) * u
-                let col = (b < 0.55 ? RGBA(0.82, 0.90, 1) : RGBA(1, 0.92, 0.82)).alpha(0.55 * tw * detail)
+                let col = (b < 0.55 ? RGBA(0.82, 0.90, 1) : RGBA(1, 0.92, 0.82)).alpha(min(1, 0.55 * tw * detail * (1 + 0.45 * min(energy, 1.5))))
                 l.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(col.color))
                 // A tiny four-point glint on the brightest stars.
                 if tw > 0.55 {
@@ -463,16 +509,20 @@ enum AuroraFX {
             let flick = valueNoise(t * (0.32 + 0.3 * r5) + Double(i) * 17.31, seed: seed &+ 99)
             var swell = 0.0
             for q in pulses { let d = (x - q.x) / q.sigma; swell += q.a * exp(-d * d) }
+            // A travelling beat wave lifts the curtain in a visible pulse from left to right.
+            let beatWave = 0.5 + 0.5 * sin(s / W * 9.0 - t * 2.6 + Double(c.salt) * 1.4)
             let env = 0.18 + 0.82 * patch
-            let bright = env * (0.45 + 0.85 * flick * flick) * (1 + 0.9 * swell + 0.35 * beatEnergy)
+            let bright = env * (0.45 + 0.85 * flick * flick)
+                * (1 + 1.65 * swell + 0.78 * beatEnergy * (0.55 + 0.65 * beatWave))
 
             // Perspective: where the fold swings towards you (hem higher on screen) the rays are longer.
             let persp = min(max(1 + 1.6 * (y0 - yh) / sky, 0.6), 1.5)
-            let h = H0 * (0.42 + 0.78 * r2) * persp * (0.75 + 0.25 * env) * (1 + 0.22 * swell + 0.16 * beatEnergy)
-            let w = (1.6 + 5.5 * r3 * r3) * u * min(bright, 1.8)
+            let h = H0 * (0.42 + 0.78 * r2) * persp * (0.75 + 0.25 * env)
+                * (1 + 0.38 * swell + 0.42 * beatEnergy * (0.55 + 0.65 * beatWave))
+            let w = (1.6 + 5.5 * r3 * r3) * u * min(bright, 2.2) * (1 + 0.35 * min(beatEnergy, 1.5))
 
             // The diffuse body: bands whose heights follow the light (bright patches stand taller).
-            let hb = H0 * persp * (0.35 + 0.65 * env) * (1 + 0.2 * swell)
+            let hb = H0 * persp * (0.35 + 0.65 * env) * (1 + 0.3 * swell + 0.22 * beatEnergy)
             base.append(CGPoint(x: x, y: yh + 0.5 * u))
             for (k, f) in [0.12, 0.38, 0.8].enumerated() { tops[k].append(CGPoint(x: x, y: yh - hb * f * (0.6 + 0.4 * min(bright, 1.4)))) }
 
@@ -554,6 +604,9 @@ private struct AuroraPalette {
     let fringe: RGBA
     let glow: RGBA
     let seg: [RGBA]
+    let segSets: [[RGBA]]
+    let hemColors: [RGBA]
+    let fringeColors: [RGBA]
     let gain: Double
 
     init(_ highlight: RGBA) {
@@ -564,11 +617,28 @@ private struct AuroraPalette {
         // The crown: magenta-red, pulled a little towards the album hue.
         let crownHue = wrap(0.935 + min(max(0.22 * hueDelta(0.935, h), -0.1), 0.05))
         upper = RGBA.hsv(crownHue, 0.8, 0.95)
-        hot = lower.mix(RGBA(1, 1, 1), 0.38)
+        hot = lower.mix(RGBA(1, 1, 1), 0.42)
         let mid = RGBA.hsv(hueLerp(h, crownHue, 0.42), sat * 0.95, 0.97)
         seg = [hot, lower, lower.mix(mid, 0.6), mid.mix(upper, 0.55)]
         fringe = RGBA.hsv(wrap(crownHue - 0.08), 0.7, 0.9)
         glow = lower.mix(RGBA(1, 1, 1), 0.25)
+        // A full multi-colour aurora: every curtain carries its own part of the spectrum, and
+        // the main sheet runs green/teal at the hem through cyan and violet to magenta at the crown.
+        let green = RGBA.hsv(0.37, 0.84, 1.0).mix(highlight, 0.10)
+        let teal = RGBA.hsv(0.46, 0.80, 1.0)
+        let cyan = RGBA.hsv(0.53, 0.74, 1.0)
+        let blue = RGBA.hsv(0.63, 0.80, 1.0)
+        let violet = RGBA.hsv(0.74, 0.78, 1.0)
+        let magenta = RGBA.hsv(0.87, 0.80, 1.0)
+        let pink = RGBA.hsv(0.95, 0.68, 1.0)
+        let whiteHot = RGBA(1, 0.98, 1.0).mix(hot, 0.18)
+        segSets = [
+            [whiteHot, blue.mix(violet, 0.45), violet, magenta.mix(pink, 0.35)],
+            [whiteHot, teal.mix(cyan, 0.45), cyan.mix(violet, 0.30), pink.mix(magenta, 0.40)],
+            [whiteHot, green.mix(lower, 0.45), cyan.mix(violet, 0.32), magenta.mix(upper, 0.25)]
+        ]
+        hemColors = [violet.mix(whiteHot, 0.30), cyan.mix(pink, 0.35), green.mix(teal, 0.45).mix(whiteHot, 0.25)]
+        fringeColors = [magenta, pink, magenta.mix(pink, 0.45)]
         // Equal perceived brightness whatever the hue (yellow is bright, blue is dim).
         gain = min(max(pow(0.62 / max(lower.luminance, 0.12), 0.5), 0.8), 1.5)
     }

@@ -478,3 +478,48 @@ extension FX {
         return smoothstep(wordX + letter.x0 - feather, wordX + letter.x0 + feather, edge)
     }
 }
+
+/// Vector text helper for small canvas labels. Drawing CoreText glyph outlines (instead of
+/// resolving SwiftUI `Text` inside a Canvas) keeps frames deterministic across repeated renders.
+enum LabelKit {
+    static func font(size: Double, weight: NSFont.Weight, design: NSFontDescriptor.SystemDesign = .default) -> NSFont {
+        let pt = CGFloat(max(1, size))
+        let base = NSFont.systemFont(ofSize: pt, weight: weight)
+        if let d = base.fontDescriptor.withDesign(design), let f = NSFont(descriptor: d, size: pt) { return f }
+        return base
+    }
+
+    static func path(_ text: String, font: NSFont, tracking: Double = 0) -> Path {
+        var attrs: [NSAttributedString.Key: Any] = [.font: font]
+        if tracking != 0 { attrs[.kern] = tracking }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        var out = Path()
+        for run in (CTLineGetGlyphRuns(line) as? [CTRun]) ?? [] {
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0 else { continue }
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
+            let attrs = CTRunGetAttributes(run) as NSDictionary
+            let runFont = attrs[kCTFontAttributeName as String] as? NSFont ?? font
+            for i in 0..<count {
+                var flip = CGAffineTransform(scaleX: 1, y: -1)
+                guard let glyph = CTFontCreatePathForGlyph(runFont, glyphs[i], &flip) else { continue }
+                out.addPath(Path(glyph).applying(CGAffineTransform(translationX: positions[i].x, y: positions[i].y)))
+            }
+        }
+        return out
+    }
+
+    static func draw(_ ctx: inout GraphicsContext, _ text: String, font: NSFont, tracking: Double = 0,
+                     color: RGBA, at point: CGPoint, anchor: UnitPoint = .center) {
+        guard color.a > 0.002, !text.isEmpty else { return }
+        let raw = path(text, font: font, tracking: tracking)
+        let box = raw.cgPath.boundingBoxOfPath
+        guard !box.isNull, box.width > 0.01, box.height > 0.01 else { return }
+        let x = point.x - (box.minX + box.width * CGFloat(anchor.x))
+        let y = point.y - (box.minY + box.height * CGFloat(anchor.y))
+        ctx.fill(raw.offsetBy(dx: x, dy: y), with: .color(color.color))
+    }
+}

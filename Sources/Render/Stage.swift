@@ -27,6 +27,9 @@ enum PreparedStage: Sendable {
     case flame(FlameStyle.Prepared)
     case origami(OrigamiStyle.Prepared)
     case mosaic(MosaicStyle.Prepared)
+    case djBooth(DJBoothStyle.Prepared)
+    case darts(DartsStyle.Prepared)
+    case cooking(CookingStyle.Prepared)
     case liveCaptions(LiveCaptions)
     case empty
 
@@ -57,6 +60,9 @@ enum PreparedStage: Sendable {
         case .flame: return .flame(FlameStyle().prepare(tl, env: env))
         case .origami: return .origami(OrigamiStyle().prepare(tl, env: env))
         case .mosaic: return .mosaic(MosaicStyle().prepare(tl, env: env))
+        case .djBooth: return .djBooth(DJBoothStyle().prepare(tl, env: env))
+        case .darts: return .darts(DartsStyle().prepare(tl, env: env))
+        case .cooking: return .cooking(CookingStyle().prepare(tl, env: env))
         }
     }
 
@@ -95,6 +101,9 @@ enum PreparedStage: Sendable {
         case .flame(let p): return FlameStyle().demand(p, at: t, env: env)
         case .origami(let p): return OrigamiStyle().demand(p, at: t, env: env)
         case .mosaic(let p): return MosaicStyle().demand(p, at: t, env: env)
+        case .djBooth(let p): return DJBoothStyle().demand(p, at: t, env: env)
+        case .darts(let p): return DartsStyle().demand(p, at: t, env: env)
+        case .cooking(let p): return CookingStyle().demand(p, at: t, env: env)
         case .liveCaptions: return .idle(until: nil)
         case .empty: return .idle(until: nil)
         }
@@ -241,9 +250,10 @@ private final class StageLayerNSView: NSView {
     private var stage: PreparedStage
     private var env: StyleEnvironment
     private var frameTime: FrameTime
-    private var observationPending = false
+    private var timeToken: UUID?
     private var lastScale: CGFloat = 0
     private var captionLink: CADisplayLink?
+    private var captionPacer = FramePacer()
 
     init(stage: PreparedStage, env: StyleEnvironment, frameTime: FrameTime) {
         self.stage = stage
@@ -251,6 +261,7 @@ private final class StageLayerNSView: NSView {
         self.frameTime = frameTime
         super.init(frame: NSRect(origin: .zero, size: env.canvas))
         wantsLayer = true
+        observeTime()
         renderNow(atCaptionTime: CACurrentMediaTime())
     }
 
@@ -263,10 +274,21 @@ private final class StageLayerNSView: NSView {
         return l
     }
 
+    private func observeTime() {
+        if let timeToken { frameTime.removeObserver(timeToken) }
+        timeToken = frameTime.observe { [weak self] _ in
+            guard let self, self.window != nil else { return }
+            self.renderNow(atCaptionTime: CACurrentMediaTime())
+        }
+    }
+
     func configure(stage: PreparedStage, env: StyleEnvironment, frameTime: FrameTime) {
         self.stage = stage
         self.env = env
-        self.frameTime = frameTime
+        if self.frameTime !== frameTime {
+            self.frameTime = frameTime
+            observeTime()
+        }
         renderNow(atCaptionTime: CACurrentMediaTime())
     }
 
@@ -290,30 +312,10 @@ private final class StageLayerNSView: NSView {
         max(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0, 1.0)
     }
 
-    private func handleObservationChange() {
-        observationPending = false
-        guard window != nil else { return }
-        renderNow(atCaptionTime: CACurrentMediaTime())
-    }
-
     private func renderNow(atCaptionTime captionTime: Double) {
-        var t = 0.0
+        let t = frameTime.layerTime
         var captionLines: [LiveCaptions.Line]?
-        withObservationTracking {
-            t = frameTime.t
-            if case .liveCaptions(let captions) = stage {
-                captionLines = captions.lines
-            }
-        } onChange: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, !self.observationPending else { return }
-                self.observationPending = true
-                CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { [weak self] in
-                    MainActor.assumeIsolated { self?.handleObservationChange() }
-                }
-                CFRunLoopWakeUp(CFRunLoopGetMain())
-            }
-        }
+        if case .liveCaptions(let captions) = stage { captionLines = captions.lines }
 
         updateCaptionLink(lines: captionLines, now: captionTime)
 
@@ -355,8 +357,12 @@ private final class StageLayerNSView: NSView {
             captionLink = l
         }
         let panel = Float(window.screen?.maximumFramesPerSecond ?? 60)
-        let ceiling = env.reduceMotion ? 60 : PowerState.shared.fpsCeiling
-        let range = DisplayCadence.range(panel: panel > 0 ? panel : 60, ceiling: ceiling)
+        let panelRate = panel > 0 ? panel : 60
+        let base = FrameRatePolicy.ceiling(panel: panelRate, lowPowerCap: true)
+        let ceiling = env.reduceMotion ? min(base, 60) : base
+        let plan = DisplayCadence.plan(panel: panelRate, ceiling: ceiling)
+        captionPacer.ceiling = plan.cap
+        let range = CAFrameRateRange(minimum: plan.linkRate, maximum: plan.linkRate, preferred: plan.linkRate)
         if captionLink?.preferredFrameRateRange != range {
             captionLink?.preferredFrameRateRange = range
         }
@@ -364,6 +370,7 @@ private final class StageLayerNSView: NSView {
     }
 
     @objc private func captionTick(_ link: CADisplayLink) {
+        guard captionPacer.shouldPublish(at: link.targetTimestamp) else { return }
         renderNow(atCaptionTime: link.targetTimestamp)
     }
 }
@@ -410,6 +417,9 @@ struct StageFrame: View {
         case .flame(let p): FlameStyle().view(p, at: t, env: env)
         case .origami(let p): OrigamiStyle().view(p, at: t, env: env)
         case .mosaic(let p): MosaicStyle().view(p, at: t, env: env)
+        case .djBooth(let p): DJBoothStyle().view(p, at: t, env: env)
+        case .darts(let p): DartsStyle().view(p, at: t, env: env)
+        case .cooking(let p): CookingStyle().view(p, at: t, env: env)
         case .liveCaptions(let captions): LiveCaptionClockView(captions: captions, env: env)
         case .empty: Color.clear
         }
