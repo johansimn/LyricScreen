@@ -52,7 +52,8 @@ iOS versions are standalone lyric players and LRCLIB browsers.
 
 ## Status
 
-- **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (84 tests),
+- **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (86 tests,
+  including a chaos pass over all 38 styles),
   including all 38 styles, the three new Showpiece stages at preview and phone sizes, and reduce
   motion.
 - **Android:** release APK is built from this tree and attached to the GitHub release.
