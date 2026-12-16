@@ -7,7 +7,27 @@ for tracks that LRCLIB does not have timed lyrics for.
 
 ![LyricScreen word-by-word lyrics on the macOS lock screen in Visual style](docs/media/lyricscreen-hero.png)
 
-## Video Demos (turn sound on)
+## 4K recordings and screenshots
+
+True **3840 × 2160** recordings rendered from the style engine at 30 fps (silent).
+
+- **38 Styles Wall — 4K** ([MP4, 18 s](../../releases/download/v1.1.23/LyricScreen-38-Styles-Wall-4K.mp4)): every style animating together.
+- **Showpieces — 4K** ([MP4, 31 s](../../releases/download/v1.1.23/LyricScreen-Showpieces-4K.mp4)): Construction, Snakes, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts and Cooking.
+- **All 38 Styles — 4K** ([MP4, 88 s](../../releases/download/v1.1.23/LyricScreen-38-Styles-4K.mp4)): every style full screen with its title and description.
+
+[![LyricScreen 38 styles wall in 4K](docs/media/4k/lyricscreen-38-styles-wall-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-38-Styles-Wall-4K.mp4)
+
+| DJ Booth | Darts |
+|---|---|
+| ![DJ Booth Showpiece in 4K](docs/media/4k/lyricscreen-dj-booth-4k.jpg) | ![Darts Showpiece in 4K](docs/media/4k/lyricscreen-darts-4k.jpg) |
+| **Cooking** | **Flame** |
+| ![Cooking Showpiece in 4K](docs/media/4k/lyricscreen-cooking-4k.jpg) | ![Flame Showpiece in 4K](docs/media/4k/lyricscreen-flame-4k.jpg) |
+| **Mosaic** | **Constellation** |
+| ![Mosaic Showpiece in 4K](docs/media/4k/lyricscreen-mosaic-4k.jpg) | ![Constellation in 4K](docs/media/4k/lyricscreen-constellation-4k.jpg) |
+
+All screenshots are 3840 × 2160. Download the lossless PNG set: [LyricScreen-4K-Screenshots.zip](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip).
+
+### 1080p walkthrough with sound
 
 **Full Walkthrough — Lock Screen, Full Screen (`⌃⌘F`), 3D Osaka Map, Visualizers & Audio Sync** ([full 1080p MP4](../../releases/download/v1.1.22/LyricScreen-Full-Showcase.mp4))
 
@@ -15,7 +35,7 @@ https://github.com/user-attachments/assets/f817f86f-06c5-4e59-8186-5f5e28077c4e
 
 ![LyricScreen animated lock screen and full-screen lyrics demo](docs/media/lyricscreen-hero-demo.gif)
 
-**All 26 Styles Live in Motion** ([full 1080p MP4](../../releases/download/v1.1.22/LyricScreen-26-Styles-Wall.mp4))
+**Earlier 26-Style Reel — 1080p** ([full 1080p MP4](../../releases/download/v1.1.22/LyricScreen-26-Styles-Wall.mp4))
 
 https://github.com/user-attachments/assets/b9eb4538-83ff-495d-95ec-ec37a76e8618
 
@@ -165,6 +185,8 @@ Needs the Xcode Command Line Tools only.
 ./build.sh                                  # build/LyricScreen.app
 ./package.sh                                # universal (Apple silicon + Intel) dist/LyricScreen.zip
 tools/render.sh visual /tmp/frames 5 9      # render frames of a style to PNGs
+tools/record4k.sh wall /tmp/wall.png        # 4K 38-style wall image
+tools/record4k.sh reel /tmp/reel.mp4 all    # 4K 38-style reel (use showpieces for the nine Showpieces)
 tools/smooth.sh visual                      # smoothness probe: pops, held frames, sleeps, cost
 tools/clocksim.sh                           # song-clock simulator: jitter, seeks, pauses
 tools/gentest.sh                            # auto-lyrics alignment, timing, coverage and store checks
