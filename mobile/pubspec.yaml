@@ -48,6 +48,12 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+# path_provider_android 2.3+ pulls package:jni, which adds native JNI builds to
+# Windows and Linux desktop builds. 2.2.23 uses the standard Android plugin and
+# keeps Linux and Windows builds free of native plugins.
+dependency_overrides:
+  path_provider_android: 2.2.23
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 

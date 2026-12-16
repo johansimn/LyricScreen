@@ -575,7 +575,7 @@ class _WebPainter extends CustomPainter {
             ],
             const [0.0, 0.33, 0.66, 1.0],
             TileMode.clamp,
-            web.phase + motion * t * 0.28,
+            (web.phase + motion * t * 0.28) % (2 * math.pi),
           ),
       );
       canvas.save();

@@ -770,22 +770,30 @@ class _MatrixBoard {
     final maxW = canvas.width * (preview ? 0.92 : 0.90);
     final availH = canvas.height * (preview ? 0.92 : 0.88);
 
+    // Very long words are clipped to a readable run of split-flap cells, so an
+    // 80-character word or a tiny preview tile cannot starve the layout loop.
+    final hardMaxCols = math.max(24, ((maxW - 8.0) / 2.0).floor());
+    final maxWordCols = math.max(1, math.min(hardMaxCols - margin * 2 - 2, 96));
+
     // The longest single word dictates the minimum number of columns.
     var maxWordDots = 8;
     for (final line in lyrics.lines) {
       for (final w in line.words) {
-        maxWordDots = math.max(maxWordDots, _wordWidth(w.display));
+        maxWordDots = math.max(maxWordDots, _wordDots(w.display, maxCols: maxWordCols).width);
       }
     }
+    maxWordDots = math.min(maxWordDots, maxWordCols);
 
-    late double bezel;
-    late int cols, rows;
-    late List<_PlacedLine> placed;
-    for (var attempt = 0; attempt < 10; attempt++) {
-      bezel = math.max(4.0, (pitch * 1.6).roundToDouble());
-      cols = ((maxW - bezel * 2) / pitch).floor();
-      if (cols < maxWordDots + margin * 2 + 2) {
-        pitch *= 0.9;
+    var bestPitch = math.max(0.5, pitch);
+    var bestBezel = 4.0;
+    var bestCols = hardMaxCols;
+    var bestRows = 1;
+    var bestPlaced = <_PlacedLine>[];
+    for (var attempt = 0; attempt < 32; attempt++) {
+      final tryBezel = math.max(4.0, (pitch * 1.6).roundToDouble());
+      final tryCols = math.max(1, ((maxW - tryBezel * 2) / pitch).floor());
+      if (tryCols < maxWordDots + margin * 2 + 2) {
+        pitch = math.max(0.5, pitch * 0.88);
         continue;
       }
       final wrapped = <_PlacedLine>[];
@@ -795,27 +803,36 @@ class _MatrixBoard {
         final line = lyrics.lines[li];
         final words = <_WordDots>[];
         for (final w in line.words) {
-          final wd = _wordDots(w.display);
-          if (wd.width > cols - margin * 2) fitsWords = false;
+          final wd = _wordDots(w.display, maxCols: maxWordCols);
+          if (wd.width > tryCols - margin * 2) fitsWords = false;
           words.add(wd);
         }
         if (!fitsWords) break;
-        final rowOf = _wrap(words.map((w) => w.width).toList(), cols - margin * 2);
+        final rowOf = _wrap(words.map((w) => w.width).toList(), tryCols - margin * 2);
         final lineRows = rowOf.isEmpty ? 1 : rowOf.last + 1;
         maxRows = math.max(maxRows, lineRows);
         wrapped.add(_PlacedLine(lineIndex: li, rows: rowOf, rowCount: lineRows, line: line));
       }
       if (!fitsWords) {
-        pitch *= 0.9;
+        pitch = math.max(0.5, pitch * 0.88);
         continue;
       }
       final slots = maxRows.clamp(1, 8);
-      rows = slots * slotStride + 1;
-      final h = rows * pitch + bezel * 2;
-      placed = wrapped;
-      if (h <= availH || attempt == 9 || pitch <= 2.0) break;
-      pitch *= 0.9;
+      final tryRows = slots * slotStride + 1;
+      final h = tryRows * pitch + tryBezel * 2;
+      bestPitch = pitch;
+      bestBezel = tryBezel;
+      bestCols = tryCols;
+      bestRows = tryRows;
+      bestPlaced = wrapped;
+      if (h <= availH || attempt == 31 || pitch <= 0.5) break;
+      pitch = math.max(0.5, pitch * 0.9);
     }
+    final bezel = bestBezel;
+    final cols = bestCols;
+    final rows = bestRows;
+    final placed = bestPlaced;
+    pitch = bestPitch;
 
     final ww = cols * pitch;
     final wh = rows * pitch;
@@ -829,7 +846,7 @@ class _MatrixBoard {
     for (final pl in placed) {
       final words = <_WordDots>[];
       for (final w in pl.line.words) {
-        words.add(_wordDots(w.display));
+        words.add(_wordDots(w.display, maxCols: maxWordCols));
       }
       final nRows = pl.rowCount;
       final block = nRows * slotStride - 1;
@@ -932,20 +949,7 @@ class _MatrixBoard {
     return lo - 1;
   }
 
-  static int _wordWidth(String text) {
-    var x = 0, any = false;
-    for (final rune in text.runes) {
-      final ch = String.fromCharCode(rune);
-      if (ch.trim().isEmpty) continue;
-      final glyph = _pixelGlyph(ch);
-      if (any) x += letterGap;
-      x += glyph.width;
-      any = true;
-    }
-    return x;
-  }
-
-  static _WordDots _wordDots(String text) {
+  static _WordDots _wordDots(String text, {int? maxCols}) {
     final dots = <_Dot>[];
     var x = 0, any = false;
     for (final rune in text.runes) {
@@ -958,6 +962,10 @@ class _MatrixBoard {
       }
       x += glyph.width;
       any = true;
+    }
+    if (maxCols != null && x > maxCols) {
+      final clipped = dots.where((d) => d.c < maxCols).toList();
+      return _WordDots(maxCols, clipped);
     }
     return _WordDots(x, dots);
   }

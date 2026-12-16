@@ -311,23 +311,30 @@ class LyricStage extends StatelessWidget {
       }
       children.add(chip);
     }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (lineIndex > 0)
-          Opacity(
-            opacity: 0.38,
-            child: Text(
-              '${lineIndex + 1}',
-              style: typography.textStyle(color: colors.highlight.color, size: typography.size * 0.32, weight: FontWeight.w500),
+    final width = math.min(canvas.width * 0.9, 780.0);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: SizedBox(
+        width: width,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (lineIndex > 0)
+              Opacity(
+                opacity: 0.38,
+                child: Text(
+                  '${lineIndex + 1}',
+                  style: typography.textStyle(color: colors.highlight.color, size: typography.size * 0.32, weight: FontWeight.w500),
+                ),
+              ),
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width),
+              child: _wordsWrap(children, spacing: 4, runSpacing: 6),
             ),
-          ),
-        const SizedBox(height: 6),
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: math.min(canvas.width * 0.9, 780)),
-          child: _wordsWrap(children, spacing: 4, runSpacing: 6),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -445,7 +452,9 @@ class LyricStage extends StatelessWidget {
   }) {
     final cursorOn = ((time * 2.2).floor() % 2) == 0;
     final mono = typography.copyWith(family: 'monospace');
-    return Container(
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Container(
       width: math.min(canvas.width * 0.92, 760),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -492,6 +501,7 @@ class LyricStage extends StatelessWidget {
             ],
           ),
         ],
+      ),
       ),
     );
   }
@@ -590,8 +600,9 @@ class LyricStage extends StatelessWidget {
   // MARK: Phone Screens
 
   Widget _phoneFrame({required Widget child, required Size canvas, Color? borderColor}) {
+    final width = math.min(canvas.width * 0.86, 380.0);
     return Container(
-      width: math.min(canvas.width * 0.86, 380),
+      width: width,
       constraints: BoxConstraints(maxHeight: math.max(140, canvas.height * 0.8)),
       decoration: BoxDecoration(
         color: const Color(0x66000000),
@@ -600,7 +611,11 @@ class LyricStage extends StatelessWidget {
         boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 26, offset: Offset(0, 10))],
       ),
       clipBehavior: Clip.antiAlias,
-      child: child,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.topCenter,
+        child: SizedBox(width: math.max(1, width - 4), child: child),
+      ),
     );
   }
 
@@ -685,9 +700,15 @@ class LyricStage extends StatelessWidget {
           ),
           child: content,
         );
+    final width = math.min(canvas.width * 0.92, 390.0);
     return SizedBox(
-      width: math.min(canvas.width * 0.92, 390),
-      child: Column(
+      width: width,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          width: width,
+          child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Transform.translate(
@@ -734,6 +755,8 @@ class LyricStage extends StatelessWidget {
             ),
           ),
         ],
+          ),
+        ),
       ),
     );
   }
@@ -757,8 +780,10 @@ class LyricStage extends StatelessWidget {
             Row(children: [
               CircleAvatar(radius: 16, backgroundColor: colors.highlight.color.withValues(alpha: 0.25), child: Icon(Icons.check, color: colors.highlight.color, size: 19)),
               const SizedBox(width: 10),
-              Text('Lyric sent', style: typography.textStyle(color: colors.text.color, size: typography.size * 0.46, weight: FontWeight.w700)),
-              const Spacer(),
+              Expanded(
+                child: Text('Lyric sent', maxLines: 1, overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.text.color, size: typography.size * 0.46, weight: FontWeight.w700)),
+              ),
+              const SizedBox(width: 6),
               Text('#${lineIndex + 1}', style: typography.textStyle(color: colors.secondary.color, size: 12, weight: FontWeight.w500)),
             ]),
             const SizedBox(height: 16),
@@ -769,7 +794,9 @@ class LyricStage extends StatelessWidget {
             Row(children: [
               Icon(Icons.account_balance_wallet_outlined, color: colors.highlight.color, size: 16),
               const SizedBox(width: 6),
-              Text('Tracked in LYRIC', style: typography.textStyle(color: colors.highlight.color, size: 12, weight: FontWeight.w600)),
+              Expanded(
+                child: Text('Tracked in LYRIC', maxLines: 1, overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.highlight.color, size: 12, weight: FontWeight.w600)),
+              ),
             ]),
           ],
         ),

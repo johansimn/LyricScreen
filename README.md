@@ -41,7 +41,7 @@ word-by-word demo playback, LRCLIB search and cache, line-to-word timing, True M
 True Whites & Blacks album palettes with the same readability floor, and Battery Saver / Balanced /
 Maximum playback quality tiers.
 
-- **Android:** the release APK builds and 84 tests pass. Get it from the
+- **Android:** the release APK builds and 86 tests pass, including a chaos pass over all 38 styles. Get it from the
   [v1.1.23 release](../../releases/download/v1.1.23/LyricScreen-Android.apk), or build it with
   `cd mobile && flutter build apk --release`.
 - **Windows and Linux:** Flutter desktop projects are included with LyricScreen titles and desktop
