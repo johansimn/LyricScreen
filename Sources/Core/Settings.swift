@@ -107,9 +107,9 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .mosaic: return "Glass tiles swirl together into bright mosaic words."
         case .djBooth: return "A live DJ booth, club lights and a jumping crowd while the lyrics roll past."
         case .darts: return "A dart lands on the angled board for each word."
-        case .slime: return "Glossy album-colored slime oozes across the screen as words rise out of splotches and melt back in."
-        case .cereal: return "Cereal letters bob up out of a bowl of milk to spell each line, then sink back with a splash."
-        case .stainedGlass: return "Cathedral sunbeams ignite mosaic leaded-glass words across a backlit rose window."
+        case .slime: return "Slime drips from the ceiling, splats and rises into glossy gel words, then the line melts down into the vat."
+        case .cereal: return "Cereal letters pop up out of a bowl of milk with a splash, get frosted as they're sung, then a spoon scoops the line away."
+        case .stainedGlass: return "Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters."
         }
     }
 
