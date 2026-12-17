@@ -184,7 +184,7 @@ struct DJBoothStyle: LyricStyle {
                 if env.surface == .preview && people.count >= previewCap { break }
                 // About a third of the floor really jumps; the rest nod and sway.
                 let jumper = rng.unit() < 0.34
-                let raises = rng.unit() < 0.42
+                let raises = rng.unit() < 0.30
                 people.append(Person(x: x, baseY: baseY, height: h, width: h * rng.range(0.42, 0.52),
                                      phase: rng.range(-0.30, 0.30),
                                      amp: h * (jumper ? rng.range(0.055, 0.085) : rng.range(0.018, 0.032)),
@@ -194,7 +194,7 @@ struct DJBoothStyle: LyricStyle {
                                      arms: raises ? (rng.unit() < 0.45 ? 2 : 1) : 0,
                                      row: row,
                                      hat: rng.unit() < 0.24,
-                                     light: raises && rng.unit() < 0.24,
+                                     light: raises && rng.unit() < 0.30,
                                      tint: rng.unit()))
             }
         }
@@ -231,11 +231,11 @@ struct DJBoothStyle: LyricStyle {
         // back, so the floor reads as people in a club instead of a bright wall of figures.
         let night = pal.bgBottom.mix(RGBA(0.012, 0.010, 0.022), 0.5)
         let crowdRows: [RGBA] = [
-            pal.crowdFar.mix(night, 0.52),
-            pal.crowdFar.mix(pal.crowdMid, 0.6).mix(night, 0.58),
-            pal.crowdMid.mix(pal.crowdNear, 0.4).mix(night, 0.64),
-            pal.crowdNear.mix(night, 0.70),
-            pal.crowdNear.mix(pal.crowdDeep, 0.48).mix(night, 0.76),
+            pal.crowdFar.mix(night, 0.68),
+            pal.crowdFar.mix(pal.crowdMid, 0.6).mix(night, 0.74),
+            pal.crowdMid.mix(pal.crowdNear, 0.4).mix(night, 0.79),
+            pal.crowdNear.mix(night, 0.83),
+            pal.crowdNear.mix(pal.crowdDeep, 0.48).mix(night, 0.87),
         ]
         let crowdTints: [RGBA] = [
             pal.crowdAccent,
@@ -611,24 +611,31 @@ struct DJBoothStyle: LyricStyle {
             let r = min(max(row, 0), rowsN - 1)
             let rowK = rowsN > 1 ? 0.5 + 0.5 * Double(r) / Double(rowsN - 1) : 1
             let rowH = r < p.crowdRowHeights.count ? p.crowdRowHeights[r] : 40
+            // Rim light first, bodies on top: only the outer silhouette of the row keeps its rim,
+            // so neighbours hide each other's outlines instead of reading as a line drawing.
+            var bodyColors = [RGBA](repeating: RGBA(0, 0, 0), count: tintsN)
+            var rimColors = [RGBA](repeating: RGBA(0, 0, 0), count: tintsN)
+            let rimW = max(1.4, rowH * 0.036)
             for ti in 0..<tintsN where !bodies[ti].isEmpty {
                 let tintCol = tints[ti]
                 let frac = tintsN > 1 ? Double(ti) / Double(tintsN - 1) : 0
-                let tintMix = (0.10 + 0.10 * (1 - frac)) * (0.70 + 0.30 * rowK)
-                let bodyColor = colors[r].mix(tintCol, tintMix).mix(pal.crowdLight, 0.03 * drive + 0.05 * flash * rowK)
-                let rimCol = tintCol.mix(pal.crowdLight, 0.28)
-                let rimA = (0.30 + 0.36 * flash + 0.20 * drive) * (0.55 + 0.45 * rowK)
-                ctx.fill(bodies[ti], with: .color(bodyColor.color))
-                ctx.stroke(bodies[ti], with: .color(rimCol.alpha(rimA).color),
-                           style: StrokeStyle(lineWidth: max(0.7, rowH * 0.018), lineCap: .round, lineJoin: .round))
-                if !arms[ti].isEmpty {
-                    let armColor = bodyColor.mix(rimCol, 0.16 + 0.18 * flash * rowK + 0.08 * drive)
-                    ctx.stroke(arms[ti], with: .color(armColor.color),
-                               style: StrokeStyle(lineWidth: max(2, rowH * 0.066), lineCap: .round, lineJoin: .round))
-                    ctx.fill(hands[ti], with: .color(armColor.color))
-                }
-                bodies[ti] = Path(); arms[ti] = Path(); hands[ti] = Path()
+                let tintMix = (0.05 + 0.07 * (1 - frac)) * (0.70 + 0.30 * rowK)
+                bodyColors[ti] = colors[r].mix(tintCol, tintMix).mix(pal.crowdLight, 0.03 * drive + 0.05 * flash * rowK)
+                rimColors[ti] = tintCol.mix(pal.crowdLight, 0.28)
+                let rimA = (0.22 + 0.34 * flash + 0.14 * drive) * (0.50 + 0.50 * rowK)
+                ctx.stroke(bodies[ti], with: .color(rimColors[ti].alpha(rimA).color),
+                           style: StrokeStyle(lineWidth: rimW, lineCap: .round, lineJoin: .round))
             }
+            for ti in 0..<tintsN where !bodies[ti].isEmpty {
+                ctx.fill(bodies[ti], with: .color(bodyColors[ti].color))
+            }
+            for ti in 0..<tintsN where !arms[ti].isEmpty {
+                let armColor = bodyColors[ti].mix(rimColors[ti], 0.06 + 0.12 * flash * rowK + 0.04 * drive)
+                ctx.stroke(arms[ti], with: .color(armColor.color),
+                           style: StrokeStyle(lineWidth: max(2, rowH * 0.066), lineCap: .round, lineJoin: .round))
+                ctx.fill(hands[ti], with: .color(armColor.color))
+            }
+            for ti in 0..<tintsN { bodies[ti] = Path(); arms[ti] = Path(); hands[ti] = Path() }
             if !bulbCore.isEmpty {
                 // Phone lights held aloft: two additive discs and a white core, no gradients.
                 var glow = ctx
