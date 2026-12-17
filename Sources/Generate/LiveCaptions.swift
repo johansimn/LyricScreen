@@ -281,3 +281,29 @@ final class LiveCaptions {
         return time < end + 0.4 ? .animating(fps: 120) : .idle(until: nil)
     }
 }
+
+extension LiveCaptions {
+    /// Map the small, rolling display schedule to the song clock. Recognition timestamps
+    /// can be several seconds old by the time a batch arrives.
+    func styleLines(host: Double, songTime: Double) -> [LyricLine] {
+        guard host.isFinite, songTime.isFinite else { return [] }
+        let origin = songTime - host
+        var output: [LyricLine] = []
+        for line in lines {
+            guard let last = line.words.last, last.end >= host - 4.8 else { continue }
+            var words: [LyricWord] = []
+            for item in line.words {
+                let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { continue }
+                // Inserted corrections have the current time even when between older words.
+                let start = max(0, item.start + origin, (words.last?.start ?? -1) + 0.001)
+                words.append(LyricWord(text: text, start: start, end: max(start + 0.025, item.end + origin)))
+            }
+            guard let first = words.first, let end = words.last?.end else { continue }
+            if let prev = output.indices.last { output[prev].end = max(output[prev].start, first.start) }
+            output.append(LyricLine(start: first.start, end: end + 4.8,
+                                    text: words.map(\.text).joined(separator: " "), words: words, timing: .refined))
+        }
+        return output
+    }
+}

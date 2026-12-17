@@ -26,6 +26,7 @@ struct Lyrics: Sendable {
     var lines: [LyricLine]
     var source: String = ""
     var playbackRange: Range<Double>? = nil
+    var estimatedDuration: Double? = nil
     var hasSourceWordTiming: Bool { lines.contains { $0.timing == .source && !$0.words.isEmpty } }
 
     /// Index of the line that is current at `t` (binary search), nil before the first line.

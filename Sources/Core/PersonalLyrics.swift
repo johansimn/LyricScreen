@@ -19,7 +19,6 @@ enum PersonalLyrics {
         let lines = tostitos.map { TimedLine(start: previewStart + $0.0, end: nil, text: $0.1, words: []) }
         var lyrics = WordTimingEstimator().resolve(lines, duration: lyricEnd)
         lyrics.source = source
-        lyrics.playbackRange = (lines[0].start - 0.12)..<(lyricEnd + 0.3)
         return lyrics
     }
 

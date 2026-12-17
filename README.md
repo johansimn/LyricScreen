@@ -97,7 +97,7 @@ See [`mobile/README.md`](mobile/README.md) for the rest.
 - The menu bar icon has the switches I use most (open the window / pinned styles / lyrics on or off / keep the screen awake / show lyrics while unlocked / use the whole lock screen / text size / displays).
 - **Full Screen Lyrics:** hit the ⤢ button under the style or **Control-Command-F** in the window. The style takes over the display in its own Space and scales to fit. Move the mouse for the controls. Use ← and → to change style. Space plays or pauses. Esc leaves. When nothing's playing it waits for Spotify or Apple Music.
 - **Use the whole screen:** turn this on in the Lock Screen panel if you want lyrics edge to edge instead of the strip between the clock and the password box.
-- **Missing or unsynced lyrics:** when LRCLIB has no timed lyrics LyricScreen can listen locally on your Mac and line the words up for you. Nothing gets uploaded. If LRCLIB has plain words it keeps those exact words and uses the audio only to time them.
+- **Missing or unsynced lyrics:** when LRCLIB has no timed lyrics LyricScreen can listen locally on your Mac and line the words up for you. Nothing gets uploaded. With plain lyrics and a known track length, effects start with estimated timing. Local alignment can refine those cues for replay. Live transcription without a reference also uses the selected style.
 
 ## The 40 styles
 
@@ -108,10 +108,10 @@ Every style previews with sample text while nothing's playing. That's how I pick
 | Kinetic Type | Ship · Fisheye · Visual · Fisheye Visual |
 | Motion Scenes | Codestyle · Codestyle Visual · Branches · Web · Constellation · Typeset · Typeset Inverted |
 | Phone Screens | Messages · Money · Map · Japan 3D (Metal Osaka relief) · Notifications |
-| Visualizers | Aurora · Ink · Neon · Dot Matrix · Vinyl · Stardust · Prism · Rain · Orbit · Scope · Liquid Glass · Halo · Spatial |
+| Visualizers | Aurora · Ink · Neon · Departures · Vinyl · Stardust · Prism · Rain · Orbit · Scope · Liquid Glass · Halo · Spatial |
 | Showpieces | Construction · Snakes · Hyperspace · Flame · Origami · Mosaic · DJ Booth · Darts · Slime · Kintsugi · Stained Glass |
 
-Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons around the word being sung. Spatial lifts glass word tiles into focus. The Showpieces are full scenes like DJ Booth and Darts and Slime. Slime is glossy album-colored goo. Kintsugi is gold-repaired ceramic. Stained Glass is a backlit rose window. Constellation builds each word from star letters at the tip of real constellations. I'd show someone those first.
+Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons around the word being sung. Spatial lifts glass word tiles into focus. The Showpieces are full scenes like DJ Booth and Darts and Slime. Slime is glossy album-colored goo. Kintsugi is gold-repaired ceramic. Stained Glass is a backlit rose window. Constellation connects stars as each word appears at the end of a line. Departures uses a split-flap board with flights to SNA, LAX, NRT and COK. I'd show someone those first.
 
 Match the album cover in the window and the previews use the same colors and backdrop as live playback. You can change the size and the font and the colors along the top. Under **Color match** you'll find True Match and Vibrant and True Whites & Blacks and Manual (your own two colors) (the same palette rules as BeatBorder). The player dots show what LyricScreen sees. That's also where you'll find the timing nudge and **Look again** for lyrics and **Ask for permission again**.
 

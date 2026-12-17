@@ -404,6 +404,13 @@ struct TestLCG {
 }
 
 MainActor.assumeIsolated {
+    let staged = LiveCaptions()
+    _ = staged.append([GenWord(text: "two", start: 98.2, end: 98.5), GenWord(text: "lights", start: 98.6, end: 98.9)], at: 100)
+    let live = staged.styleLines(host: 100, songTime: 17.4)
+    check(live.first?.text == "two lights" && abs((live.first?.start ?? 0) - 17.4) < 0.001, "live effects start on arrival")
+    check(staged.styleLines(host: 106, songTime: 23.4).isEmpty, "earlier phrase expires")
+    _ = staged.append([GenWord(text: "back", start: 106.2, end: 106.6)], at: 107)
+    check(staged.styleLines(host: 107, songTime: 24.4).last?.text == "back", "resume live style after silence")
     liveCaptionTests()
     speechStreamSimulation()
 }

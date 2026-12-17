@@ -1,29 +1,29 @@
 import SwiftUI
 import AppKit
 
-/// Slime: a glossy, gooey album-coloured takeover. Thick translucent slime oozes across the
-/// frame in layered blobs, hanging drips, a breathing bottom puddle and popping bubbles. Each
-/// word rises out of the goo as an inflated wet letterform: it wobbles, stretches and springs
-/// on the beat, catches white speculars, sags slime drips from its lower edge, and fills with
-/// bright wet light as it is sung.
-///
-/// Everything is a pure function of song time. Word layout, blobs, drips, bubbles and colour
-/// slots are built once in `prepare`; every frame uses closed-form motion and batched paths.
+/// Slime: a viscous, glossy, album-coloured liquid world. Smooth undulating ooze curtains drip
+/// from above with stretching taffy filaments and detaching droplets, a deep churning vat
+/// ripples along the floor, and organic fluid masses drift with wet specular highlights and
+/// suspended bubbles. Lyrics erupt as elastic translucent gel typography with elastic drips
+/// and clean spacing as each word swells on the beat.
 struct SlimeStyle: LyricStyle {
-    struct Blob: Sendable {
-        let x: Double          // normalised canvas x, may sit slightly off-screen
-        let y: Double          // normalised canvas y
-        let r: Double          // base radius in points
+    struct Glob: Sendable {
+        let x: Double
+        let y: Double
+        let rx: Double
+        let ry: Double
         let phase: Double
         let speed: Double
         let slot: Int
-        let depth: Double      // 0 far / soft, 1 near / glossy
+        let depth: Double      // 0 far subsurface glow, 1 near glossy mass
+        let lobes: Int
+        let rot: Double
     }
 
-    struct Drip: Sendable {
-        let x: Double          // normalised canvas x
-        let length: Double     // points
-        let width: Double      // points
+    struct CurtainDrop: Sendable {
+        let x: Double          // normalized 0..1
+        let depth: Double      // max curtain sag (points)
+        let width: Double      // crown width (points)
         let phase: Double
         let speed: Double
         let slot: Int
@@ -36,12 +36,13 @@ struct SlimeStyle: LyricStyle {
         let phase: Double
         let speed: Double
         let slot: Int
+        let crisp: Bool
     }
 
     struct Prepared: Sendable {
         let layout: EffectLayout
-        let blobs: [Blob]
-        let drips: [Drip]
+        let globs: [Glob]
+        let drops: [CurtainDrop]
         let bubbles: [Bubble]
         let unit: Double
         let width: Double
@@ -55,31 +56,29 @@ struct SlimeStyle: LyricStyle {
 
     struct Palette {
         let deep, shadow, surface, light: RGBA
-        let gooA, gooB, gooMid, gooLight, gooDeep, gooHot, spec, rim, unlit: RGBA
+        let gooA, gooB, gooMid, gooBright, gooDeep, gooCore, spec, rim: RGBA
 
         init(_ env: StyleEnvironment) {
             let h = env.colors.highlight.alpha(1)
             let second = env.colors.secondary.alpha(1)
-            let shadowBase = env.albumBackground?.shadow ?? RGBA(0.025, 0.055, 0.042)
-            let surfaceBase = env.albumBackground?.surface ?? RGBA(0.055, 0.105, 0.080)
-            let albumLight = env.albumBackground?.light ?? RGBA(0.56, 0.68, 0.58)
+            let shadowBase = env.albumBackground?.shadow ?? RGBA(0.016, 0.042, 0.032)
+            let surfaceBase = env.albumBackground?.surface ?? RGBA(0.038, 0.088, 0.068)
+            let albumLight = env.albumBackground?.light ?? RGBA(0.54, 0.72, 0.56)
 
-            // Keep the slime unmistakably album-matched: highlight is the wet body colour,
-            // secondary and the cover light tint the shadows, bubbles and rims.
-            gooA = h.saturated(0.62, value: 1.0).mix(RGBA(0.25, 1.0, 0.42), 0.06)
-            gooB = second.mix(h.hueShifted(0.36), 0.28).saturated(0.55, value: 1.0)
-                .mix(surfaceBase, 0.14).alpha(1)
-            gooMid = gooA.mix(gooB, 0.42)
-            gooLight = gooA.mix(RGBA(0.90, 1.0, 0.82), 0.52).mix(albumLight, 0.18)
-            gooHot = gooA.mix(RGBA(1.0, 0.96, 0.55), 0.20).mix(RGBA(1, 1, 1), 0.18)
-            gooDeep = shadowBase.mix(gooA, 0.18).mix(RGBA(0.018, 0.070, 0.040), 0.42).alpha(1)
-            deep = shadowBase.mix(RGBA(0.012, 0.030, 0.024), 0.48).alpha(1)
-            shadow = shadowBase.mix(gooDeep, 0.34).alpha(1)
-            surface = surfaceBase.mix(gooB, 0.18).alpha(1)
-            light = albumLight.mix(gooLight, 0.34).alpha(1)
-            spec = RGBA(1.0, 1.0, 0.965)
-            rim = gooLight.mix(spec, 0.35)
-            unlit = gooDeep.mix(gooB, 0.32).alpha(1)
+            // Vivid saturated gel hues derived from the album palette without muddy greying.
+            gooA = h.saturated(0.76, value: 1.0)
+            let altSecond = second.luminance < 0.14 ? h.hueShifted(0.32) : second
+            gooB = altSecond.mix(h.hueShifted(0.24), 0.22).saturated(0.68, value: 0.98)
+            gooMid = gooA.mix(gooB, 0.44)
+            gooBright = gooA.mix(RGBA(0.92, 1.0, 0.86), 0.48).mix(albumLight, 0.12)
+            gooCore = gooA.mix(RGBA(1.0, 0.98, 0.78), 0.36)
+            gooDeep = shadowBase.mix(gooB, 0.36).mix(RGBA(0.010, 0.045, 0.032), 0.28).alpha(1)
+            deep = shadowBase.mix(RGBA(0.008, 0.020, 0.018), 0.55).alpha(1)
+            shadow = shadowBase.mix(gooDeep, 0.26).alpha(1)
+            surface = surfaceBase.mix(gooB, 0.22).alpha(1)
+            light = albumLight.mix(gooBright, 0.36).alpha(1)
+            spec = RGBA(1.0, 1.0, 0.975)
+            rim = gooBright.mix(spec, 0.44)
         }
 
         func goo(_ slot: Int) -> RGBA {
@@ -87,14 +86,14 @@ struct SlimeStyle: LyricStyle {
             case 0: return gooA
             case 1: return gooB
             case 2: return gooMid
-            default: return gooHot.mix(gooA, 0.45)
+            default: return gooCore.mix(gooA, 0.32)
             }
         }
     }
 
     static let enterLead = 0.55
     static let exitTail = 0.85
-    static let bpm = 118.0
+    static let bpm = 116.0
 
     // MARK: - Preparation
 
@@ -105,60 +104,80 @@ struct SlimeStyle: LyricStyle {
         let low = env.lowPower
         let reduce = env.reduceMotion
 
-        let baseSize: Double = (full ? 58 : 46) * (env.maxContentScale > 1.2 ? 0.94 : 1.0)
+        let baseSize: Double = (full ? 84 : 68) * (env.maxContentScale > 1.2 ? 0.94 : 1.0)
         let layout = EffectBuilder.build(
             .aurora, tl, env: env,
-            options: .init(baseSize: baseSize, wrap: full ? 0.78 : 0.74, lineSpacing: 1.18),
+            options: .init(baseSize: baseSize, wrap: full ? 0.78 : 0.76, lineSpacing: 1.20),
             spans: { _ in [] }
         )
 
         var rng = SeededRandom(env.seed, 0x51A1E5)
 
-        // Layered slime blobs: big soft background pools plus a few glossy foreground globs.
-        let blobCount = reduce ? 16 : (low ? 20 : (full ? 42 : 30))
-        var blobs: [Blob] = []
-        blobs.reserveCapacity(blobCount)
-        for i in 0..<blobCount {
-            let depth = i % 3 == 0 ? rng.range(0.68, 1.0) : rng.range(0.0, 0.62)
-            let near = i % 3 == 0
-            blobs.append(Blob(
-                x: rng.range(-0.08, 1.08),
-                y: rng.range(-0.08, 1.08),
-                r: (near ? rng.range(48, 128) : rng.range(95, 260)) * max(unit, 0.62),
+        // Deep glowing subsurface pools + corner/edge framing organic globs.
+        // Positioned mostly toward perimeter and upper/lower thirds so lyrics command center stage.
+        let globCount = reduce ? 10 : (low ? 12 : (full ? 22 : 16))
+        var globs: [Glob] = []
+        globs.reserveCapacity(globCount)
+        for i in 0..<globCount {
+            let far = i < globCount / 2
+            let depth = far ? rng.range(0.08, 0.42) : rng.range(0.65, 1.0)
+            let edgeSide = i % 4
+            let x: Double
+            let y: Double
+            if far {
+                x = rng.range(0.04, 0.96)
+                y = rng.range(0.10, 0.92)
+            } else {
+                switch edgeSide {
+                case 0: x = rng.range(-0.04, 0.24); y = rng.range(0.08, 0.88)
+                case 1: x = rng.range(0.76, 1.04); y = rng.range(0.08, 0.88)
+                case 2: x = rng.range(0.14, 0.86); y = rng.range(-0.02, 0.18)
+                default: x = rng.range(0.14, 0.86); y = rng.range(0.80, 1.02)
+                }
+            }
+            let baseR = (far ? rng.range(130, 290) : rng.range(54, 118)) * max(unit, 0.56)
+            globs.append(Glob(
+                x: x, y: y,
+                rx: baseR * rng.range(0.95, 1.45),
+                ry: baseR * rng.range(0.68, 1.05),
                 phase: rng.range(0, 6.283),
-                speed: rng.range(0.55, 1.35),
+                speed: rng.range(0.45, 1.15),
                 slot: i % 4,
-                depth: depth
+                depth: depth,
+                lobes: (i % 3) + 3,
+                rot: rng.range(-0.6, 0.6)
             ))
         }
 
-        // Viscous drips hanging from the top edge.
-        let dripCount = reduce ? 8 : (low ? 9 : (full ? 16 : 11))
-        var drips: [Drip] = []
-        drips.reserveCapacity(dripCount)
-        for i in 0..<dripCount {
-            drips.append(Drip(
-                x: rng.range(0.025, 0.975),
-                length: rng.range(0.085, 0.245) * H,
-                width: rng.range(9, 25) * max(unit, 0.55),
+        // Top ceiling drip clusters spaced cleanly across width.
+        let dropCount = reduce ? 6 : (low ? 7 : (full ? 12 : 9))
+        var drops: [CurtainDrop] = []
+        drops.reserveCapacity(dropCount)
+        for i in 0..<dropCount {
+            let slotX = (Double(i) + 0.25 + rng.range(0.0, 0.55)) / Double(dropCount)
+            drops.append(CurtainDrop(
+                x: slotX,
+                depth: rng.range(0.12, 0.30) * H,
+                width: rng.range(18, 42) * max(unit, 0.55),
                 phase: rng.range(0, 6.283),
-                speed: rng.range(0.55, 1.25),
+                speed: rng.range(0.48, 1.05),
                 slot: i % 4
             ))
         }
 
-        // Floating bubbles and popping beat rings.
-        let bubbleCount = reduce ? 10 : (low ? 12 : (full ? 36 : 24))
+        // Rising luminous micro-bubbles across the goo bath.
+        let bubbleCount = reduce ? 12 : (low ? 16 : (full ? 42 : 28))
         var bubbles: [Bubble] = []
         bubbles.reserveCapacity(bubbleCount)
         for i in 0..<bubbleCount {
             bubbles.append(Bubble(
                 x: rng.range(0.03, 0.97),
                 y: rng.range(0.06, 0.94),
-                r: rng.range(3.0, 12.5) * max(unit, 0.58),
+                r: rng.range(2.2, 9.5) * max(unit, 0.55),
                 phase: rng.range(0, 6.283),
-                speed: rng.range(0.55, 1.5),
-                slot: i % 4
+                speed: rng.range(0.45, 1.35),
+                slot: i % 4,
+                crisp: i % 2 == 0
             ))
         }
 
@@ -167,8 +186,8 @@ struct SlimeStyle: LyricStyle {
         let lastEnd = lastLine.map { max($0.end, $0.lastWordEnd) } ?? 0
         return Prepared(
             layout: layout,
-            blobs: blobs,
-            drips: drips,
+            globs: globs,
+            drops: drops,
             bubbles: bubbles,
             unit: unit,
             width: W,
@@ -204,404 +223,642 @@ struct SlimeStyle: LyricStyle {
         let W = p.width, H = p.height, u = p.unit
         let pal = Palette(env)
         let reduce = p.reduceMotion
-        let motion = reduce ? 0.24 : 1.0
-        let detail = reduce ? 0.55 : (p.lowPower ? 0.68 : 1.0)
+        let motion = reduce ? 0.22 : 1.0
+        let detail = reduce ? 0.55 : (p.lowPower ? 0.70 : 1.0)
         let layout = p.layout
 
+        let dyn = env.dynamics ?? VisualDynamics()
         let beatPhase = t * (Self.bpm / 60.0) * 2 * .pi
-        let beatWave = 0.5 + 0.5 * sin(beatPhase)
-        let hit = pow(beatWave, 3.0) * motion
-        let energy = min(EffectTiming.energy(layout, at: t, decay: 0.32), 1.6) * motion
-        let drive = min(1.25, energy)
+        let metricHit = pow(0.5 + 0.5 * sin(beatPhase), 3.0)
+        let lyricEnergy = min(1.5, EffectTiming.energy(layout, at: t, decay: 0.34))
+        let hit = min(1.35, max(dyn.hit * 1.10 + dyn.bass * 0.42, metricHit * 0.65 + lyricEnergy * 0.35)) * motion
+        let drive = min(1.35, max(lyricEnergy, dyn.level * 1.25)) * motion
 
-        // Deep wet backdrop with an album-coloured pool breathing behind the words.
+        // 1. Deep wet subsurface chamber background + breathing luminescent pool.
         let all = Path(CGRect(x: 0, y: 0, width: W, height: H))
         ctx.fill(all, with: .linearGradient(
-            Gradient(colors: [pal.deep.color, pal.shadow.color, pal.deep.mix(pal.surface, 0.42).color]),
-            startPoint: .zero, endPoint: CGPoint(x: W, y: H)))
+            Gradient(colors: [pal.deep.color, pal.shadow.color, pal.deep.mix(pal.surface, 0.48).color]),
+            startPoint: .zero, endPoint: CGPoint(x: W * 0.35, y: H)))
         ctx.fill(all, with: .radialGradient(
-            Gradient(colors: [pal.gooA.alpha(0.16 + 0.06 * drive + 0.04 * hit).color,
-                              pal.gooB.alpha(0.06 + 0.04 * drive).color, .clear]),
-            center: CGPoint(x: W * 0.5, y: H * 0.47), startRadius: 0, endRadius: max(W, H) * 0.74))
+            Gradient(colors: [pal.gooA.alpha(0.18 + 0.08 * drive + 0.06 * hit).color,
+                              pal.gooB.alpha(0.08 + 0.04 * drive).color, .clear]),
+            center: CGPoint(x: W * 0.5, y: H * 0.48), startRadius: 0, endRadius: max(W, H) * 0.76))
 
-        // 1. Soft background blobs — overlapping album-coloured pools.
-        for blob in p.blobs where blob.depth < 0.66 {
-            let cx = W * blob.x + sin(t * 0.19 * blob.speed + blob.phase) * blob.r * 0.24 * motion
-            let cy = H * blob.y + cos(t * 0.15 * blob.speed + blob.phase * 1.3) * blob.r * 0.17 * motion
-            let pulse = 1 + 0.10 * sin(t * 0.43 * blob.speed + blob.phase * 1.7) * motion
-                + 0.17 * hit + 0.11 * drive * blob.depth
-            let r = blob.r * pulse
-            let col = pal.goo(blob.slot)
+        // 2. Soft background caustic slime pools (subsurface luminescence).
+        for glob in p.globs where glob.depth < 0.55 {
+            let cx = W * glob.x + sin(t * 0.21 * glob.speed + glob.phase) * glob.rx * 0.18 * motion
+            let cy = H * glob.y + cos(t * 0.17 * glob.speed + glob.phase * 1.3) * glob.ry * 0.16 * motion
+            let pulse = 1 + 0.09 * sin(t * 0.48 * glob.speed + glob.phase) * motion + 0.14 * hit
+            let r = max(glob.rx, glob.ry) * pulse
+            let col = pal.goo(glob.slot)
             let center = CGPoint(x: cx, y: cy)
             ctx.fill(FX.circle(center, r), with: .radialGradient(
-                Gradient(colors: [col.alpha(0.46).color, pal.gooDeep.alpha(0.30).color, col.alpha(0).color]),
+                Gradient(colors: [col.alpha(0.32 + 0.10 * hit).color,
+                                  pal.gooB.alpha(0.16).color, col.alpha(0).color]),
                 center: center, startRadius: 0, endRadius: r))
         }
 
-        // 2. Hanging top drips with glossy bulbs.
-        for (i, drip) in p.drips.enumerated() {
-            if !p.lowPower || i < 7 {
-                drawDrip(&ctx, drip: drip, W: W, H: H, u: u, t: t, pal: pal,
-                         energy: drive, hit: hit, reduce: reduce)
-            }
+        // 3. Organic perimeter amorphous slime globs (fluid Catmull-Rom closed lobes with soft glow).
+        drawFluidGlobs(&ctx, p: p, t: t, pal: pal, W: W, H: H, u: u, hit: hit, drive: drive, motion: motion, detail: detail)
+
+        // 4. Seamless top ooze curtain canopy with elastic stretched tendrils and falling droplets.
+        drawTopCurtain(&ctx, p: p, t: t, pal: pal, W: W, H: H, u: u, hit: hit, drive: drive, motion: motion, reduce: reduce)
+
+        // 5. Dual-layered smooth bottom slime vat with swelling blisters.
+        drawBottomVat(&ctx, W: W, H: H, u: u, t: t, pal: pal, drive: drive, hit: hit, motion: motion, reduce: reduce)
+
+        // 6. Soft drifting subsurface bubbles.
+        drawBubbles(&ctx, p: p, t: t, pal: pal, W: W, H: H, u: u, hit: hit, motion: motion, foreground: false)
+
+        // 7. Liquid gel lyrics: squash-stretch jelly bounce, elastic spacing, wet stretched tendrils, specular refraction.
+        drawLyrics(&ctx, p: p, t: t, env: env, pal: pal, W: W, H: H, u: u, hit: hit, drive: drive, motion: motion, detail: detail, reduce: reduce)
+
+        // 8. Bright foreground specular micro-bubbles & wet screen vignette sheen.
+        drawBubbles(&ctx, p: p, t: t, pal: pal, W: W, H: H, u: u, hit: hit, motion: motion, foreground: true)
+    }
+
+    // MARK: - Organic Fluid Geometry
+
+    private static func fluidGlobPath(center: CGPoint, rx: Double, ry: Double, rot: Double,
+                                      lobes: Int, t: Double, phase: Double, wobbleAmp: Double) -> Path {
+        let count = 16
+        let cosR = cos(rot), sinR = sin(rot)
+        var pts: [CGPoint] = []
+        pts.reserveCapacity(count)
+        for i in 0..<count {
+            let theta = Double(i) / Double(count) * 2 * .pi
+            let k1 = Double(lobes)
+            let k2 = Double(lobes + 2)
+            let mod = 1.0
+                + wobbleAmp * sin(k1 * theta + t * 0.92 + phase)
+                + wobbleAmp * 0.56 * cos(k2 * theta - t * 0.68 + phase * 1.4)
+                + wobbleAmp * 0.28 * sin(2 * theta + t * 0.44 - phase)
+            let lx = cos(theta) * rx * mod
+            let ly = sin(theta) * ry * mod
+            pts.append(CGPoint(x: center.x + lx * cosR - ly * sinR,
+                               y: center.y + lx * sinR + ly * cosR))
         }
+        return catmullClosedPath(pts)
+    }
 
-        // 3. Bottom slime puddle with a slow breathing lip.
-        drawPuddle(&ctx, W: W, H: H, u: u, t: t, pal: pal, drive: drive, hit: hit, reduce: reduce)
+    private static func catmullClosedPath(_ pts: [CGPoint]) -> Path {
+        let n = pts.count
+        guard n >= 3 else { return Path() }
+        var path = Path()
+        path.move(to: pts[0])
+        for i in 0..<n {
+            let p0 = pts[(i - 1 + n) % n]
+            let p1 = pts[i]
+            let p2 = pts[(i + 1) % n]
+            let p3 = pts[(i + 2) % n]
+            let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
+            let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
+            path.addCurve(to: p2, control1: c1, control2: c2)
+        }
+        path.closeSubpath()
+        return path
+    }
 
-        // 4. Glossy foreground blobs (thick, wet, with speculars).
-        for (i, blob) in p.blobs.enumerated() where i % 3 == 0 {
-            let cx = W * blob.x + sin(t * 0.17 * blob.speed + blob.phase) * blob.r * 0.20 * motion
-            let cy = H * blob.y + cos(t * 0.13 * blob.speed + blob.phase * 1.4) * blob.r * 0.15 * motion
-            let pulse = 1 + 0.085 * sin(t * 0.41 * blob.speed + blob.phase) * motion
-                + 0.18 * hit + 0.08 * drive
-            let rx = blob.r * 1.30 * pulse
-            let ry = blob.r * 0.78 * pulse
-            let angle = sin(t * 0.16 * blob.speed + blob.phase) * 0.20 * motion + Double(i) * 0.9
-            let path = blobPath(center: CGPoint(x: cx, y: cy), rx: rx, ry: ry, rotation: angle)
-            let col = pal.goo(blob.slot)
-            let hi = CGPoint(x: cx - rx * 0.26, y: cy - ry * 0.34)
+    @MainActor
+    private static func drawFluidGlobs(_ ctx: inout GraphicsContext, p: Prepared, t: Double, pal: Palette,
+                                       W: Double, H: Double, u: Double, hit: Double, drive: Double,
+                                       motion: Double, detail: Double) {
+        for (i, glob) in p.globs.enumerated() where glob.depth >= 0.55 {
+            let cx = W * glob.x + sin(t * 0.19 * glob.speed + glob.phase) * glob.rx * 0.22 * motion
+            let cy = H * glob.y + cos(t * 0.14 * glob.speed + glob.phase * 1.2) * glob.ry * 0.18 * motion
+            let pulse = 1 + 0.08 * sin(t * 0.52 * glob.speed + glob.phase) * motion + 0.15 * hit
+            let rx = glob.rx * pulse
+            let ry = glob.ry * pulse
+            let angle = glob.rot + sin(t * 0.15 * glob.speed + glob.phase) * 0.18 * motion
+            let center = CGPoint(x: cx, y: cy)
+            let wobble = (0.14 + 0.07 * hit) * motion
+            let path = fluidGlobPath(center: center, rx: rx, ry: ry, rot: angle,
+                                     lobes: glob.lobes, t: t * glob.speed, phase: glob.phase, wobbleAmp: wobble)
+            let col = pal.goo(glob.slot)
+            let glowFocus = CGPoint(x: cx - rx * 0.18, y: cy - ry * 0.22)
+
+            // Outer translucent wet glow (plusLighter subsurface bloom) — soft and borderless.
+            ctx.drawLayer { aura in
+                aura.blendMode = .plusLighter
+                aura.fill(path, with: .radialGradient(
+                    Gradient(colors: [col.alpha(0.24 + 0.14 * hit).color,
+                                      col.alpha(0.08 + 0.05 * hit).color,
+                                      .clear]),
+                    center: center, startRadius: 0, endRadius: max(rx, ry) * 1.18))
+            }
+
+            // Lush depth-graded liquid gel body without hard vector borders.
             ctx.fill(path, with: .radialGradient(
-                Gradient(colors: [pal.gooLight.alpha(0.92).color, col.alpha(0.95).color,
-                                  pal.gooMid.alpha(0.94).color, pal.gooDeep.alpha(0.96).color]),
-                center: hi, startRadius: 0, endRadius: max(rx, ry) * 1.38))
-            ctx.stroke(path, with: .color(pal.gooDeep.alpha(0.58).color),
-                       lineWidth: max(1.2, 2.0 * u))
-            // Wet crescent and a tiny bubble catch the light.
-            let specC = CGPoint(x: cx - rx * 0.34, y: cy - ry * 0.44)
-            let specPath = blobPath(center: specC, rx: rx * 0.28, ry: ry * 0.10, rotation: angle - 0.22)
-            ctx.fill(specPath, with: .color(pal.spec.alpha((0.42 + 0.20 * hit) * detail).color))
-            if detail > 0.8 {
-                ctx.fill(FX.circle(CGPoint(x: cx + rx * 0.24, y: cy - ry * 0.28), max(1.2, ry * 0.055)),
-                         with: .color(pal.spec.alpha(0.34 + 0.22 * hit).color))
+                Gradient(colors: [col.mix(pal.gooBright, 0.34).alpha(0.68).color,
+                                  col.alpha(0.62).color,
+                                  pal.gooMid.alpha(0.46).color,
+                                  pal.gooDeep.alpha(0.18).color]),
+                center: glowFocus, startRadius: 0, endRadius: max(rx, ry) * 1.16))
+
+            // Delicate top-left refractive meniscus rim highlight (no full dark outer stroke).
+            ctx.stroke(path, with: .linearGradient(
+                Gradient(colors: [pal.spec.alpha((0.40 + 0.20 * hit) * detail).color,
+                                  pal.gooBright.alpha(0.20).color,
+                                  .clear]),
+                startPoint: CGPoint(x: cx - rx * 0.72, y: cy - ry * 0.72),
+                endPoint: CGPoint(x: cx + rx * 0.45, y: cy + ry * 0.45)),
+                lineWidth: max(0.85, 1.45 * u))
+
+            // Soft curved crescent liquid sheen inside upper-left dome.
+            if detail > 0.6 {
+                let specAngle = angle - 0.32
+                let scx = cx - rx * 0.22 * cos(angle) + ry * 0.22 * sin(angle)
+                let scy = cy - rx * 0.22 * sin(angle) - ry * 0.22 * cos(angle)
+                var arc = Path()
+                arc.addArc(center: CGPoint(x: scx, y: scy), radius: min(rx, ry) * 0.36,
+                           startAngle: .radians(specAngle - 0.90), endAngle: .radians(specAngle - 0.14), clockwise: false)
+                ctx.stroke(arc, with: .color(pal.spec.alpha((0.36 + 0.18 * hit) * detail).color),
+                           style: StrokeStyle(lineWidth: max(1.4, min(rx, ry) * 0.085), lineCap: .round))
+            }
+            let _ = i
+        }
+    }
+
+    @MainActor
+    private static func drawTopCurtain(_ ctx: inout GraphicsContext, p: Prepared, t: Double, pal: Palette,
+                                       W: Double, H: Double, u: Double, hit: Double, drive: Double,
+                                       motion: Double, reduce: Bool) {
+        // Continuous draped ceiling curtain of ooze hanging across y = 0.
+        let steps = 40
+        let baseCurtain = H * 0.042
+        var edgePts: [CGPoint] = []
+        edgePts.reserveCapacity(steps + 1)
+        for s in 0...steps {
+            let xN = Double(s) / Double(steps)
+            let x = W * xN
+            var sag = baseCurtain
+                + H * 0.020 * sin(xN * 9.5 + t * 0.55) * motion
+                + H * 0.014 * cos(xN * 16.0 - t * 0.38) * motion
+            // Pull canopy downward toward nearby curtain drop centers for true merged neck geometry.
+            for (i, drop) in p.drops.enumerated() where !p.lowPower || i < 7 {
+                let d = (x - W * drop.x) / max(1, drop.width * 2.2)
+                let pull = exp(-d * d)
+                let dropWave = 0.5 + 0.5 * sin(t * drop.speed + drop.phase)
+                sag += drop.depth * 0.24 * pull * (0.45 + 0.55 * dropWave + 0.22 * hit)
+            }
+            edgePts.append(CGPoint(x: x, y: sag))
+        }
+
+        var canopy = Path()
+        canopy.move(to: CGPoint(x: 0, y: -12))
+        canopy.addLine(to: edgePts[0])
+        for i in 0..<steps {
+            let p0 = edgePts[max(0, i - 1)]
+            let p1 = edgePts[i]
+            let p2 = edgePts[i + 1]
+            let p3 = edgePts[min(steps, i + 2)]
+            let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
+            let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
+            canopy.addCurve(to: p2, control1: c1, control2: c2)
+        }
+        canopy.addLine(to: CGPoint(x: W, y: -12))
+        canopy.closeSubpath()
+
+        // Draw canopy and tendril silhouettes together in one layer using one continuous top-to-bottom
+        // gradient so hanging tendrils melt seamlessly out of the ceiling with zero overlap seams.
+        let topGrad = GraphicsContext.Shading.linearGradient(
+            Gradient(colors: [pal.gooDeep.color, pal.gooB.color, pal.gooA.color, pal.gooBright.color]),
+            startPoint: .zero, endPoint: CGPoint(x: 0, y: H * 0.34))
+
+        struct DropSpec { let tendril: Path; let x, rootY, len, waistY, tipY, topW, neckW, bulbR, sway: Double; let col: RGBA; let uCycle: Double }
+        var specs: [DropSpec] = []
+        for (i, drop) in p.drops.enumerated() where !p.lowPower || i < 7 {
+            let x = W * drop.x
+            let col = pal.goo(drop.slot)
+            let cycle = reduce ? 0.45 : (t * 0.34 * drop.speed + drop.phase).truncatingRemainder(dividingBy: 3.4)
+            let uCycle = clamp01(cycle / 3.4)
+            let pullCurve = uCycle < 0.72 ? Ease.outCubic(uCycle / 0.72) : max(0, 1 - (uCycle - 0.72) / 0.28)
+            let len = drop.depth * (0.48 + 0.62 * pullCurve + 0.16 * drive + 0.14 * hit)
+            let topW = drop.width * (0.95 - 0.18 * pullCurve)
+            let neckW = drop.width * (0.26 - 0.14 * pullCurve + 0.04 * hit)
+            let bulbR = drop.width * (0.34 + 0.16 * pullCurve)
+            let sway = reduce ? 0 : sin(t * 1.15 * drop.speed + drop.phase) * drop.width * 0.28 * pullCurve
+            let rootY = baseCurtain * 0.45
+            let tipY = rootY + len
+            let waistY = rootY + len * 0.56
+
+            var tendril = Path()
+            tendril.move(to: CGPoint(x: x - topW, y: 0))
+            tendril.addCurve(to: CGPoint(x: x - neckW + sway * 0.45, y: waistY),
+                             control1: CGPoint(x: x - topW * 0.75, y: rootY + len * 0.18),
+                             control2: CGPoint(x: x - neckW * 1.25 + sway * 0.2, y: rootY + len * 0.40))
+            tendril.addCurve(to: CGPoint(x: x - bulbR + sway, y: tipY),
+                             control1: CGPoint(x: x - neckW + sway * 0.7, y: tipY - bulbR * 1.25),
+                             control2: CGPoint(x: x - bulbR * 0.96 + sway, y: tipY - bulbR * 0.60))
+            tendril.addCurve(to: CGPoint(x: x + bulbR + sway, y: tipY),
+                             control1: CGPoint(x: x - bulbR + sway, y: tipY + bulbR * 1.05),
+                             control2: CGPoint(x: x + bulbR + sway, y: tipY + bulbR * 1.05))
+            tendril.addCurve(to: CGPoint(x: x + neckW + sway * 0.45, y: waistY),
+                             control1: CGPoint(x: x + bulbR * 0.96 + sway, y: tipY - bulbR * 0.60),
+                             control2: CGPoint(x: x + neckW + sway * 0.7, y: tipY - bulbR * 1.25))
+            tendril.addCurve(to: CGPoint(x: x + topW, y: 0),
+                             control1: CGPoint(x: x + neckW * 1.25 + sway * 0.2, y: rootY + len * 0.40),
+                             control2: CGPoint(x: x + topW * 0.75, y: rootY + len * 0.18))
+            tendril.closeSubpath()
+            specs.append(DropSpec(tendril: tendril, x: x, rootY: rootY, len: len, waistY: waistY, tipY: tipY,
+                                  topW: topW, neckW: neckW, bulbR: bulbR, sway: sway, col: col, uCycle: uCycle))
+        }
+
+        ctx.drawLayer { layer in
+            layer.opacity = 0.92
+            layer.fill(canopy, with: topGrad)
+            for s in specs {
+                layer.fill(s.tendril, with: topGrad)
             }
         }
 
-        // 5. Background bubbles.
-        drawBubbles(&ctx, p: p, t: t, pal: pal, W: W, H: H, u: u, hit: hit, reduce: reduce, foreground: false)
+        // Specular highlights & detached falling droplets on top of the seamless curtain.
+        for s in specs {
+            var highlight = Path()
+            highlight.move(to: CGPoint(x: s.x - s.neckW * 0.45 + s.sway * 0.32, y: max(baseCurtain + 3 * u, s.waistY)))
+            highlight.addQuadCurve(to: CGPoint(x: s.x - s.bulbR * 0.42 + s.sway, y: s.tipY + s.bulbR * 0.12),
+                                   control: CGPoint(x: s.x - s.bulbR * 0.56 + s.sway * 0.85, y: s.tipY - s.bulbR * 0.3))
+            ctx.stroke(highlight, with: .color(pal.spec.alpha(0.36 + 0.18 * hit).color),
+                       style: StrokeStyle(lineWidth: max(1.0, s.topW * 0.10), lineCap: .round))
+            ctx.fill(FX.circle(CGPoint(x: s.x - s.bulbR * 0.32 + s.sway, y: s.tipY - s.bulbR * 0.18), max(1.4, s.bulbR * 0.30)),
+                     with: .color(pal.spec.alpha(0.76).color))
 
-        // 6. Slime lyrics: wet inflated letters that spring, wobble and drip.
-        let visible = layout.onStage(t, enter: Self.enterLead, exit: Self.exitTail)
-        let fs = layout.fontSize
-        let cy = layout.centreY(env, at: env.surface == .fullScreen ? 0.52 : 0.50)
+            // Detached falling slime droplet accelerating smoothly after neck snaps (`uCycle >= 0.68`).
+            if !reduce && s.uCycle >= 0.68 {
+                let fall = (s.uCycle - 0.68) / 0.32
+                let dropY = s.tipY + s.bulbR * 1.1 + H * 0.68 * fall * fall
+                if dropY < H * 0.96 {
+                    let dr = s.bulbR * (0.48 - 0.12 * fall)
+                    let stretchY = 1.15 + 1.25 * fall
+                    var bead = Path()
+                    bead.move(to: CGPoint(x: s.x + s.sway, y: dropY - dr * stretchY * 1.45))
+                    bead.addCurve(to: CGPoint(x: s.x + s.sway - dr, y: dropY + dr * 0.25),
+                                  control1: CGPoint(x: s.x + s.sway - dr * 0.25, y: dropY - dr * stretchY * 0.7),
+                                  control2: CGPoint(x: s.x + s.sway - dr, y: dropY - dr * 0.2))
+                    bead.addCurve(to: CGPoint(x: s.x + s.sway + dr, y: dropY + dr * 0.25),
+                                  control1: CGPoint(x: s.x + s.sway - dr, y: dropY + dr * 1.05),
+                                  control2: CGPoint(x: s.x + s.sway + dr, y: dropY + dr * 1.05))
+                    bead.addCurve(to: CGPoint(x: s.x + s.sway, y: dropY - dr * stretchY * 1.45),
+                                  control1: CGPoint(x: s.x + s.sway + dr, y: dropY - dr * 0.2),
+                                  control2: CGPoint(x: s.x + s.sway + dr * 0.25, y: dropY - dr * stretchY * 0.7))
+                    bead.closeSubpath()
+                    ctx.fill(bead, with: .radialGradient(
+                        Gradient(colors: [pal.gooBright.alpha(0.96).color, s.col.alpha(0.92).color, pal.gooDeep.alpha(0.90).color]),
+                        center: CGPoint(x: s.x + s.sway - dr * 0.28, y: dropY - dr * 0.15),
+                        startRadius: 0, endRadius: dr * 1.4))
+                    ctx.fill(FX.circle(CGPoint(x: s.x + s.sway - dr * 0.28, y: dropY - dr * 0.12), max(1.0, dr * 0.28)),
+                             with: .color(pal.spec.alpha(0.82).color))
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private static func drawBottomVat(_ ctx: inout GraphicsContext, W: Double, H: Double, u: Double, t: Double,
+                                      pal: Palette, drive: Double, hit: Double, motion: Double, reduce: Bool) {
+        let steps = 36
+        func wavePoints(heightFrac: Double, ampScale: Double, speed: Double, phaseOffset: Double) -> [CGPoint] {
+            let base = H * heightFrac
+            let amp = H * ampScale * (0.65 + 0.55 * min(drive, 1.25) + 0.40 * hit) * (reduce ? 0.35 : 1)
+            return (0...steps).map { s in
+                let xN = Double(s) / Double(steps)
+                let y = H - base
+                    - sin(xN * 7.8 + t * speed + phaseOffset) * amp
+                    - cos(xN * 13.4 - t * (speed * 0.64) + phaseOffset * 1.7) * amp * 0.48
+                return CGPoint(x: W * xN, y: y)
+            }
+        }
+
+        func fillSmoothWave(_ pts: [CGPoint], colors: [Color], rimAlpha: Double) {
+            var pool = Path()
+            pool.move(to: CGPoint(x: 0, y: H + 8))
+            pool.addLine(to: pts[0])
+            var crest = Path()
+            crest.move(to: pts[0])
+            for i in 0..<steps {
+                let p0 = pts[max(0, i - 1)]
+                let p1 = pts[i]
+                let p2 = pts[i + 1]
+                let p3 = pts[min(steps, i + 2)]
+                let c1 = CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6)
+                let c2 = CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
+                pool.addCurve(to: p2, control1: c1, control2: c2)
+                crest.addCurve(to: p2, control1: c1, control2: c2)
+            }
+            pool.addLine(to: CGPoint(x: W, y: H + 8))
+            pool.closeSubpath()
+            ctx.fill(pool, with: .linearGradient(
+                Gradient(colors: colors),
+                startPoint: CGPoint(x: 0, y: H * 0.85), endPoint: CGPoint(x: 0, y: H)))
+            ctx.stroke(crest, with: .color(pal.rim.alpha(rimAlpha).color),
+                       style: StrokeStyle(lineWidth: max(1.4, 2.2 * u), lineCap: .round))
+        }
+
+        let backPts = wavePoints(heightFrac: 0.088, ampScale: 0.022, speed: 0.54, phaseOffset: 1.9)
+        fillSmoothWave(backPts, colors: [pal.gooB.alpha(0.62).color, pal.gooDeep.alpha(0.88).color], rimAlpha: 0.24 + 0.14 * hit)
+
+        // Swelling blisters erupting smoothly out of the vat surface.
+        if !reduce {
+            for b in 0..<4 {
+                let (h0, h1, _) = hash3(b, 41, 7, 0xB1157)
+                let cycle = (t * (0.28 + 0.18 * h1) + h0 * 3.1).truncatingRemainder(dividingBy: 2.8)
+                let uB = clamp01(cycle / 2.8)
+                let rise = sin(uB * .pi)
+                let bx = W * (0.12 + 0.76 * h0)
+                let br = (16 + 22 * h1) * max(u, 0.58) * (0.35 + 0.65 * rise) * (1 + 0.24 * hit)
+                let baseY = H - H * 0.056
+                let dome = Path(ellipseIn: CGRect(x: bx - br * 1.3, y: baseY - br * 0.82 * rise,
+                                                  width: br * 2.6, height: br * 1.35))
+                ctx.fill(dome, with: .radialGradient(
+                    Gradient(colors: [pal.gooCore.alpha(0.82 * rise).color, pal.gooA.alpha(0.85 * rise).color, pal.gooDeep.alpha(0.3).color]),
+                    center: CGPoint(x: bx - br * 0.3, y: baseY - br * 0.45 * rise), startRadius: 0, endRadius: br * 1.4))
+                ctx.fill(FX.circle(CGPoint(x: bx - br * 0.38, y: baseY - br * 0.38 * rise), max(1.2, br * 0.16)),
+                         with: .color(pal.spec.alpha(0.65 * rise).color))
+            }
+        }
+
+        let frontPts = wavePoints(heightFrac: 0.060, ampScale: 0.019, speed: 0.72, phaseOffset: 0.2)
+        fillSmoothWave(frontPts, colors: [pal.gooBright.alpha(0.76).color, pal.gooA.alpha(0.92).color, pal.gooDeep.alpha(0.98).color],
+                       rimAlpha: 0.46 + 0.24 * hit)
+    }
+
+    // MARK: - Viscous Gel Lyrics
+
+    @MainActor
+    private static func drawLyrics(_ ctx: inout GraphicsContext, p: Prepared, t: Double, env: StyleEnvironment,
+                                   pal: Palette, W: Double, H: Double, u: Double, hit: Double, drive: Double,
+                                   motion: Double, detail: Double, reduce: Bool) {
+        let visible = p.layout.onStage(t, enter: Self.enterLead, exit: Self.exitTail)
+        let fs = p.layout.fontSize
+        let cy = p.layout.centreY(env, at: env.surface == .fullScreen ? 0.51 : 0.50)
+
         for stage in visible {
             let line = stage.line
             let alpha = stage.presence
-            guard alpha > 0.004 else { continue }
-            let rise = stage.shift(layout.lineHeight * 0.88)
+            guard alpha > 0.004, !line.words.isEmpty else { continue }
+            let rise = stage.shift(p.layout.lineHeight * 0.88)
 
+            struct WordFrame {
+                let index: Int
+                let word: EWord
+                let age: Double
+                let enter: Double
+                let active: Double
+                let activeGlow: Double
+                let scaleX: Double
+                let scaleY: Double
+                let rot: Double
+                let bob: Double
+                var shiftX: Double
+            }
+
+            var frames: [WordFrame] = []
+            frames.reserveCapacity(line.words.count)
             for (wi, word) in line.words.enumerated() {
-                guard let shape = layout.shape(line, wi) else { continue }
                 let age = t - word.start
-                let enter = smoothstep(-0.42, 0.10, age)
-                guard enter > 0.002 else { continue }
-                var wordOrigin = layout.origin(line, word, cx: W * 0.5, cy: cy)
-                wordOrigin.y += rise
-                let wordCenter = CGPoint(x: wordOrigin.x + word.width * 0.5, y: wordOrigin.y)
-
+                let enter = smoothstep(-0.38, 0.10, age)
                 let activeEnd = max(word.end, word.start + 0.16)
-                let active = smoothstep(-0.06, 0.10, age)
-                    * (1 - smoothstep(activeEnd - 0.05, activeEnd + 0.24, t))
-                let wordEnergy = smoothstep(0, 0.08, age) * exp(-max(age, 0) / 0.32)
-                let spring = Ease.spring(age + 0.045, response: 0.34, damping: 0.52)
-                let pop = 1 + 0.075 * active + 0.045 * hit * drive
-                let baseScale = (0.62 + 0.38 * spring) * pop
-                let scale = min(max(baseScale, 0.42), 1.30)
-                let stretch = reduce ? 0
-                    : sin(t * 5.3 + Double(wi) * 1.31 + Double(line.index) * 0.7)
-                        * (0.026 + 0.030 * active + 0.020 * hit * drive)
-                let bob = sin(t * 2.15 + Double(wi) * 1.7 + Double(line.index) * 0.6)
-                    * fs * 0.022 * (0.35 + 0.65 * drive) * (reduce ? 0.25 : 1)
-                let enterRot = (1 - smoothstep(-0.42, 0.28, age)) * -0.055
-                let wobbleRot = reduce ? 0 : sin(t * 2.45 + Double(wi) * 1.9) * 0.017 * (0.35 + 0.65 * drive + 0.5 * active)
-                let wordAlpha = alpha * (0.34 + 0.66 * enter)
+                let active = smoothstep(-0.06, 0.09, age) * (1 - smoothstep(activeEnd - 0.05, activeEnd + 0.24, t))
+                let wordBurst = smoothstep(0, 0.07, age) * exp(-max(age, 0) / 0.28)
+                let spring = Ease.spring(age + 0.05, response: 0.34, damping: 0.54)
+                let stretch = reduce ? 0 : sin(t * 5.0 + Double(wi) * 1.35 + Double(line.index) * 0.7)
+                    * (0.018 + 0.024 * active + 0.016 * hit)
+                let basePop = 0.68 + 0.32 * spring
+                // Bias growth vertically (+12% height vs +4% width) so words feel gelatinous without colliding.
+                let sx = min(1.12, max(0.45, basePop * (1 + 0.042 * active + 0.025 * hit + stretch * 0.45)))
+                let sy = min(1.24, max(0.45, basePop * (1 + 0.105 * active + 0.045 * hit - stretch * 0.75)))
+                let enterRot = reduce ? 0 : (1 - smoothstep(-0.38, 0.26, age)) * -0.048
+                let wobbleRot = reduce ? 0 : sin(t * 2.3 + Double(wi) * 1.8) * 0.014 * (0.35 + 0.65 * drive + 0.5 * active)
+                let bob = sin(t * 2.1 + Double(wi) * 1.65 + Double(line.index) * 0.6)
+                    * fs * 0.018 * (0.35 + 0.65 * drive) * (reduce ? 0.2 : 1)
+                frames.append(WordFrame(
+                    index: wi, word: word, age: age, enter: enter, active: active,
+                    activeGlow: max(active, wordBurst),
+                    scaleX: sx, scaleY: sy, rot: enterRot + wobbleRot, bob: bob, shiftX: 0
+                ))
+            }
 
-                // Transform the glyph outlines into word-local coordinates (centre = 0, 0).
-                let localGlyphs = shape.glyphs.applying(
-                    CGAffineTransform(translationX: -word.width * 0.5, y: 0))
+            // Gently nudge adjacent words horizontally away from swollen words on the same visual row
+            // so even wide active words maintain clean air between letters.
+            var i = 0
+            while i < frames.count {
+                let row = frames[i].word.row
+                var j = i + 1
+                while j < frames.count && frames[j].word.row == row { j += 1 }
+                if j - i > 1 {
+                    var extraAfter = Array(repeating: 0.0, count: j - i)
+                    for k in i..<(j - 1) {
+                        let a = frames[k], b = frames[k + 1]
+                        let reachA = a.word.x + a.word.width * (0.5 + 0.5 * a.scaleX) + fs * 0.06
+                        let reachB = b.word.x + b.word.width * (0.5 - 0.5 * b.scaleX) - fs * 0.06
+                        let overlap = reachA - reachB
+                        extraAfter[k - i] = max(0, overlap)
+                    }
+                    let totalPush = extraAfter.reduce(0, +)
+                    var acc = -totalPush * 0.5
+                    for k in i..<j {
+                        frames[k].shiftX = acc
+                        acc += extraAfter[k - i]
+                    }
+                }
+                i = j
+            }
+
+            for wf in frames {
+                guard wf.enter > 0.002 else { continue }
+                let wi = wf.index
+                let word = wf.word
+                guard let shape = p.layout.shape(line, wi) else { continue }
+                var origin = p.layout.origin(line, word, cx: W * 0.5, cy: cy)
+                origin.x += wf.shiftX
+                origin.y += rise
+                let wordCenter = CGPoint(x: origin.x + word.width * 0.5, y: origin.y)
+                let wordAlpha = alpha * (0.36 + 0.64 * wf.enter)
+                let localGlyphs = shape.glyphs.applying(CGAffineTransform(translationX: -word.width * 0.5, y: 0))
+
+                // Soft warm translucent aura glow behind the active word (plusLighter, properly normalized unit ellipse).
+                if wf.activeGlow > 0.03 {
+                    let auraRx = max(word.width * 0.85, fs * 1.35)
+                    let auraRy = fs * 1.05
+                    ctx.drawLayer { aura in
+                        aura.blendMode = .plusLighter
+                        aura.translateBy(x: wordCenter.x, y: wordCenter.y + wf.bob)
+                        aura.scaleBy(x: auraRx, y: auraRy)
+                        aura.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
+                                  with: .radialGradient(Gradient(colors: [
+                                    pal.gooA.alpha(0.28 * wf.activeGlow * wordAlpha).color,
+                                    pal.gooCore.alpha(0.10 * wf.activeGlow * wordAlpha).color,
+                                    .clear]), center: .zero, startRadius: 0, endRadius: 1))
+                    }
+                }
 
                 var wc = ctx
-                wc.translateBy(x: wordCenter.x, y: wordCenter.y + bob)
-                wc.rotate(by: .radians(enterRot + wobbleRot))
-                wc.scaleBy(x: scale * (1 + stretch), y: scale * (1 - stretch))
+                wc.translateBy(x: wordCenter.x, y: wordCenter.y + wf.bob)
+                wc.rotate(by: .radians(wf.rot))
+                wc.scaleBy(x: wf.scaleX, y: wf.scaleY)
 
-                // Slime drips sagging from the bottom edge of the word.
-                let yBase = fs * 0.30
-                let dripN = reduce || p.lowPower ? 2 : 3
+                // Elastic melted slime tendrils stretching down from word underside.
+                let dripN = reduce || p.lowPower ? 2 : 4
+                let yAnchor = fs * 0.27
                 for k in 0..<dripN {
                     let (h0, h1, h2) = hash3(wi, k, line.index + 17, 0x511AE)
                     let dx = (h0 - 0.5) * word.width * 0.80
-                    let dw = fs * (0.046 + 0.056 * h2)
-                    let len = fs * (0.16 + 0.42 * h1)
-                        * (0.46 + 0.54 * min(drive, 1.25) + 0.30 * hit + 0.16 * wordEnergy)
-                        * (reduce ? 0.36 : 1.0)
-                    drawSlimeDrip(&wc, x: dx, y: yBase, length: len, width: dw, pal: pal,
-                                  alpha: wordAlpha * (0.72 + 0.24 * active), wobble: stretch * 4 + (reduce ? 0 : sin(t * 2.8 + h0 * 6.283) * 0.10))
+                    let topW = fs * (0.065 + 0.065 * h2)
+                    let sag = fs * (0.20 + 0.46 * h1) * (0.55 + 0.45 * drive + 0.35 * hit + 0.25 * wf.activeGlow)
+                        * (reduce ? 0.35 : 1.0)
+                    let sway = reduce ? 0 : sin(t * 2.5 + h0 * 6.28) * fs * 0.045
+                    drawLetterDrip(&wc, x: dx, y: yAnchor, length: sag, topWidth: topW,
+                                   pal: pal, alpha: wordAlpha * (0.76 + 0.24 * wf.activeGlow), sway: sway)
                 }
 
-                // Wet glow under the active word.
-                if active > 0.02 && detail > 0.62 {
-                    wc.drawLayer { glow in
-                        glow.addFilter(.shadow(color: pal.gooA.alpha(0.55 * active * wordAlpha).color,
-                                               radius: 13 * u * (0.75 + 0.35 * active)))
-                        glow.fill(localGlyphs, with: .color(pal.gooA.alpha(0.34 * active * wordAlpha).color))
-                    }
-                }
-
-                // Dark wet contact shadow.
+                // Crisp dark subsurface contact shadow for effortless readability over bright goo.
                 var shadowCtx = wc
-                shadowCtx.translateBy(x: 0, y: fs * 0.055)
-                shadowCtx.fill(localGlyphs, with: .color(.black.opacity(0.42 * wordAlpha)))
+                shadowCtx.translateBy(x: 0, y: fs * 0.05)
+                shadowCtx.fill(localGlyphs, with: .color(.black.opacity(0.48 * wordAlpha)))
 
-                // Gooey body: deep rim, album-tinted gradient, bright top and wet speculars.
+                // Deep outline containment + luminous gel interior.
+                wc.stroke(localGlyphs, with: .color(pal.gooDeep.alpha(0.86 * wordAlpha).color),
+                          style: StrokeStyle(lineWidth: max(1.1, fs * 0.046), lineJoin: .round))
                 wc.fill(localGlyphs, with: .linearGradient(
                     Gradient(colors: [
-                        pal.gooLight.alpha(0.96 * wordAlpha).color,
-                        pal.gooA.alpha(0.98 * wordAlpha).color,
-                        pal.gooB.alpha(0.96 * wordAlpha).color,
-                        pal.gooDeep.alpha(0.98 * wordAlpha).color,
+                        pal.gooBright.mix(pal.spec, 0.20).alpha(0.96 * wordAlpha).color,
+                        pal.gooA.alpha(0.96 * wordAlpha).color,
+                        pal.gooMid.alpha(0.94 * wordAlpha).color,
+                        pal.gooDeep.alpha(0.96 * wordAlpha).color,
                     ]),
-                    startPoint: CGPoint(x: 0, y: -fs * 0.62),
-                    endPoint: CGPoint(x: 0, y: fs * 0.62)))
-                wc.stroke(localGlyphs, with: .color(pal.gooDeep.alpha(0.78 * wordAlpha).color),
-                          style: StrokeStyle(lineWidth: max(1.1, fs * 0.050), lineJoin: .round))
+                    startPoint: CGPoint(x: 0, y: -fs * 0.58),
+                    endPoint: CGPoint(x: 0, y: fs * 0.58)))
 
-                // Clip to the glyphs for gloss, bubbles and the karaoke light wipe.
+                // Internal glossy highlight, trapped bubbles, and bright sung liquid fill.
                 var inside = wc
                 inside.clip(to: localGlyphs)
 
-                // Thin bright inner edge along the top of the letters.
-                inside.stroke(localGlyphs, with: .color(pal.rim.alpha((0.34 + 0.25 * active) * wordAlpha).color),
-                              style: StrokeStyle(lineWidth: max(0.8, fs * 0.024), lineJoin: .round))
-
-                // Big soft specular on the upper-left of the word.
-                let glossRect = CGRect(x: -word.width * 0.46, y: -fs * 0.54, width: word.width * 0.92, height: fs * 0.60)
+                // Top-half curved glass meniscus specular inside letters.
+                let glossRect = CGRect(x: -word.width * 0.48, y: -fs * 0.56, width: word.width * 0.96, height: fs * 0.56)
                 inside.fill(Path(ellipseIn: glossRect), with: .linearGradient(
-                    Gradient(colors: [pal.spec.alpha((0.46 + 0.22 * active + 0.12 * hit) * wordAlpha).color,
-                                      pal.gooLight.alpha(0.15 * wordAlpha).color,
-                                      pal.spec.alpha(0).color]),
-                    startPoint: CGPoint(x: 0, y: -fs * 0.58),
-                    endPoint: CGPoint(x: 0, y: -fs * 0.02)))
+                    Gradient(colors: [pal.spec.alpha((0.52 + 0.26 * wf.activeGlow) * wordAlpha).color,
+                                      pal.gooBright.alpha(0.18 * wordAlpha).color, .clear]),
+                    startPoint: CGPoint(x: 0, y: -fs * 0.56), endPoint: CGPoint(x: 0, y: -fs * 0.02)))
 
-                // Small trapped bubbles inside the letters.
-                let bubbleN = p.lowPower || reduce ? 2 : 4
-                for k in 0..<bubbleN {
-                    let (b0, b1, b2) = hash3(k, wi + 3, line.index + 41, 0xB0BB1E)
-                    let bx = (b0 - 0.5) * word.width * 0.82
-                    let by = (b1 - 0.5) * fs * 0.62
-                    let br = fs * (0.018 + 0.030 * b2) * (1 + 0.22 * hit * sin(t * 3.0 + b0 * 9))
-                    let c = CGPoint(x: bx, y: by)
-                    inside.fill(FX.circle(c, br), with: .color(pal.gooLight.alpha(0.28 * wordAlpha).color))
-                    inside.stroke(FX.circle(c, br), with: .color(pal.spec.alpha(0.52 * wordAlpha).color),
-                                  lineWidth: max(0.6, br * 0.28))
-                    inside.fill(FX.circle(CGPoint(x: bx - br * 0.30, y: by - br * 0.32), br * 0.26),
-                                with: .color(pal.spec.alpha(0.75 * wordAlpha).color))
-                }
-
-                // Karaoke glow: wet bright slime spreads left-to-right as the word is sung.
-                let progress = age > 0 ? word.progress(at: t) : 0
-                if progress > 0.001 {
+                // Karaoke bright neon gel sweep as word is sung.
+                let prog = wf.age > 0 ? word.progress(at: t) : 0
+                if prog > 0.002 {
                     var lit = inside
                     let edge = -word.width * 0.5 - fs * 0.14
-                    let reach = (word.width + fs * 0.28) * progress
+                    let reach = (word.width + fs * 0.28) * prog
                     lit.clip(to: Path(CGRect(x: edge, y: -fs, width: reach, height: fs * 2)))
                     lit.fill(localGlyphs, with: .linearGradient(
-                        Gradient(colors: [pal.spec.alpha((0.38 + 0.25 * active) * wordAlpha).color,
-                                          pal.gooLight.alpha((0.30 + 0.22 * active) * wordAlpha).color,
-                                          pal.gooHot.alpha(0.18 * wordAlpha).color]),
-                        startPoint: CGPoint(x: 0, y: -fs * 0.56),
-                        endPoint: CGPoint(x: 0, y: fs * 0.58)))
+                        Gradient(colors: [pal.spec.alpha((0.58 + 0.26 * wf.activeGlow) * wordAlpha).color,
+                                          pal.gooCore.alpha((0.46 + 0.28 * wf.activeGlow) * wordAlpha).color,
+                                          pal.gooBright.alpha(0.32 * wordAlpha).color]),
+                        startPoint: CGPoint(x: 0, y: -fs * 0.56), endPoint: CGPoint(x: 0, y: fs * 0.56)))
                 }
 
-                // Specular glints sitting on top of a few glyph bowls.
-                if detail > 0.62 {
-                    let gN = p.lowPower ? 1 : 2
-                    for k in 0..<gN {
-                        let (g0, g1, _) = hash3(wi, k, line.index + 73, 0x61A55)
-                        let gx = (g0 - 0.5) * word.width * 0.68
-                        let gy = -fs * (0.18 + 0.20 * g1)
-                        let gs = fs * (0.055 + 0.035 * g1)
-                        inside.fill(blobPath(center: CGPoint(x: gx, y: gy), rx: gs * 1.5, ry: gs * 0.54, rotation: -0.35),
-                                    with: .color(pal.spec.alpha((0.62 + 0.22 * active) * wordAlpha).color))
-                    }
+                // Trapped air micro-bubbles inside the gel letters.
+                let inBubbles = reduce || p.lowPower ? 2 : 5
+                for k in 0..<inBubbles {
+                    let (b0, b1, b2) = hash3(k, wi + 9, line.index + 43, 0xB0BB1E)
+                    let bx = (b0 - 0.5) * word.width * 0.84
+                    let by = (b1 - 0.5) * fs * 0.56
+                    let br = fs * (0.016 + 0.026 * b2) * (1 + 0.18 * hit)
+                    let bc = CGPoint(x: bx, y: by)
+                    inside.fill(FX.circle(bc, br), with: .color(pal.gooBright.alpha(0.28 * wordAlpha).color))
+                    inside.stroke(FX.circle(bc, br), with: .color(pal.spec.alpha(0.55 * wordAlpha).color),
+                                  lineWidth: max(0.5, br * 0.25))
                 }
 
-                // Nova-like ring and slime droplet spray at the moment the word pops in.
-                if !reduce && age >= 0 && age < 0.46 {
-                    let a = clamp01(age / 0.46)
-                    let decay = (1 - a) * (1 - a)
-                    let ringR = max(word.width * 0.62, fs * 0.72) * (0.72 + 0.48 * Ease.outCubic(a))
-                    ctx.stroke(Path(ellipseIn: CGRect(x: wordCenter.x - ringR, y: wordCenter.y - fs * 0.36,
-                                                      width: ringR * 2, height: fs * 0.72)),
-                               with: .color(pal.gooLight.alpha((0.50 + 0.35 * active) * decay * wordAlpha).color),
-                               lineWidth: max(1.2, fs * 0.038 * (1 - 0.45 * a)))
-                    let reach = Ease.outCubic(a) * fs * 1.25
+                // Crisp bright top rim highlight around letters.
+                wc.stroke(localGlyphs, with: .color(pal.rim.alpha((0.36 + 0.32 * wf.activeGlow) * wordAlpha).color),
+                          style: StrokeStyle(lineWidth: max(0.7, fs * 0.020), lineJoin: .round))
+
+                // Organic teardrop slime droplets bursting outward when a word strikes (no flat wireframe ellipse!).
+                if !reduce && wf.age >= 0 && wf.age < 0.52 && detail > 0.6 {
+                    let a = clamp01(wf.age / 0.52)
+                    let fade = (1 - a) * (1 - a) * wordAlpha
+                    let reach = Ease.outCubic(a) * max(fs * 1.15, word.width * 0.38)
                     for k in 0..<8 {
-                        let phase = Double(k) * 2.399963 + Double(wi) * 1.3 + Double(line.index) * 0.4
-                        let speed = 0.55 + 0.45 * abs(sin(Double(k) * 1.7 + Double(wi)))
-                        let rr = reach * speed
-                        let drop = CGPoint(x: wordCenter.x + cos(phase) * rr * 1.15,
-                                           y: wordCenter.y + sin(phase) * rr * 0.70 - fs * 0.10)
-                        let dr = fs * (k % 3 == 0 ? 0.065 : 0.040) * (1 - 0.45 * a)
-                        ctx.fill(FX.circle(drop, dr), with: .color(pal.gooLight.mix(pal.spec, 0.35).alpha((0.86 * decay * wordAlpha)).color))
+                        let (ha, hb, _) = hash3(k, wi + 13, line.index, 0x571A5)
+                        let ang = Double(k) * .pi / 4.0 + (ha - 0.5) * 0.45
+                        let r = reach * (0.58 + 0.42 * hb)
+                        let dx = wordCenter.x + cos(ang) * r * 1.15
+                        let dy = wordCenter.y + wf.bob + sin(ang) * r * 0.72 + a * a * fs * 0.35
+                        let dr = fs * (k % 3 == 0 ? 0.068 : 0.042) * (1 - 0.42 * a)
+                        guard dr > 0.7 else { continue }
+                        var drop = Path()
+                        let tailX = dx - cos(ang) * dr * 1.9
+                        let tailY = dy - sin(ang) * dr * 1.9
+                        let px = -sin(ang) * dr * 0.85, py = cos(ang) * dr * 0.85
+                        drop.move(to: CGPoint(x: tailX, y: tailY))
+                        drop.addQuadCurve(to: CGPoint(x: dx + cos(ang) * dr * 0.9, y: dy + sin(ang) * dr * 0.9),
+                                          control: CGPoint(x: dx + px, y: dy + py))
+                        drop.addQuadCurve(to: CGPoint(x: tailX, y: tailY),
+                                          control: CGPoint(x: dx - px, y: dy - py))
+                        drop.closeSubpath()
+                        ctx.fill(drop, with: .color(pal.gooCore.mix(pal.gooA, 0.35).alpha(min(1, fade * 0.9)).color))
+                        ctx.fill(FX.circle(CGPoint(x: dx, y: dy), max(0.7, dr * 0.32)),
+                                 with: .color(pal.spec.alpha(min(1, fade * 0.85)).color))
                     }
                 }
             }
         }
-
-        // 7. Foreground bubbles and a few bright drifting slime droplets.
-        drawBubbles(&ctx, p: p, t: t, pal: pal, W: W, H: H, u: u, hit: hit, reduce: reduce, foreground: true)
     }
 
-    // MARK: - Slime helpers
-
-    private static func blobPath(center: CGPoint, rx: Double, ry: Double, rotation: Double) -> Path {
-        let base = Path(ellipseIn: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2))
-        let t = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: rotation)
-        return base.applying(t)
-    }
-
-    @MainActor
-    private static func drawDrip(_ ctx: inout GraphicsContext, drip: Drip, W: Double, H: Double, u: Double,
-                                 t: Double, pal: Palette, energy: Double, hit: Double, reduce: Bool) {
-        let x = W * drip.x + sin(t * 0.33 * drip.speed + drip.phase) * 11 * u * (reduce ? 0.25 : 1)
-        let stretch = 0.50 + 0.18 * sin(t * 0.44 * drip.speed + drip.phase) * (reduce ? 0.3 : 1)
-            + 0.32 * min(energy, 1.25) + 0.15 * hit
-        let len = drip.length * (reduce ? 0.70 : 1) * stretch
-        let w = drip.width * (0.86 + 0.17 * sin(t * 0.57 + drip.phase))
-        let bulb = w * 0.47
-        let yEnd = len
-        let col = pal.goo(drip.slot)
-        let wobble = reduce ? 0 : sin(t * 0.9 + drip.phase) * w * 0.10
-
-        var path = Path()
-        path.move(to: CGPoint(x: x - w * 0.44, y: -14))
-        path.addQuadCurve(to: CGPoint(x: x - w * 0.36 + wobble, y: yEnd * 0.68),
-                          control: CGPoint(x: x - w * 0.52, y: yEnd * 0.34))
-        path.addCurve(to: CGPoint(x: x - bulb, y: yEnd),
-                      control1: CGPoint(x: x - w * 0.40 + wobble, y: yEnd * 0.86),
-                      control2: CGPoint(x: x - bulb * 0.94, y: yEnd - bulb * 0.62))
-        path.addCurve(to: CGPoint(x: x + bulb, y: yEnd),
-                      control1: CGPoint(x: x - bulb, y: yEnd + bulb * 0.94),
-                      control2: CGPoint(x: x + bulb, y: yEnd + bulb * 0.94))
-        path.addCurve(to: CGPoint(x: x + w * 0.36 + wobble, y: yEnd * 0.68),
-                      control1: CGPoint(x: x + bulb * 0.94, y: yEnd - bulb * 0.62),
-                      control2: CGPoint(x: x + w * 0.40 + wobble, y: yEnd * 0.86))
-        path.addQuadCurve(to: CGPoint(x: x + w * 0.44, y: -14),
-                          control: CGPoint(x: x + w * 0.52, y: yEnd * 0.34))
-        path.closeSubpath()
-        ctx.fill(path, with: .linearGradient(
-            Gradient(colors: [col.alpha(0.92).color, pal.gooMid.alpha(0.94).color, pal.gooDeep.alpha(0.96).color]),
-            startPoint: CGPoint(x: x, y: 0), endPoint: CGPoint(x: x, y: yEnd + bulb)))
-        ctx.stroke(path, with: .color(pal.gooLight.alpha(0.30).color), lineWidth: max(0.8, 1.2 * u))
-        // Glossy streak down the stem and a bright dot on the bulb.
-        var streak = Path()
-        streak.move(to: CGPoint(x: x - w * 0.20, y: yEnd * 0.10 + 8))
-        streak.addQuadCurve(to: CGPoint(x: x - bulb * 0.36, y: yEnd - bulb * 0.34),
-                            control: CGPoint(x: x - w * 0.22 + wobble, y: yEnd * 0.68))
-        ctx.stroke(streak, with: .color(pal.spec.alpha(0.34 + 0.14 * hit).color),
-                   style: StrokeStyle(lineWidth: max(1.0, w * 0.12), lineCap: .round))
-        ctx.fill(FX.circle(CGPoint(x: x - bulb * 0.28, y: yEnd - bulb * 0.32), max(1.2, bulb * 0.26)),
-                 with: .color(pal.spec.alpha(0.66).color))
-    }
-
-    @MainActor
-    private static func drawPuddle(_ ctx: inout GraphicsContext, W: Double, H: Double, u: Double, t: Double,
-                                   pal: Palette, drive: Double, hit: Double, reduce: Bool) {
-        let base = H * 0.052
-        let amp = H * (0.022 + 0.026 * min(drive, 1.25) + 0.014 * hit) * (reduce ? 0.35 : 1)
-        let steps = 28
-        var pool = Path()
-        pool.move(to: CGPoint(x: 0, y: H))
-        for s in 0...steps {
-            let x = W * Double(s) / Double(steps)
-            let y = H - base - sin(Double(s) * 0.86 + t * 0.62) * amp
-                - sin(Double(s) * 0.41 - t * 0.37 + 1.3) * amp * 0.56
-            pool.addLine(to: CGPoint(x: x, y: y))
-        }
-        pool.addLine(to: CGPoint(x: W, y: H))
-        pool.closeSubpath()
-        ctx.fill(pool, with: .linearGradient(
-            Gradient(colors: [pal.gooA.alpha(0.80).color, pal.gooMid.alpha(0.92).color, pal.gooDeep.alpha(0.98).color]),
-            startPoint: CGPoint(x: 0, y: H * 0.88), endPoint: CGPoint(x: 0, y: H)))
-        var lip = Path()
-        lip.move(to: CGPoint(x: 0, y: H - base))
-        for s in 1...steps {
-            let x = W * Double(s) / Double(steps)
-            let y = H - base - sin(Double(s) * 0.86 + t * 0.62) * amp
-                - sin(Double(s) * 0.41 - t * 0.37 + 1.3) * amp * 0.56
-            lip.addLine(to: CGPoint(x: x, y: y))
-        }
-        ctx.stroke(lip, with: .color(pal.gooLight.alpha(0.38 + 0.20 * hit).color),
-                   style: StrokeStyle(lineWidth: max(1.2, 2.0 * u), lineCap: .round))
-        // Wide wet highlight across the puddle.
-        ctx.fill(blobPath(center: CGPoint(x: W * 0.34, y: H - base * 0.86), rx: W * 0.18, ry: max(1.6, 3.2 * u),
-                          rotation: -0.05),
-                 with: .color(pal.spec.alpha(0.18 + 0.12 * hit).color))
-        ctx.fill(blobPath(center: CGPoint(x: W * 0.70, y: H - base * 0.48), rx: W * 0.10, ry: max(1.3, 2.6 * u),
-                          rotation: 0.04),
-                 with: .color(pal.spec.alpha(0.14 + 0.10 * hit).color))
-    }
-
-    private static func drawSlimeDrip(_ ctx: inout GraphicsContext, x: Double, y: Double, length: Double,
-                                     width: Double, pal: Palette, alpha: Double, wobble: Double) {
-        guard length > 0.5, alpha > 0.004 else { return }
-        let bulb = width * 0.55
+    private static func drawLetterDrip(_ ctx: inout GraphicsContext, x: Double, y: Double,
+                                       length: Double, topWidth: Double, pal: Palette,
+                                       alpha: Double, sway: Double) {
+        guard length > 1.0, alpha > 0.004 else { return }
+        let neck = topWidth * 0.24
+        let bulb = topWidth * 0.56
         let end = y + length
+        let mid = y + length * 0.56
         var path = Path()
-        path.move(to: CGPoint(x: x - width * 0.45, y: y - width * 0.25))
-        path.addQuadCurve(to: CGPoint(x: x - width * 0.32 + wobble, y: end - bulb),
-                          control: CGPoint(x: x - width * 0.44 + wobble * 0.3, y: y + length * 0.48))
-        path.addCurve(to: CGPoint(x: x - bulb, y: end),
-                      control1: CGPoint(x: x - width * 0.32 + wobble, y: end - bulb * 0.50),
-                      control2: CGPoint(x: x - bulb * 0.92, y: end - bulb * 0.70))
-        path.addCurve(to: CGPoint(x: x + bulb, y: end),
-                      control1: CGPoint(x: x - bulb, y: end + bulb * 0.92),
-                      control2: CGPoint(x: x + bulb, y: end + bulb * 0.92))
-        path.addCurve(to: CGPoint(x: x + width * 0.32 + wobble, y: end - bulb),
-                      control1: CGPoint(x: x + bulb * 0.92, y: end - bulb * 0.70),
-                      control2: CGPoint(x: x + width * 0.32 + wobble, y: end - bulb * 0.50))
-        path.addQuadCurve(to: CGPoint(x: x + width * 0.45, y: y - width * 0.25),
-                          control: CGPoint(x: x + width * 0.44 + wobble * 0.3, y: y + length * 0.48))
+        path.move(to: CGPoint(x: x - topWidth * 0.95, y: y - topWidth * 0.25))
+        path.addCurve(to: CGPoint(x: x - neck + sway * 0.45, y: mid),
+                      control1: CGPoint(x: x - topWidth * 0.45, y: y + length * 0.16),
+                      control2: CGPoint(x: x - neck * 1.15 + sway * 0.2, y: y + length * 0.38))
+        path.addCurve(to: CGPoint(x: x - bulb + sway, y: end),
+                      control1: CGPoint(x: x - neck + sway * 0.7, y: end - bulb * 1.15),
+                      control2: CGPoint(x: x - bulb * 0.94 + sway, y: end - bulb * 0.55))
+        path.addCurve(to: CGPoint(x: x + bulb + sway, y: end),
+                      control1: CGPoint(x: x - bulb + sway, y: end + bulb * 1.02),
+                      control2: CGPoint(x: x + bulb + sway, y: end + bulb * 1.02))
+        path.addCurve(to: CGPoint(x: x + neck + sway * 0.45, y: mid),
+                      control1: CGPoint(x: x + bulb * 0.94 + sway, y: end - bulb * 0.55),
+                      control2: CGPoint(x: x + neck + sway * 0.7, y: end - bulb * 1.15))
+        path.addCurve(to: CGPoint(x: x + topWidth * 0.95, y: y - topWidth * 0.25),
+                      control1: CGPoint(x: x + neck * 1.15 + sway * 0.2, y: y + length * 0.38),
+                      control2: CGPoint(x: x + topWidth * 0.45, y: y + length * 0.16))
         path.closeSubpath()
+
         ctx.fill(path, with: .linearGradient(
-            Gradient(colors: [pal.gooLight.alpha(0.72 * alpha).color,
-                              pal.gooA.alpha(0.88 * alpha).color,
-                              pal.gooB.alpha(0.86 * alpha).color,
+            Gradient(colors: [pal.gooA.alpha(0.92 * alpha).color,
+                              pal.gooBright.alpha(0.88 * alpha).color,
                               pal.gooDeep.alpha(0.92 * alpha).color]),
-            startPoint: CGPoint(x: x, y: y), endPoint: CGPoint(x: x, y: end + bulb)))
-        ctx.fill(FX.circle(CGPoint(x: x - bulb * 0.25, y: end - bulb * 0.22), max(0.6, bulb * 0.28)),
-                 with: .color(pal.spec.alpha(0.66 * alpha).color))
+            startPoint: CGPoint(x: x, y: y), endPoint: CGPoint(x: x + sway, y: end + bulb)))
+        ctx.fill(FX.circle(CGPoint(x: x - bulb * 0.28 + sway, y: end - bulb * 0.16), max(0.7, bulb * 0.30)),
+                 with: .color(pal.spec.alpha(0.72 * alpha).color))
     }
 
     @MainActor
     private static func drawBubbles(_ ctx: inout GraphicsContext, p: Prepared, t: Double, pal: Palette,
-                                    W: Double, H: Double, u: Double, hit: Double, reduce: Bool, foreground: Bool) {
-        for (i, bubble) in p.bubbles.enumerated() {
-            let isForeground = i % 5 == 0
-            guard isForeground == foreground else { continue }
-            if p.lowPower && i % 2 == 1 { continue }
-            let x = W * bubble.x + sin(t * 0.47 * bubble.speed + bubble.phase) * W * 0.016 * (reduce ? 0.25 : 1)
-            let y = H * bubble.y + cos(t * 0.34 * bubble.speed + bubble.phase * 1.3) * H * 0.022 * (reduce ? 0.25 : 1)
-            let bob = sin(t * 1.4 * bubble.speed + bubble.phase) * bubble.r * 0.16 * (reduce ? 0.2 : 1)
-            let r = bubble.r * (foreground ? 1.25 : 0.92)
-                * (1 + 0.20 * hit * sin(t * 2.6 + bubble.phase) + 0.08 * hit)
-            let c = CGPoint(x: x, y: y + bob)
+                                    W: Double, H: Double, u: Double, hit: Double, motion: Double, foreground: Bool) {
+        for (i, bubble) in p.bubbles.enumerated() where (i % 3 == 0) == foreground {
+            let driftY = ((t * 0.036 * bubble.speed + bubble.phase / 6.283).truncatingRemainder(dividingBy: 1.0))
+            let y = H * (1.06 - driftY * 1.16)
+            let x = W * bubble.x + sin(t * 0.75 * bubble.speed + bubble.phase) * W * 0.015 * motion
+            let pulse = 1 + 0.14 * hit * sin(t * 2.2 + bubble.phase)
+            let r = bubble.r * pulse
+            let c = CGPoint(x: x, y: y)
             let col = pal.goo(bubble.slot)
-            ctx.fill(FX.circle(c, r), with: .radialGradient(
-                Gradient(colors: [pal.gooLight.alpha(0.42).color, col.alpha(0.22).color, pal.gooDeep.alpha(0.24).color]),
-                center: CGPoint(x: c.x - r * 0.25, y: c.y - r * 0.30), startRadius: 0, endRadius: r * 1.25))
-            ctx.stroke(FX.circle(c, r), with: .color(pal.gooLight.alpha(0.46 + 0.16 * hit).color),
-                       lineWidth: max(0.7, 1.1 * u))
-            ctx.fill(FX.circle(CGPoint(x: c.x - r * 0.30, y: c.y - r * 0.32), max(0.6, r * 0.24)),
-                     with: .color(pal.spec.alpha(0.72).color))
-            // Every third bubble pops a thin ring on the beat.
-            if i % 3 == 0 && hit > 0.25 && !reduce {
-                let ring = r * (1.25 + 0.95 * hit)
-                let a = (hit - 0.25) * 0.95
-                ctx.stroke(FX.circle(c, ring), with: .color(pal.gooLight.alpha(a).color),
-                           lineWidth: max(0.8, 1.4 * u * (1.15 - 0.5 * hit)))
+            let alpha = (foreground ? 0.48 : 0.26) * sin(clamp01(driftY) * .pi)
+            guard alpha > 0.01 else { continue }
+            ctx.fill(FX.circle(c, r), with: .color(col.alpha(0.28 * alpha).color))
+            if bubble.crisp {
+                ctx.stroke(FX.circle(c, r), with: .color(pal.rim.alpha(0.65 * alpha).color),
+                           lineWidth: max(0.55, 0.85 * u))
             }
+            ctx.fill(FX.circle(CGPoint(x: x - r * 0.32, y: y - r * 0.32), max(0.6, r * 0.26)),
+                     with: .color(pal.spec.alpha(0.85 * alpha).color))
         }
     }
 }

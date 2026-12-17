@@ -120,7 +120,7 @@ struct FlameStyle: LyricStyle {
             let current = Self.lineOnStage(p, t: t)
             guard current >= 0 else { return }
             let line = p.lines[current]
-            let beat = Self.beatPulse(t, anchor: line.start)
+            let beat = env.dynamics.map { 0.65 * $0.hit + 0.35 * $0.bass } ?? Self.beatPulse(t, anchor: line.start)
             let motion = env.reduceMotion ? 0.24 : 1.0
             let detail = env.reduceMotion ? 0.36 : (p.lowPower ? 0.58 : 1.0)
             let geo = Self.layout(line, p: p, env: env, t: t, isPrevious: false)

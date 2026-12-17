@@ -206,5 +206,31 @@ do {
           "\(lines.map(\.text))")
 }
 
+// Unsynced lyrics must drive a style without changing the provider's original data.
+do {
+    let ref = GenReference(lines: [" [Verse 1] ", "Look up", "   ", "Over the other side", "夜空"])!
+    let lines = ref.estimatedLines(duration: 42)
+    let words = lines.flatMap(\.words)
+    check(lines.map(\.text) == ["Look up", "Over the other side", "夜空"], "display estimate skips headers and blanks")
+    check(lines.allSatisfy { $0.timing == .estimated && !$0.words.isEmpty }, "every line animates")
+    check(zip(words, words.dropFirst()).allSatisfy { $0.end <= $1.start + 0.00001 && $0.start < $0.end },
+          "word estimates are monotonic and seekable")
+    check(words.first!.start > 0 && words.last!.end <= 42, "estimate stays inside track")
+    check(ref.estimatedLines(duration: .nan).isEmpty && ref.estimatedLines(duration: 0).isEmpty, "no invented track length")
+    check(GenReference(lines: [" ", "[Verse 1]"]) == nil, "empty reference has no display stage")
+    check(GenReference(lines: ["only"])?.estimatedLines(duration: 5).first?.words.count == 1, "one word still animates")
+}
+
+// Provided lyrics must keep the stage visible with timed words across the entire track.
+do {
+    let track = TrackInfo(id: "spotify:track:3C4rPkAvQh6NYkabvKu4Vv", title: "Tostitos", artist: "blackten", album: "", duration: 81.014)
+    let personal = PersonalLyrics.lyrics(for: track)
+    check(personal != nil, "provided lyrics match track")
+    if let personal {
+        check(personal.playbackRange == nil, "provided lyrics keep full-song effect playback without clipping intro/outro")
+        check(!personal.lines.isEmpty && personal.lines.allSatisfy { !$0.words.isEmpty }, "provided lyrics supply timed words")
+    }
+}
+
 if failures > 0 { print("\n\(failures) FAILED"); exit(1) }
 print("\nALL PASSED")

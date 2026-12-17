@@ -301,7 +301,21 @@ final class NowPlaying: ObservableObject {
         choosePlayer()
     }
 
+    var estimatedLyricsDuration: Double? {
+        if let duration = track?.duration, duration.isFinite, duration > 0 { return duration }
+        if let stored = lyrics.estimatedDuration, stored.isFinite, stored > 0 { return stored }
+        guard !lyrics.lines.isEmpty else { return nil }
+        return max(24.0, Double(lyrics.lines.count) * 3.6)
+    }
+
+    // Keep the complete reference visible while recognition learns real cues for replay.
+    var showsEstimatedLyrics: Bool {
+        guard !followingOtherApp, lyricsState == .plain else { return false }
+        return estimatedLyricsDuration != nil && !lyrics.lines.isEmpty
+    }
+
     func showGenerationStatus(_ status: String) {
+        guard !showsEstimatedLyrics else { return }
         setLyrics(.empty, .generating(status))
     }
 
@@ -310,8 +324,14 @@ final class NowPlaying: ObservableObject {
         setLyrics(.empty, .notFound)
     }
 
+    static let captionsChanged = Notification.Name("LyricScreenCaptionsChanged")
+
     func showLiveCaptionStage() {
-        guard lyrics.source != LyricsGenerator.liveSource else { return }
+        guard !showsEstimatedLyrics else { return }
+        if lyrics.source == LyricsGenerator.liveSource {
+            NotificationCenter.default.post(name: Self.captionsChanged, object: nil)
+            return
+        }
         setLyrics(Lyrics(lines: [], source: LyricsGenerator.liveSource), .found(.word))
     }
 
