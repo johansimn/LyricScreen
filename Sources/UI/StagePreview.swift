@@ -45,7 +45,7 @@ extension StyleID {
         case .djBooth: return [c("#080512"), c("#1B1030"), c("#FF4FD8")]
         case .darts: return [c("#0B0A08"), c("#241A12"), c("#E04B3C")]
         case .slime: return [c("#06140D"), c("#123328"), c("#7CFF9B")]
-        case .kintsugi: return [c("#120D10"), c("#2A1F1B"), c("#F2B84B")]
+        case .cereal: return [c("#2A1A10"), c("#F3E9D8"), c("#F2A33A")]
         case .stainedGlass: return [c("#0A0D1A"), c("#1C2448"), c("#FFB35C")]
         }
     }
