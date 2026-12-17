@@ -4,11 +4,31 @@ Word-by-word lyrics for Spotify and Apple Music on your Mac. Show them on your l
 
 I made LyricScreen because I wanted lyrics that feel like part of the song. It sits in your menu bar and stays out of the way until you hit play.
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![40 styles](https://img.shields.io/badge/styles-40-7c3aed?style=flat-square)](#the-40-styles) [![4K 60 fps](https://img.shields.io/badge/4K-60%20fps-0284c7?style=flat-square)](#4k-stills) [![Android app](https://img.shields.io/badge/Android-app-16a34a?style=flat-square)](#android-and-desktop)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![40 styles](https://img.shields.io/badge/styles-40-7c3aed?style=flat-square)](#the-40-styles) [![4K 60 fps](https://img.shields.io/badge/4K-60%20fps-0284c7?style=flat-square)](#4k-clips) [![Android app](https://img.shields.io/badge/Android-app-16a34a?style=flat-square)](#android-and-desktop)
 
-[![LyricScreen 40 styles wall in 4K](docs/media/4k/lyricscreen-40-styles-wall-4k.jpg)](../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip)
+[![LyricScreen 40 styles wall in 4K](docs/media/4k/lyricscreen-40-styles-wall-4k.jpg)](../../releases/download/v1.1.24/LyricScreen-40-Styles-4K.mp4)
 
-Jump to: [4K stills](#4k-stills) · [Download](#download) · [Android and desktop](#android-and-desktop) · [Using it](#using-it) · [Styles](#the-40-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
+Jump to: [4K clips](#4k-clips) · [4K stills](#4k-stills) · [Download](#download) · [Android and desktop](#android-and-desktop) · [Using it](#using-it) · [Styles](#the-40-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
+
+## 4K clips
+
+I rendered both clips from the real style engine at 3840 × 2160 and 60 fps. They're silent and made from the v1.1.24 styles.
+
+### All 40 styles — 4K 60 fps (60 s)
+
+Every style full screen with its name and a short note.
+
+[![LyricScreen 40 styles wall in 4K](docs/media/4k/lyricscreen-40-styles-wall-4k.jpg)](../../releases/download/v1.1.24/LyricScreen-40-Styles-4K.mp4)
+
+[Download the 4K 60 fps MP4](../../releases/download/v1.1.24/LyricScreen-40-Styles-4K.mp4)
+
+### 11 Showpieces — 4K 60 fps (37 s)
+
+All eleven Showpieces one after another.
+
+[![LyricScreen Showpieces in 4K](docs/media/4k/lyricscreen-family-showpieces-4k.jpg)](../../releases/download/v1.1.24/LyricScreen-Showpieces-4K.mp4)
+
+[Download the 4K 60 fps MP4](../../releases/download/v1.1.24/LyricScreen-Showpieces-4K.mp4)
 
 ## 4K stills
 
@@ -62,7 +82,7 @@ Get **LyricScreen.zip** from the [latest release](../../releases/latest). It's f
 
 I also made a Flutter companion app in [`mobile/`](mobile/README.md). It has the same 40 styles in the same order. You can look up lyrics from LRCLIB and play a word-by-word demo without a Mac. It's a standalone player though. The Mac app is still the one with the lock screen overlay and the audio tap.
 
-- **Android:** grab the [v1.1.23 APK](../../releases/download/v1.1.23/LyricScreen-Android.apk) (last APK built here) or build the current one with `cd mobile && flutter build apk --release`.
+- **Android:** grab the [v1.1.24 APK](../../releases/download/v1.1.24/LyricScreen-Android.apk) (built from this tree) or build it with `cd mobile && flutter build apk --release`.
 - **Windows and Linux:** GitHub Actions builds both on every push. You can grab the build artifacts from the [Actions page](../../actions/workflows/build.yml) or build them yourself with `flutter build windows --release` and `flutter build linux --release`.
 - **iOS:** the project is in `mobile/ios`. I haven't built it here because my Mac doesn't have full Xcode. On a Mac with Xcode run `cd mobile && flutter build ios --no-codesign`.
 
