@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/album_colors.dart';
+import '../core/lyric_context.dart';
 import '../core/models.dart';
 import '../core/settings.dart';
 import '../core/style_catalog.dart';
+import '../core/word_timing.dart';
 import 'color_utils.dart';
 import 'lyric_backdrop.dart';
 import 'styles/aurora_style.dart';
@@ -38,6 +40,7 @@ class LyricStage extends StatelessWidget {
     required this.colors,
     required this.albumBackground,
     required this.settings,
+    this.duration,
     this.preview = false,
   });
 
@@ -47,6 +50,7 @@ class LyricStage extends StatelessWidget {
   final LyricColors colors;
   final AlbumBackground? albumBackground;
   final AppSettings settings;
+  final double? duration;
   final bool preview;
 
   @override
@@ -89,14 +93,15 @@ class LyricStage extends StatelessWidget {
     if (lyrics.isInstrumental) {
       return _MessageStage(text: 'Instrumental track', colors: colors, style: style);
     }
-    if (lyrics.isUnsynced) {
-      return _UnsyncedStage(lyrics: lyrics, colors: colors, style: style);
-    }
-    if (lyrics.lines.isEmpty) {
+    final activeLyrics = lyrics.isUnsynced ? lyrics.estimatedForPlayback(songDuration: duration) : lyrics;
+    if (activeLyrics.lines.isEmpty) {
       return _MessageStage(text: 'Play a song to see lyrics', colors: colors, style: style);
     }
-    final idx = lyrics.lineIndexAt(time) ?? 0;
-    final line = lyrics.lines[idx];
+    if (activeLyrics.isUnsynced && activeLyrics.lines.every((l) => l.words.isEmpty)) {
+      return _UnsyncedStage(lyrics: activeLyrics, colors: colors, style: style);
+    }
+    final idx = activeLyrics.lineIndexAt(time) ?? 0;
+    final line = activeLyrics.lines[idx];
     final lineIndex = idx;
     final typography = _Typography.forStage(style, settings, canvas, preview);
     final wordWidgets = <Widget>[];
@@ -119,7 +124,7 @@ class LyricStage extends StatelessWidget {
       }
     }
     final effectArgs = EffectStageArgs(
-      lyrics: lyrics,
+      lyrics: activeLyrics,
       lineIndex: lineIndex,
       time: time,
       colors: colors,
@@ -714,14 +719,16 @@ class LyricStage extends StatelessWidget {
     required LyricColors colors,
     required Size canvas,
   }) {
-    final prev = lineIndex > 0 ? lyrics.lines[lineIndex - 1].displayText : 'LyricScreen';
-    Widget card({required Widget content, required bool foreground}) => Container(
+    final cue = LyricContext.notificationCue(line.displayText, lineIndex);
+    final prevLineText = lineIndex > 0 ? lyrics.lines[lineIndex - 1].displayText : 'Now Playing';
+    final prevCue = lineIndex > 0 ? LyricContext.notificationCue(prevLineText, lineIndex - 1) : null;
+    Widget card({required Widget content, required bool foreground, required Color accent}) => Container(
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: (foreground ? const Color(0xFF1C1C24) : const Color(0xFF15151C)).withValues(alpha: 0.92),
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: foreground ? colors.highlight.color.withValues(alpha: 0.45) : Colors.white.withValues(alpha: 0.08)),
+            border: Border.all(color: foreground ? accent.withValues(alpha: 0.48) : Colors.white.withValues(alpha: 0.08)),
             boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 18, offset: Offset(0, 6))],
           ),
           child: content,
@@ -735,52 +742,88 @@ class LyricStage extends StatelessWidget {
         child: SizedBox(
           width: width,
           child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Transform.translate(
-            offset: const Offset(0, 8),
-            child: Transform.scale(
-              scale: 0.94,
-              child: Opacity(
-                opacity: 0.55,
-                child: card(
-                  foreground: false,
-                  content: Row(children: [
-                    Icon(Icons.music_note, color: colors.secondary.color, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(prev, maxLines: 1, overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.secondary.color, size: typography.size * 0.52, weight: FontWeight.w500))),
-                    Text('now', style: typography.textStyle(color: colors.secondary.color, size: 10, weight: FontWeight.w500)),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-          card(
-            foreground: true,
-            content: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(color: colors.highlight.color.withValues(alpha: 0.25), borderRadius: BorderRadius.circular(9)),
-                  child: Icon(Icons.graphic_eq, color: colors.highlight.color, size: 19),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('LyricScreen', style: typography.textStyle(color: colors.text.color, size: typography.size * 0.44, weight: FontWeight.w700)),
-                      const SizedBox(height: 3),
-                      _wordsWrap(wordWidgets, wrapAlignment: WrapAlignment.start, spacing: 4),
-                    ],
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Transform.translate(
+                offset: const Offset(0, 8),
+                child: Transform.scale(
+                  scale: 0.94,
+                  child: Opacity(
+                    opacity: 0.55,
+                    child: card(
+                      foreground: false,
+                      accent: prevCue?.accentColor ?? colors.secondary.color,
+                      content: Row(children: [
+                        Icon(prevCue?.icon ?? Icons.music_note, color: prevCue?.accentColor ?? colors.secondary.color, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            prevLineText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: typography.textStyle(color: colors.secondary.color, size: typography.size * 0.52, weight: FontWeight.w500),
+                          ),
+                        ),
+                        Text('1m', style: typography.textStyle(color: colors.secondary.color, size: 10, weight: FontWeight.w500)),
+                      ]),
+                    ),
                   ),
                 ),
-              ],
-            ),
-          ),
-        ],
+              ),
+              card(
+                foreground: true,
+                accent: cue.accentColor,
+                content: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [cue.accentColor, cue.accentColor.withValues(alpha: 0.65)],
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(cue.icon, color: Colors.white, size: 19),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                cue.app.toUpperCase(),
+                                style: typography.textStyle(color: cue.accentColor, size: typography.size * 0.36, weight: FontWeight.w800).copyWith(letterSpacing: 0.6),
+                              ),
+                              if (cue.subtitle != null) ...[
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    '· ${cue.subtitle!}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: typography.textStyle(color: Colors.white.withValues(alpha: 0.65), size: typography.size * 0.36, weight: FontWeight.w600),
+                                  ),
+                                ),
+                              ],
+                              const Spacer(),
+                              Text('now', style: typography.textStyle(color: colors.secondary.color, size: 10, weight: FontWeight.w500)),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          _wordsWrap(wordWidgets, wrapAlignment: WrapAlignment.start, spacing: 4),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -795,33 +838,96 @@ class LyricStage extends StatelessWidget {
     required LyricColors colors,
     required Size canvas,
   }) {
+    var runningBalance = 24800.0;
+    final cue = LyricContext.moneyCue(line.displayText, lineIndex);
+    for (var i = 0; i < lineIndex && i < lyrics.lines.length; i++) {
+      runningBalance += LyricContext.moneyCue(lyrics.lines[i].displayText, i).amountValue;
+    }
+    final lineDur = math.max(0.45, line.end - line.start);
+    final clearK = ((time - line.start) / (lineDur * 0.55)).clamp(0.0, 1.0);
+    runningBalance += cue.amountValue * clearK;
+    final isDebit = cue.isDebit;
+    final roleCol = isDebit ? const Color(0xFFFF5E62) : const Color(0xFF45E38A);
+    final sign = isDebit ? '-' : '+';
+    final amountText = '$sign${LyricContext.formatMoney(cue.amountValue.abs())}';
+
     return _phoneFrame(
       canvas: canvas,
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: EdgeInsets.all(math.min(18.0, math.max(8.0, canvas.width * 0.045))),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(children: [
-              CircleAvatar(radius: 16, backgroundColor: colors.highlight.color.withValues(alpha: 0.25), child: Icon(Icons.check, color: colors.highlight.color, size: 19)),
-              const SizedBox(width: 10),
+              CircleAvatar(
+                radius: 15,
+                backgroundColor: roleCol.withValues(alpha: 0.22),
+                child: Icon(isDebit ? Icons.north_east_rounded : Icons.south_west_rounded, color: roleCol, size: 17),
+              ),
+              const SizedBox(width: 8),
               Expanded(
-                child: Text('Lyric sent', maxLines: 1, overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.text.color, size: typography.size * 0.46, weight: FontWeight.w700)),
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      cue.counterparty,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: typography.textStyle(color: colors.text.color, size: typography.size * 0.42, weight: FontWeight.w700),
+                    ),
+                    Text(
+                      '${cue.statusNoun} · now',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: typography.textStyle(color: roleCol, size: 11, weight: FontWeight.w600),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(width: 6),
-              Text('#${lineIndex + 1}', style: typography.textStyle(color: colors.secondary.color, size: 12, weight: FontWeight.w500)),
+              Flexible(
+                flex: 2,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      amountText,
+                      maxLines: 1,
+                      style: typography.textStyle(color: roleCol, size: typography.size * 0.48, weight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ),
             ]),
-            const SizedBox(height: 16),
-            Text('PAYMENT NOTE', style: typography.textStyle(color: colors.secondary.color, size: 10, weight: FontWeight.w600).copyWith(letterSpacing: 1.4)),
+            const SizedBox(height: 12),
+            Text('PAYMENT NOTE', maxLines: 1, overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.secondary.color, size: 10, weight: FontWeight.w600).copyWith(letterSpacing: 1.4)),
             const SizedBox(height: 6),
             _wordsWrap(wordWidgets, wrapAlignment: WrapAlignment.start, spacing: 4),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Row(children: [
-              Icon(Icons.account_balance_wallet_outlined, color: colors.highlight.color, size: 16),
+              Icon(Icons.account_balance_wallet_outlined, color: colors.secondary.color, size: 15),
               const SizedBox(width: 6),
-              Expanded(
-                child: Text('Tracked in LYRIC', maxLines: 1, overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.highlight.color, size: 12, weight: FontWeight.w600)),
+              Flexible(
+                child: Text('Balance', maxLines: 1, overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.secondary.color, size: 12, weight: FontWeight.w500)),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      LyricContext.formatMoney(runningBalance),
+                      maxLines: 1,
+                      style: typography.textStyle(color: Colors.white, size: 13, weight: FontWeight.w700),
+                    ),
+                  ),
+                ),
               ),
             ]),
           ],

@@ -12,7 +12,9 @@ struct NotificationsStyle: LyricStyle {
         let kind: Kind
         let height: Double
         let app: String
+        let subtitle: String?
         let glyph: String
+        let accent: Color
     }
     struct Prepared: Sendable {
         let cards: [Card]
@@ -63,19 +65,28 @@ struct NotificationsStyle: LyricStyle {
         var rng = SeededRandom(env.seed, 41)
         var cards: [Card] = []
         for (i, line) in tl.lines.enumerated() {
+            let cue = LyricContext.notificationCue(for: line.text, lineIndex: i, seed: env.seed)
             let isWidget = i > 0 && i % 5 == 4 && rng.unit() < 0.85
             let textWidth = width - (isWidget ? 120 : 92) * unit
             let bounds = (line.text as NSString).boundingRect(with: NSSize(width: max(textWidth, 10), height: 10_000),
                                                              options: [.usesLineFragmentOrigin], attributes: [.font: font])
             let lines = min(max(Int((bounds.height / (bodySize * 1.2)).rounded()), 1), 3)
             let textH = Double(lines) * bodySize * 1.22
-            let app = Self.apps[Int(rng.next() % UInt64(Self.apps.count))]
+            let tint: Color = switch cue.accent {
+            case .emerald: Color(red: 0.18, green: 0.84, blue: 0.45)
+            case .pink: Color(red: 0.96, green: 0.28, blue: 0.56)
+            case .amber: Color(red: 0.98, green: 0.62, blue: 0.20)
+            case .coral: Color(red: 1.0, green: 0.36, blue: 0.34)
+            case .cyan: Color(red: 0.22, green: 0.72, blue: 0.98)
+            case .violet: Color(red: 0.58, green: 0.30, blue: 0.96)
+            }
             if isWidget {
-                let w = Self.widgets[Int(rng.next() % UInt64(Self.widgets.count))]
-                cards.append(Card(line: line, kind: .widget(symbol: w.0, caption: w.1), height: max(textH + 62 * unit, 112 * unit),
-                                  app: app.0, glyph: app.1))
+                cards.append(Card(line: line, kind: .widget(symbol: cue.widgetSymbol, caption: cue.widgetCaption),
+                                  height: max(textH + 62 * unit, 112 * unit),
+                                  app: cue.app, subtitle: cue.subtitle, glyph: cue.glyph, accent: tint))
             } else {
-                cards.append(Card(line: line, kind: .banner, height: textH + 52 * unit, app: app.0, glyph: app.1))
+                cards.append(Card(line: line, kind: .banner, height: textH + 52 * unit,
+                                  app: cue.app, subtitle: cue.subtitle, glyph: cue.glyph, accent: tint))
             }
         }
         // Quiet stretches: before the first card and in long instrumental gaps.
@@ -195,12 +206,18 @@ struct NotificationsStyle: LyricStyle {
             } else {
             switch c.kind {
             case .banner:
+                let cardAccents = [c.accent, c.accent.opacity(0.68), p.accents.last ?? c.accent]
                 HStack(alignment: .top, spacing: 12 * u) {
-                    appGlyph(c.glyph, size: 40 * u, accents: p.accents)
+                    appGlyph(c.glyph, size: 40 * u, accents: cardAccents)
                     VStack(alignment: .leading, spacing: 4 * u) {
-                        HStack {
+                        HStack(spacing: 6 * u) {
                             Text(c.app.uppercased()).font(.system(size: max(5, 11 * u), weight: .bold)).tracking(0.6)
-                                .foregroundStyle(Self.dim)
+                                .foregroundStyle(c.accent.opacity(0.95))
+                            if let sub = c.subtitle {
+                                Text("· \(sub)").font(.system(size: max(5, 11 * u), weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.62))
+                                    .lineLimit(1)
+                            }
                             Spacer()
                             Text("now").font(.system(size: max(5, 11 * u), weight: .medium)).foregroundStyle(Self.dim)
                         }
@@ -209,16 +226,17 @@ struct NotificationsStyle: LyricStyle {
                 }
                 .padding(.horizontal, 16 * u).padding(.vertical, 14 * u)
             case .widget(let symbol, let caption):
+                let widgetAccents = [c.accent, p.accents[1], c.accent.opacity(0.75)]
                 HStack(alignment: .center, spacing: 16 * u) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 18 * u, style: .continuous)
-                            .fill(LinearGradient(colors: p.accents, startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .fill(LinearGradient(colors: widgetAccents, startPoint: .topLeading, endPoint: .bottomTrailing))
                         Image(systemName: symbol).font(.system(size: 34 * u, weight: .semibold)).foregroundStyle(.white)
                     }
                     .frame(width: 76 * u, height: 76 * u)
                     VStack(alignment: .leading, spacing: 6 * u) {
                         Text(caption.uppercased()).font(.system(size: max(5, 11 * u), weight: .bold)).tracking(0.6)
-                            .foregroundStyle(p.accents[2])
+                            .foregroundStyle(c.accent)
                         body
                     }
                 }

@@ -169,7 +169,7 @@ class _WebLayout {
     final wordCount = words.length;
     final actualCount = wordCount == 0 ? 1 : wordCount;
     final count = math.max(actualCount, ((preview ? 8 : (W < 480 ? 10 : 14)) * detail).round());
-    final base = -math.pi / 2 + rng.range(-0.35, 0.35);
+    final base = -math.pi / 2; // Lock word 0 cleanly to 12 o'clock clockwise start
     final step = 2 * math.pi / count;
 
     final slots = <int>[];
@@ -203,8 +203,10 @@ class _WebLayout {
     final ringCount = math.max(5, ((preview ? 7 : 10) * detail).round());
     final spokes = <_Spoke>[];
     for (var j = 0; j < count; j++) {
-      final angle = base + j * step + rng.range(-0.22, 0.22) * step;
-      final length = radius * rng.range(0.82, 1.10);
+      final isWordZero = wordAt[j] == 0;
+      final angleJitter = isWordZero ? 0.0 : rng.range(wordAt[j] != null ? -0.10 : -0.22, wordAt[j] != null ? 0.10 : 0.22) * step;
+      final angle = base + j * step + angleJitter;
+      final length = radius * rng.range(0.84, 1.08);
       final wordIndex = wordAt[j];
       final appear = wordIndex != null
           ? words[wordIndex].start - _shoot
@@ -797,43 +799,80 @@ class _WebPainter extends CustomPainter {
       }
     }
 
-    // 5. Words at the strand tips, aligned away from the hub so they never cross the web.
+    // 5. Words at the strand tips: newest word pops BIGGEST & ultra-legible, prior words shrink clockwise.
+    final wordDraws = <({
+      _WordSlot word,
+      Offset tip,
+      double appear,
+      double scale,
+      double alpha,
+      double glow,
+      Color col,
+      bool isOrigin,
+    })>[];
     for (final s in spokes) {
-      if (s.word == null || t < s.appear + _shoot * 0.6) continue;
-      final w = web.words[s.word!];
+      if (s.word == null || t < s.appear + _shoot * 0.55) continue;
+      final k = s.word!;
+      final w = web.words[k];
       final d = _dir(s.angle);
-      final rawTip = d * (s.length * grown(s) + web.fontSize * 0.55);
-      final half = math.min(web.size.width * 0.44, w.width / 2 + 10 * unit);
+      final age = t - w.start;
+      final nextStart = k + 1 < web.words.length ? math.min(web.words[k + 1].start, web.exit) : web.exit;
+      final handoffOut = k + 1 < web.words.length ? _smoothstep(nextStart - 0.04, nextStart + 0.20, t) : 0.0;
+      final isNewest = 1.0 - handoffOut;
+      final pop = reduceMotion ? 1.0 : _easeOutBack(((age + 0.08) / 0.28).clamp(0.0, 1.0), 1.4);
+      final olderScale = math.max(0.62, 0.74 - 0.025 * math.max(0, web.words.length - 1 - k));
+      final dynScale = (isNewest * (1.34 * (0.76 + 0.24 * pop)) + handoffOut * olderScale).clamp(0.60, 1.42);
+
+      final rawTip = d * (s.length * grown(s) + web.fontSize * (0.58 + 0.22 * isNewest));
+      final half = math.min(web.size.width * 0.44, w.width * dynScale * 0.52 + 12 * unit);
       final left = half + 8 * unit - web.center.dx;
       final right = web.size.width - web.center.dx - half - 8 * unit;
-      final top = web.fontSize * 0.85 - web.center.dy;
-      final bottom = web.size.height - web.center.dy - web.fontSize * 0.85;
+      final vPad = web.fontSize * (0.72 + 0.24 * isNewest);
+      final top = vPad - web.center.dy;
+      final bottom = web.size.height - web.center.dy - vPad;
       final tip = Offset(
-        (rawTip.dx + d.dx * half * 0.52).clamp(math.min(left, right), math.max(left, right)).toDouble(),
-        (rawTip.dy + d.dy * web.fontSize * 0.26).clamp(math.min(top, bottom), math.max(top, bottom)).toDouble(),
+        (rawTip.dx + d.dx * half * 0.44).clamp(math.min(left, right), math.max(left, right)).toDouble(),
+        (rawTip.dy + d.dy * web.fontSize * 0.24).clamp(math.min(top, bottom), math.max(top, bottom)).toDouble(),
       );
-      final appear = _smoothstep(s.appear + _shoot * 0.6, s.appear + _shoot + 0.10, t);
+      final appear = _smoothstep(s.appear + _shoot * 0.55, s.appear + _shoot + 0.08, t);
       if (appear <= 0.001) continue;
       final on = _onset(w.start, w.end, t);
-      final glow = on * (1 - _smoothstep(w.end, w.end + 0.15, t));
+      final glow = on * isNewest;
       final col = Color.lerp(
         cText,
         cHighlight,
-        t < w.end ? 0.35 + 0.65 * on : 1 - _smoothstep(w.end, w.end + 0.9, t),
+        t < w.end ? 0.30 + 0.70 * on : 0.25 * isNewest,
       )!;
-      _drawWord(
-        canvas: canvas,
-        web: web,
+      wordDraws.add((
         word: w,
         tip: tip,
         appear: appear,
-        on: on,
+        scale: dynScale,
+        alpha: appear * (0.66 + 0.34 * isNewest),
         glow: glow,
         col: col,
-        frost: frost,
-        thread: thread,
+        isOrigin: k == 0,
+      ));
+    }
+    wordDraws.sort((a, b) => a.scale.compareTo(b.scale));
+    for (final item in wordDraws) {
+      if (item.isOrigin) {
+        canvas.drawCircle(
+          Offset(item.tip.dx, item.tip.dy - web.fontSize * item.scale * 0.66),
+          3.4 * unit,
+          Paint()..color = cHighlight.withValues(alpha: 0.78 * item.alpha),
+        );
+      }
+      _drawWord(
+        canvas: canvas,
+        web: web,
+        word: item.word,
+        tip: item.tip,
+        scale: item.scale,
+        appear: item.alpha,
+        glow: item.glow,
+        col: item.col,
         cHighlight: cHighlight,
-        cText: cText,
         unit: unit,
       );
     }
@@ -847,14 +886,11 @@ class _WebPainter extends CustomPainter {
     required _WebLayout web,
     required _WordSlot word,
     required Offset tip,
+    required double scale,
     required double appear,
-    required double on,
     required double glow,
     required Color col,
-    required Color frost,
-    required Color thread,
     required Color cHighlight,
-    required Color cText,
     required double unit,
   }) {
     final maxLabelWidth = web.size.width * 0.84;
@@ -866,70 +902,43 @@ class _WebPainter extends CustomPainter {
       letterSpacing: -web.fontSize * 0.018,
     );
     final measurePainter = _measure(word.text, baseStyle);
-    final fit = math.min(1.0, maxLabelWidth / math.max(measurePainter.width, 1.0));
-    final fs = web.fontSize * fit;
+    final fit = math.min(1.0, maxLabelWidth / math.max(measurePainter.width * scale, 1.0));
+    final fs = web.fontSize * fit * scale;
 
-    // A silk glyph outline behind the label: the web literally traces the letters.
-    final outlineWidth = math.max(0.55, 0.72 * unit);
-    final outlinePainter = TextPainter(
-      text: TextSpan(
-        text: word.text,
-        style: baseStyle.copyWith(
-          fontSize: fs,
-          letterSpacing: fs * 0.018 * -1,
-          foreground: Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = outlineWidth
-            ..strokeJoin = StrokeJoin.round
-            ..color = thread.withValues(alpha: (0.16 + 0.24 * on) * appear),
+    // Dark obsidian radial scrim behind label for maximum legibility over silk lines.
+    final scrimRx = math.max(fs * 1.4, measurePainter.width * scale * 0.70);
+    final scrimRy = fs * 0.74;
+    final scrimRect = Rect.fromCenter(center: tip, width: scrimRx * 2, height: scrimRy * 2);
+    canvas.drawOval(
+      scrimRect,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          tip,
+          math.max(scrimRx, scrimRy),
+          [
+            Colors.black.withValues(alpha: 0.58 * appear),
+            Colors.transparent,
+          ],
         ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    final outlineOffset = Offset(
-      tip.dx - outlinePainter.width / 2,
-      tip.dy - outlinePainter.height / 2,
     );
-    outlinePainter.paint(canvas, outlineOffset);
-
-    if (glow > 0.01) {
-      final glowPainter = TextPainter(
-        text: TextSpan(
-          text: word.text,
-          style: baseStyle.copyWith(
-            fontSize: fs,
-            letterSpacing: fs * 0.018 * -1,
-            foreground: Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = outlineWidth * 1.2
-              ..strokeJoin = StrokeJoin.round
-              ..color = cHighlight.withValues(alpha: 0.22 * glow * appear)
-              ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3.5 * unit),
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout();
-      glowPainter.paint(canvas, Offset(tip.dx - glowPainter.width / 2, tip.dy - glowPainter.height / 2));
-    }
 
     final fillPainter = TextPainter(
       text: TextSpan(
         text: word.text,
         style: baseStyle.copyWith(
           fontSize: fs,
-          letterSpacing: fs * 0.018 * -1,
+          letterSpacing: fs * -0.018,
           color: col.withValues(alpha: appear),
           shadows: [
             Shadow(
-              color: Colors.black.withValues(alpha: 0.83 * appear),
-              blurRadius: 2.2 * unit,
+              color: Colors.black.withValues(alpha: 0.92 * appear),
+              blurRadius: 2.6 * unit,
+              offset: Offset(0, 1.2 * unit),
             ),
             if (glow > 0.01)
               Shadow(
-                color: cHighlight.withValues(alpha: 0.72 * glow * appear),
-                blurRadius: web.fontSize * 0.22,
+                color: cHighlight.withValues(alpha: 0.75 * glow * appear),
+                blurRadius: fs * 0.24,
               ),
           ],
         ),

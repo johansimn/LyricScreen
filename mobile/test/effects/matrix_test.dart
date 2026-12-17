@@ -7,7 +7,7 @@ import 'package:lyricscreen_mobile/ui/styles/matrix_style.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('Dot Matrix flips, settles and hands off without errors', (tester) async {
+  testWidgets('Departures flips, settles and hands off without errors', (tester) async {
     const lyrics = Lyrics(lines: [
       LyricLine(
         start: 0,

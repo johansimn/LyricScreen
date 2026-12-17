@@ -474,24 +474,18 @@ class _MatrixPainter extends CustomPainter {
       canvas.drawPath(paths.hot, Paint()..color = hot);
     }
 
-    // Header: Tokyo Narita title, NRT code / departures label and live local clock.
-    const title = 'TOKYO NARITA';
-    const depTitle = 'NRT DEPARTURES';
+    // Header: Departures title and local clock, matching macOS Departures split-flap board.
+    const title = 'DEPARTURES';
+    const depTitle = 'DEPARTURES';
     final clock = schedule.clock;
     final local = 'LOCAL $clock';
-    final codeClock = 'NRT $clock';
     final wTitle = _nrtTitleW;
     final wDep = _nrtDepTitleW;
     final wClock = _pixelLegendWidth(clock);
     final wLocal = _pixelLegendWidth(local);
-    final wCodeClock = _pixelLegendWidth(codeClock);
-    if (avail >= wTitle + 8 + wDep + 8 + wLocal) {
+    if (avail >= wTitle + 6 + wLocal) {
       paintRun(title, margin + 1, 3, headerInk, headerHot, false);
-      paintRun(depTitle, (board.cols - wDep) ~/ 2, 3, headerInk, headerHot, false);
       paintRun(local, board.cols - margin - 1 - wLocal, 3, headerInk, headerHot, false);
-    } else if (avail >= wTitle + 4 + wCodeClock) {
-      paintRun(title, margin + 1, 3, headerInk, headerHot, false);
-      paintRun(codeClock, board.cols - margin - 1 - wCodeClock, 3, headerInk, headerHot, false);
     } else if (avail >= wDep + 4 + wClock) {
       paintRun(depTitle, margin + 1, 3, headerInk, headerHot, false);
       paintRun(clock, board.cols - margin - 1 - wClock, 3, headerInk, headerHot, false);
@@ -503,10 +497,10 @@ class _MatrixPainter extends CustomPainter {
         paintRun(depTitle, margin + 1, 4, headerInk, headerHot, true);
         paintRun(clock, board.cols - margin - 1 - miniClock, 4, headerInk, headerHot, true);
       } else if (avail >= miniNrt + 3 + miniClock) {
-        paintRun('NRT', margin + 1, 4, headerInk, headerHot, true);
+        paintRun('DEP', margin + 1, 4, headerInk, headerHot, true);
         paintRun(clock, board.cols - margin - 1 - miniClock, 4, headerInk, headerHot, true);
       } else {
-        paintRun('NRT', math.max(0, (board.cols - miniNrt) ~/ 2), 4, headerInk, headerHot, true);
+        paintRun('DEP', math.max(0, (board.cols - miniNrt) ~/ 2), 4, headerInk, headerHot, true);
       }
     }
 
@@ -939,11 +933,14 @@ _NRTFlight _nrt(String code, String city, String short, String iata, String time
   return _NRTFlight(code, city, short, iata, minute, gate, delay: delay, cancelled: cancelled);
 }
 
-/// A daily departures board for Tokyo Narita (NRT), matching the Swift schedule. Times advance
-/// with the song clock from 09:41 local; recently departed rows drop off, upcoming flights
-/// rotate in, and gates close, board and depart at believable times.
+/// Signature airport rows shown on the split-flap departures strip (`SNA`, `LAX`, `NRT`, `COK`),
+/// matching macOS `MatrixFX`.
 final List<_NRTFlight> _nrtFlights = [
-  _nrt('JL 25', 'HONG KONG', 'HONG KONG', 'HKG', '09:25', '94'),
+  _nrt('SNA 941', 'ORANGE COUNTY', 'ORANGE CO', 'SNA', '09:41', '14'),
+  _nrt('LAX 105', 'LOS ANGELES', 'LOS ANGELES', 'LAX', '10:05', '22', delay: 14),
+  _nrt('NRT 102', 'TOKYO NARITA', 'TOKYO NRT', 'NRT', '10:20', '41'),
+  _nrt('COK 103', 'COCHIN', 'COCHIN', 'COK', '10:35', '08'),
+  _nrt('JL 25', 'HONG KONG', 'HONG KONG', 'HKG', '10:45', '94'),
   _nrt('NH 871', 'MANILA', 'MANILA', 'MNL', '09:38', '54'),
   _nrt('KE 704', 'SEOUL INCHEON', 'SEOUL', 'ICN', '09:45', '72'),
   _nrt('OZ 102', 'SEOUL INCHEON', 'SEOUL', 'ICN', '09:50', '81'),
@@ -1149,11 +1146,11 @@ final int _nrtStatusW = [
       .map((t) => _miniLegendWidth(t)),
 ].reduce(math.max);
 
-final int _nrtTitleW = _pixelLegendWidth('TOKYO NARITA');
-final int _nrtDepTitleW = _pixelLegendWidth('NRT DEPARTURES');
-final int _nrtMiniDepW = _miniLegendWidth('NRT DEPARTURES');
+final int _nrtTitleW = _pixelLegendWidth('DEPARTURES');
+final int _nrtDepTitleW = _pixelLegendWidth('DEPARTURES');
+final int _nrtMiniDepW = _miniLegendWidth('DEPARTURES');
 final int _nrtMiniClockW = _miniLegendWidth('09:41');
-final int _nrtMiniNrtW = _miniLegendWidth('NRT');
+final int _nrtMiniNrtW = _miniLegendWidth('DEP');
 
 class _LegendPaths {
   const _LegendPaths(this.base, this.hot);

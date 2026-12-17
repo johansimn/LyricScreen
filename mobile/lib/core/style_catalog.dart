@@ -20,7 +20,7 @@ enum StyleID {
   codestyleVisual('Codestyle Visual', StyleFamily.motionScenes, "Codestyle, with icons.", ['#07090F', '#0F2430', '#2FC7B4']),
   branches('Branches', StyleFamily.motionScenes, "A line grows, and each word lights a node on it.", ['#06170F', '#0F3B27', '#7BE0AE']),
   web('Web', StyleFamily.motionScenes, "Each line spun into a web, one strand per word.", ['#1A1009', '#4A2A12', '#F0A33A']),
-  constellation('Constellation', StyleFamily.motionScenes, "Real constellations turn in the sky while words pop out as star letters at their tip.", ['#080A22', '#251B5A', '#A98BFF']),
+  constellation('Constellation', StyleFamily.motionScenes, "Each sung word lights a star at the tip of a growing constellation.", ['#080A22', '#251B5A', '#A98BFF']),
   typeset('Typeset', StyleFamily.motionScenes, "Lyrics build one word at a time in a centered block of type.", ['#FBFAF7', '#EDE8DF', '#FDFCFA']),
   typesetInverted('Typeset Inverted', StyleFamily.motionScenes, "Light album-colored type on a dark canvas.", ['#121318', '#22242B', '#373A47']),
   messages('Messages', StyleFamily.phoneScreens, "The song as a message thread, a bubble per line.", ['#06122E', '#0E3B8C', '#3B8BFF']),
@@ -31,7 +31,7 @@ enum StyleID {
   aurora('Aurora', StyleFamily.visualizers, "Multi-colour northern lights that surge and ripple on every sung word.", ['#04121A', '#0E3B4A', '#5FE3B5']),
   ink('Ink', StyleFamily.visualizers, "Each word blooms as a drop of ink that bleeds into the page.", ['#0E0C12', '#2A2430', '#E8584A']),
   neon('Neon', StyleFamily.visualizers, "Glass tubes bent into the words, striking on with a flicker as they're sung.", ['#0A0710', '#1C1230', '#FF3FA4']),
-  matrix('Dot Matrix', StyleFamily.visualizers, "A split-flap departures board where real flights flip to each lyric line.", ['#0A0A08', '#1A1810', '#FFB020']),
+  matrix('Departures', StyleFamily.visualizers, "A split-flap board reveals the lyrics beside flights to SNA, LAX, NRT and COK.", ['#0A0A08', '#1A1810', '#FFB020']),
   vinyl('Vinyl', StyleFamily.visualizers, "The lyrics ride a record's groove and light as they pass under the needle.", ['#120E0C', '#2B211B', '#D9A066']),
   stardust('Stardust', StyleFamily.visualizers, "Words condense out of drifting dust and blow away after.", ['#05061A', '#191B45', '#9DB4FF']),
   prism('Prism', StyleFamily.visualizers, "Each word waits split into spectrum and converges into white light when sung.", ['#07070C', '#16182A', '#7FE7FF']),
@@ -42,16 +42,16 @@ enum StyleID {
   halo('Halo', StyleFamily.visualizers, "Living ribbons of coloured light circle each word as it's sung.", ['#070617', '#1D1446', '#FF7AD9']),
   spatial('Spatial', StyleFamily.visualizers, "Glass word tiles float on a shelf and the sung word lifts into focus.", ['#07111C', '#14283E', '#7DDAFF']),
   construction('Construction', StyleFamily.showpieces, "A neon-lit building site where towers rise and window lights draw each word.", ['#0B1016', '#152331', '#FFB454']),
-  cables('Snakes', StyleFamily.showpieces, "A pit of snakes slither together into glowing letters.", ['#06110B', '#132B1E', '#5CE68A']),
+  cables('Cables', StyleFamily.showpieces, "Dense stacked cables flex and part open to reveal each glowing word in the gap.", ['#06110B', '#132B1E', '#5CE68A']),
   hyperspace('Hyperspace', StyleFamily.showpieces, "Turns through a wormhole bring every new word to the front.", ['#050510', '#17113A', '#7B5CFF']),
   flame('Flame', StyleFamily.showpieces, "White-hot flame letters burn bright and surge with the beat.", ['#100504', '#2A0A06', '#FF6A2A']),
   origami('Origami', StyleFamily.showpieces, "Folded paper facets unfold into sculptural words.", ['#0E0D12', '#24202E', '#E8B6FF']),
   mosaic('Mosaic', StyleFamily.showpieces, "Glass tiles swirl together into bright mosaic words.", ['#08070D', '#1B1730', '#FF8AD8']),
   djBooth('DJ Booth', StyleFamily.showpieces, "A live DJ booth, club lights and a jumping crowd while the lyrics roll past.", ['#080512', '#1B1030', '#FF4FD8']),
-  darts('Darts', StyleFamily.showpieces, "Giant lyric darts fly into a dartboard, hitting the bullseye and every corner of the board.", ['#0B0A08', '#241A12', '#E04B3C']),
-  slime('Slime', StyleFamily.showpieces, "Glossy album-colored slime oozes across the screen and pops each word out of the goo.", ['#06140D', '#123328', '#7CFF9B']),
-  kintsugi('Kintsugi', StyleFamily.showpieces, "Molten gold cracks race across dark ceramic as each word pops in as gold-leaf porcelain.", ['#120D10', '#2A1F1B', '#F2B84B']),
-  stainedGlass('Stained Glass', StyleFamily.showpieces, "A backlit rose window ignites shard by shard behind glowing leaded-glass words.", ['#0A0D1A', '#1C2448', '#FFB35C']);
+  darts('Darts', StyleFamily.showpieces, "A dart lands on the angled board for each word.", ['#0B0A08', '#241A12', '#E04B3C']),
+  slime('Slime', StyleFamily.showpieces, "Glossy album-colored slime oozes across the screen as words rise out of splotches and melt back in.", ['#06140D', '#123328', '#7CFF9B']),
+  kintsugi('Kintsugi', StyleFamily.showpieces, "Molten gold cracks race through dark ceramic and weld fractured porcelain letters back together.", ['#120D10', '#2A1F1B', '#F2B84B']),
+  stainedGlass('Stained Glass', StyleFamily.showpieces, "Cathedral sunbeams ignite mosaic leaded-glass words across a backlit rose window.", ['#0A0D1A', '#1C2448', '#FFB35C']);
 
   const StyleID(this.title, this.family, this.blurb, this.backdropHex);
   final String title;

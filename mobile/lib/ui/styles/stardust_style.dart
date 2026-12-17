@@ -523,8 +523,24 @@ class _StardustPainter extends CustomPainter {
     final haze = form * (1 - blWord);
     if (haze <= 0.001) return;
 
-    // Gravitational well behind the word.
+    // Soft seamless deep-space contrast falloff + gravitational well behind each word.
     final wellCenter = Offset(ox + word.width / 2, oy);
+    final rx = math.max(word.width * 0.95, fs * 2.2);
+    final ry = fs * 1.45;
+    canvas.save();
+    canvas.translate(wellCenter.dx, wellCenter.dy);
+    canvas.scale(1.0, ry / math.max(1.0, rx));
+    canvas.drawCircle(
+      Offset.zero,
+      rx,
+      Paint()
+        ..shader = ui.Gradient.radial(Offset.zero, rx, [
+          const Color(0xFF03050C).withValues(alpha: 0.34 * appear * haze),
+          const Color(0xFF03050C).withValues(alpha: 0.14 * appear * haze),
+          const Color(0x0003050C),
+        ], const [0.0, 0.45, 1.0]),
+    );
+    canvas.restore();
     final wellR = math.max(word.width * 0.7, fs * 2.2);
     canvas.drawCircle(
       wellCenter,
@@ -532,8 +548,8 @@ class _StardustPainter extends CustomPainter {
       Paint()
         ..blendMode = BlendMode.plus
         ..shader = ui.Gradient.radial(wellCenter, wellR, [
-          highlight.withValues(alpha: 0.045 * appear * haze),
-          highlight.withValues(alpha: 0.022 * appear * haze),
+          highlight.withValues(alpha: 0.050 * appear * haze),
+          highlight.withValues(alpha: 0.024 * appear * haze),
           highlight.withValues(alpha: 0),
         ], const [0.0, 0.55, 1.0]),
     );
@@ -572,7 +588,7 @@ class _StardustPainter extends CustomPainter {
         ox + word.width + fs * 0.55,
         oy + fs * 1.05,
       );
-      final pitch = fs * 0.066 * (args.preview ? 1.16 : 1.0) * (motion < 0.5 ? 1.12 : 1.0);
+      final pitch = fs * 0.046 * (args.preview ? 1.14 : 1.0) * (motion < 0.5 ? 1.12 : 1.0);
       final cols = math.max(1, (word.width / pitch).ceil());
       final rows = math.max(1, (rectHeight / pitch).ceil());
       final skip = detail < 0.7 ? 2 : 1; // keep every cell in preview, thin by parity in low quality
@@ -701,13 +717,23 @@ class _StardustPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // Subtle crisp haze of the letters so the particles resolve as readable text at any distance.
+    // Cohesive luminous cosmic core beneath the dense sparkling stardust grains for high legibility.
     if (haze > 0.01) {
       final reveal = ((t - w.start) / duration).clamp(0.0, 1.0);
       final unlitText = _mix(textCol, cool, 0.25);
-      final litText = _mix(highlight, white, 0.35);
-      final baseAlpha = 0.24 * haze * appear;
-      _paintTintedText(canvas, word.painter, unlitText.withValues(alpha: baseAlpha), textOffset);
+      final litText = _mix(highlight, white, 0.45);
+      final outlinePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.0, fs * 0.045)
+        ..strokeJoin = StrokeJoin.round
+        ..color = Colors.black.withValues(alpha: 0.45 * haze * appear);
+      final strokePainter = TextPainter(
+        text: TextSpan(text: word.painter.text?.toPlainText() ?? '', style: word.painter.text?.style?.copyWith(color: null, foreground: outlinePaint)),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      strokePainter.paint(canvas, textOffset);
+      _paintTintedText(canvas, word.painter, unlitText.withValues(alpha: 0.42 * haze * appear), textOffset);
       if (reveal > 0.001) {
         canvas.save();
         final edge = ox - fs * 0.08 + (word.width + fs * 0.16) * reveal;
@@ -715,7 +741,7 @@ class _StardustPainter extends CustomPainter {
         _paintTintedText(
           canvas,
           word.painter,
-          litText.withValues(alpha: 0.34 * haze * appear),
+          litText.withValues(alpha: 0.72 * haze * appear),
           textOffset,
         );
         canvas.restore();

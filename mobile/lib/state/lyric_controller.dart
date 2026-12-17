@@ -152,7 +152,11 @@ class LyricController extends ChangeNotifier {
     _palettes = _current.palettes;
     _cover = fixture;
     final lastEnd = fetched.lines.isEmpty ? 0.0 : fetched.lines.map((l) => l.end).reduce((a, b) => a > b ? a : b);
-    _duration = info.duration > 0 ? info.duration : (lastEnd > 0 ? lastEnd : 180.0);
+    final estDur = fetched.estimatedDuration ?? (fetched.lines.isEmpty ? 0.0 : (fetched.lines.length * 3.6).clamp(24.0, 600.0).toDouble());
+    _duration = info.duration > 0 ? info.duration : (lastEnd > 0 ? lastEnd : (estDur > 0 ? estDur : 180.0));
+    if (fetched.isUnsynced && fetched.estimatedDuration == null) {
+      _lyrics = Lyrics(lines: fetched.lines, source: fetched.source, estimatedDuration: _duration);
+    }
     _resetClock(nowHost());
   }
 

@@ -454,11 +454,13 @@ struct FlameStyle: LyricStyle {
             let beatLift = 0.86 + 0.28 * beat
             let body = (0.36 + 0.58 * pow(h2, 0.72)) * beatLift
             let tall = min(maxH, maxH * body + fs * 0.44 * beat * h3)
-            let flick = 1 + m * (0.12 * sin(t * (2.7 + 2.4 * h1) + h2 * 17) + 0.055 * sin(t * (5.6 + 1.8 * h3) + h1 * 11))
-            let height = max(fs * 0.3, tall * flick)
-            let sway = sin(t * (1.5 + 1.6 * h2) + h3 * 13) * fs * (0.12 + 0.18 * h1) * m
-                + sin(t * 3.8 + h1 * 8) * fs * 0.045 * m + beat * fs * 0.05 * (h3 - 0.5)
-            let width = fs * (0.24 + 0.24 * h1) * (0.86 + 0.20 * beat)
+            let flick = 1 + m * (0.16 * sin(t * (3.1 + 2.6 * h1) + h2 * 17)
+                + 0.085 * sin(t * (6.4 + 2.0 * h3) + h1 * 11)
+                + 0.045 * cos(t * (10.2 + h2 * 3.0) + h3 * 7))
+            let height = max(fs * 0.36, tall * flick * 1.12)
+            let sway = sin(t * (1.8 + 1.8 * h2) + h3 * 13) * fs * (0.16 + 0.22 * h1) * m
+                + sin(t * 4.4 + h1 * 8) * fs * 0.065 * m + beat * fs * 0.06 * (h3 - 0.5)
+            let width = fs * (0.26 + 0.26 * h1) * (0.88 + 0.24 * beat)
             addFlame(&farOuter, &farMid, &farCore, base: CGPoint(x: x, y: baseY), width: width,
                      height: height, sway: sway, seed: h1, hot: false)
 
@@ -604,11 +606,12 @@ struct FlameStyle: LyricStyle {
         // sparks right on the fire bed.
         ctx.drawLayer { l in
             l.blendMode = .plusLighter
-            let rootH = fs * (0.42 + 0.18 * beat)
+            let rootH = fs * (0.58 + 0.22 * beat)
             l.fill(Path(CGRect(x: 0, y: H - rootH, width: W, height: rootH)), with: .linearGradient(Gradient(stops: [
                 .init(color: blue.alpha(0).color, location: 0),
-                .init(color: blue.alpha(0.24 + 0.10 * beat).color, location: 0.5),
-                .init(color: whiteHot.alpha(0.44 + 0.16 * beat).color, location: 1),
+                .init(color: blue.alpha(0.08 + 0.04 * beat).color, location: 0.35),
+                .init(color: blue.alpha(0.22 + 0.08 * beat).color, location: 0.68),
+                .init(color: whiteHot.alpha(0.40 + 0.14 * beat).color, location: 1),
             ]), startPoint: CGPoint(x: 0, y: H - rootH), endPoint: CGPoint(x: 0, y: H)))
             var embers = Path()
             let emberCount = p.reduceMotion ? 12 : Int(56 * detail)
@@ -918,22 +921,32 @@ struct FlameStyle: LyricStyle {
         }
     }
 
-    /// Adds one curved flame tongue, base at `base`, tip at `tip`. The flanks bow outward and curl
-    /// back to the base so the silhouette reads as a teardrop.
+    /// Adds one sinuous, licking fire tongue (multi-inflection S-flame + optional forked wisp)
+    /// so silhouettes dance dynamically like roaring fire instead of uniform teardrops.
     @inline(__always) static func addTongue(_ path: inout Path, base: CGPoint, width: Double, tip: CGPoint,
                                              lean: Double, curl: Double) {
         let left = CGPoint(x: base.x - width, y: base.y)
         let right = CGPoint(x: base.x + width, y: base.y)
-        let shoulderY = base.y + (tip.y - base.y) * 0.30
-        let neckY = base.y + (tip.y - base.y) * 0.70
+        let dy = tip.y - base.y
+        let shoulderY = base.y + dy * 0.28
+        let waistY = base.y + dy * 0.56
+        let neckY = base.y + dy * 0.80
+        let waistL = CGPoint(x: base.x - width * 0.48 + lean * 0.45 - curl * 0.25, y: waistY)
+        let waistR = CGPoint(x: base.x + width * 0.48 + lean * 0.45 + curl * 0.20, y: waistY)
         path.move(to: left)
+        path.addCurve(to: waistL,
+                      control1: CGPoint(x: left.x - width * 0.44 + lean * 0.35, y: shoulderY),
+                      control2: CGPoint(x: waistL.x - width * 0.26, y: waistY - dy * 0.12))
         path.addCurve(to: tip,
-                      control1: CGPoint(x: left.x - width * 0.36 + lean * 0.55, y: shoulderY),
-                      control2: CGPoint(x: tip.x - width * 0.42 + curl, y: neckY))
+                      control1: CGPoint(x: waistL.x + curl * 0.55, y: neckY),
+                      control2: CGPoint(x: tip.x - width * 0.22 + curl * 0.70, y: tip.y - dy * 0.08))
+        path.addCurve(to: waistR,
+                      control1: CGPoint(x: tip.x + width * 0.20 + curl * 0.35, y: tip.y - dy * 0.08),
+                      control2: CGPoint(x: waistR.x + curl * 0.25, y: neckY))
         path.addCurve(to: right,
-                      control1: CGPoint(x: tip.x + width * 0.36 + curl * 0.5, y: neckY),
-                      control2: CGPoint(x: right.x + width * 0.34 + lean * 0.30, y: shoulderY))
-        path.addQuadCurve(to: left, control: CGPoint(x: base.x, y: base.y + width * 0.34))
+                      control1: CGPoint(x: waistR.x + width * 0.28, y: waistY - dy * 0.12),
+                      control2: CGPoint(x: right.x + width * 0.42 + lean * 0.25, y: shoulderY))
+        path.addQuadCurve(to: left, control: CGPoint(x: base.x, y: base.y + width * 0.36))
         path.closeSubpath()
     }
 

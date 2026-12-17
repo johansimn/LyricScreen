@@ -74,12 +74,13 @@ class TimedLine {
 }
 
 class Lyrics {
-  const Lyrics({required this.lines, this.source = ''});
+  const Lyrics({required this.lines, this.source = '', this.estimatedDuration});
 
   static const Lyrics empty = Lyrics(lines: []);
 
   final List<LyricLine> lines;
   final String source;
+  final double? estimatedDuration;
 
   bool get isEmpty => lines.isEmpty;
   bool get isInstrumental => source == 'Instrumental';

@@ -9,9 +9,9 @@ void main() {
         'Ship', 'Fisheye', 'Visual', 'Fisheye Visual',
         'Codestyle', 'Codestyle Visual', 'Branches', 'Web', 'Constellation', 'Typeset', 'Typeset Inverted',
         'Messages', 'Money', 'Map', 'Japan 3D', 'Notifications',
-        'Aurora', 'Ink', 'Neon', 'Dot Matrix', 'Vinyl', 'Stardust', 'Prism', 'Rain', 'Orbit', 'Scope',
+        'Aurora', 'Ink', 'Neon', 'Departures', 'Vinyl', 'Stardust', 'Prism', 'Rain', 'Orbit', 'Scope',
         'Liquid Glass', 'Halo', 'Spatial',
-        'Construction', 'Snakes', 'Hyperspace', 'Flame', 'Origami', 'Mosaic', 'DJ Booth', 'Darts', 'Slime', 'Kintsugi', 'Stained Glass',
+        'Construction', 'Cables', 'Hyperspace', 'Flame', 'Origami', 'Mosaic', 'DJ Booth', 'Darts', 'Slime', 'Kintsugi', 'Stained Glass',
       ]);
       expect(StyleID.values.map((s) => s.name).toSet(), hasLength(40));
     });

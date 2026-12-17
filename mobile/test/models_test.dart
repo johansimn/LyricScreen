@@ -27,5 +27,22 @@ void main() {
       expect(resolved.lines.single.words, hasLength(2));
       expect(resolved.lines.single.words.first.start, closeTo(1, 1e-9));
     });
+
+    test('unsynced lyrics distribute estimated word timing across duration for playback', () {
+      const plain = Lyrics(
+        lines: [
+          LyricLine(start: 0, end: 0, text: 'First plain line', words: [], timing: LineTiming.source),
+          LyricLine(start: 0, end: 0, text: 'Second plain line', words: [], timing: LineTiming.source),
+        ],
+        source: 'LRCLIB (unsynced)',
+        estimatedDuration: 60.0,
+      );
+      final staged = plain.estimatedForPlayback();
+      expect(staged.isUnsynced, isTrue);
+      expect(staged.lines, hasLength(2));
+      expect(staged.lines[0].words, hasLength(3));
+      expect(staged.lines[1].start, greaterThan(staged.lines[0].start));
+      expect(staged.lines[1].end, lessThanOrEqualTo(60.0));
+    });
   });
 }
