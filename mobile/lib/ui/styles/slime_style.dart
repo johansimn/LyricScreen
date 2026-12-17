@@ -785,6 +785,7 @@ class _SlimePainter extends CustomPainter {
       final word = place.word;
       final age = t - word.start;
       final enter = smoothstep(-0.48, 0.14, age);
+      final approach = reduce ? 1.0 : smoothstep(-0.48, -0.32, age);
       if (enter <= 0.002) continue;
       final melt = reduce ? lineLeave : clamp01(stageMelt - wi * 0.03);
       final coag = easeOutCubic(enter);
@@ -832,7 +833,7 @@ class _SlimePainter extends CustomPainter {
 
       // Per-letter slime spawn cocoons & elastic umbilical slime tethers pulling straight into forming letters!
       final runeCount = math.max(1, word.display.trim().runes.length);
-      if (!reduce && (splotchStrength > 0.02 || melt > 0.04 || enter < 0.96)) {
+      if (!reduce && approach > 0.002 && (splotchStrength > 0.02 || melt > 0.04 || enter < 0.96)) {
         final tetherGain = math.max(splotchStrength, math.max(1 - enter, melt));
         final H = layout.height;
         final spanW = math.max(place.width, fs * 0.8);
@@ -883,15 +884,15 @@ class _SlimePainter extends CustomPainter {
                 ..style = PaintingStyle.stroke
                 ..strokeWidth = math.max(1.0, fs * 0.035)
                 ..strokeJoin = StrokeJoin.round
-                ..color = _alpha(pal.gooDeep, 0.68 * alpha * pull),
+                ..color = _alpha(pal.gooDeep, 0.68 * alpha * pull * approach),
             );
             canvas.drawPath(
               tendril,
               Paint()
                 ..shader = LinearGradient(
                   colors: [
-                    _alpha(pal.gooA, 0.86 * alpha * pull),
-                    _alpha(mixColor(pal.gooLight, pal.gooA, 0.35), 0.92 * alpha * pull),
+                    _alpha(pal.gooA, 0.86 * alpha * pull * approach),
+                    _alpha(mixColor(pal.gooLight, pal.gooA, 0.35), 0.92 * alpha * pull * approach),
                   ],
                 ).createShader(Rect.fromPoints(Offset(anchorX, anchorY), Offset(lx, ly))),
             );
@@ -912,16 +913,16 @@ class _SlimePainter extends CustomPainter {
               ..style = PaintingStyle.stroke
               ..strokeWidth = math.max(1.0, fs * 0.03)
               ..strokeJoin = StrokeJoin.round
-              ..color = _alpha(pal.gooDeep, 0.45 * tetherGain * alpha),
+              ..color = _alpha(pal.gooDeep, 0.45 * tetherGain * alpha * approach),
           );
           canvas.drawPath(
             pod,
             Paint()
               ..shader = RadialGradient(
                 colors: [
-                  _alpha(mixColor(pal.gooLight, pal.gooA, 0.35), 0.66 * tetherGain * alpha),
-                  _alpha(pal.gooA, 0.56 * tetherGain * alpha),
-                  _alpha(pal.gooDeep, 0.18 * tetherGain * alpha),
+                  _alpha(mixColor(pal.gooLight, pal.gooA, 0.35), 0.66 * tetherGain * alpha * approach),
+                  _alpha(pal.gooA, 0.56 * tetherGain * alpha * approach),
+                  _alpha(pal.gooDeep, 0.18 * tetherGain * alpha * approach),
                 ],
               ).createShader(Rect.fromCircle(center: Offset(lx - podRx * 0.22, ly - podRy * 0.22), radius: math.max(podRx, podRy))),
           );

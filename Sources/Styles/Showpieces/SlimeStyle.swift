@@ -695,8 +695,10 @@ struct SlimeStyle: LyricStyle {
                 let localGlyphs = shape.glyphs.applying(CGAffineTransform(translationX: -word.width * 0.5, y: 0))
 
                 // Per-letter slime spawn cocoons & elastic umbilical tethers feeding directly into the glyphs!
+                // Fade the tethers in as the word approaches so they never snap on a frame early.
                 let letters = shape.letters
-                if !reduce && (wf.splotchStrength > 0.02 || wf.melt > 0.04 || wf.enter < 0.96) {
+                let approach = reduce ? 1 : smoothstep(-0.48, -0.32, wf.age)
+                if !reduce && approach > 0.002 && (wf.splotchStrength > 0.02 || wf.melt > 0.04 || wf.enter < 0.96) {
                     let tetherGain = max(wf.splotchStrength, max(1 - wf.enter, wf.melt))
                     for (li, letter) in letters.enumerated() {
                         let (ha, hb, _) = hash3(wi, li, line.index + 53, 0x51A1C)
@@ -726,11 +728,11 @@ struct SlimeStyle: LyricStyle {
                                              control1: CGPoint(x: midX + waistHalf, y: midY),
                                              control2: CGPoint(x: anchorX + rootHalf * 0.35, y: anchorY + (midY - anchorY) * 0.45))
                             tendril.closeSubpath()
-                            ctx.stroke(tendril, with: .color(pal.gooDeep.alpha(0.68 * alpha * pullProgress).color),
+                            ctx.stroke(tendril, with: .color(pal.gooDeep.alpha(0.68 * alpha * pullProgress * approach).color),
                                        style: StrokeStyle(lineWidth: max(1.0, fs * 0.035), lineJoin: .round))
                             ctx.fill(tendril, with: .linearGradient(
-                                Gradient(colors: [pal.gooA.alpha(0.86 * alpha * pullProgress).color,
-                                                  pal.gooBright.mix(pal.gooA, 0.35).alpha(0.92 * alpha * pullProgress).color]),
+                                Gradient(colors: [pal.gooA.alpha(0.86 * alpha * pullProgress * approach).color,
+                                                  pal.gooBright.mix(pal.gooA, 0.35).alpha(0.92 * alpha * pullProgress * approach).color]),
                                 startPoint: CGPoint(x: anchorX, y: anchorY),
                                 endPoint: CGPoint(x: lx, y: ly)))
                         }
@@ -739,12 +741,12 @@ struct SlimeStyle: LyricStyle {
                             rot: (hb - 0.5) * 0.4, lobes: 4,
                             t: t * 1.3, phase: Double(li) * 2.1 + Double(wi), wobbleAmp: 0.22 * motion
                         )
-                        ctx.stroke(pod, with: .color(pal.gooDeep.alpha(0.45 * tetherGain * alpha).color),
+                        ctx.stroke(pod, with: .color(pal.gooDeep.alpha(0.45 * tetherGain * alpha * approach).color),
                                    style: StrokeStyle(lineWidth: max(1.0, fs * 0.03), lineJoin: .round))
                         ctx.fill(pod, with: .radialGradient(
-                            Gradient(colors: [pal.gooBright.mix(pal.gooA, 0.35).alpha(0.66 * tetherGain * alpha).color,
-                                              pal.gooA.alpha(0.56 * tetherGain * alpha).color,
-                                              pal.gooDeep.alpha(0.18 * tetherGain * alpha).color]),
+                            Gradient(colors: [pal.gooBright.mix(pal.gooA, 0.35).alpha(0.66 * tetherGain * alpha * approach).color,
+                                              pal.gooA.alpha(0.56 * tetherGain * alpha * approach).color,
+                                              pal.gooDeep.alpha(0.18 * tetherGain * alpha * approach).color]),
                             center: CGPoint(x: lx - podRx * 0.22, y: ly - podRy * 0.22),
                             startRadius: 0, endRadius: max(podRx, podRy)))
                     }

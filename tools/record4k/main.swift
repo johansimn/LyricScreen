@@ -391,7 +391,7 @@ struct WallView: View {
                             } else if idx == tiles.count {
                                 WallTile(entry: tiles[0], time: time, size: tileSize, brand: BrandTile(big: "40", lines: ["styles", "5 families", "word by word"]))
                             } else {
-                                WallTile(entry: tiles[0], time: time, size: tileSize, brand: BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.24", "Mac · phone · desktop"]))
+                                WallTile(entry: tiles[0], time: time, size: tileSize, brand: BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.25", "Mac · phone · desktop"]))
                             }
                         }
                     }
@@ -460,7 +460,7 @@ func posterSpecs() -> [PosterSpec] {
             brandTiles: [
                 BrandTile(big: "40", lines: ["styles", "5 families", "60 fps"]),
                 BrandTile(big: "13", lines: ["visualizers", "glass · light", "audio reactive"]),
-                BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.24", "Mac · phone · desktop"]),
+                BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.25", "Mac · phone · desktop"]),
             ]
         ),
         PosterSpec(
@@ -862,14 +862,14 @@ final class VideoWriter {
     let outroFrames = Int(1.8 * Double(fps))
     let perStyle = Int((secondsPerStyle * Double(fps)).rounded())
     let introCard = renderImage(TitleCardView(
-        eyebrow: "LYRICSCREEN 1.1.24",
+        eyebrow: "LYRICSCREEN 1.1.25",
         title: badge == "SHOWPIECES" ? "Eleven Showpieces" : "\(ids.count) Styles",
         subtitle: badge == "SHOWPIECES" ? "Construction, Cables, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass." : "Word-by-word lyrics for Spotify and Apple Music, in 4K.",
         footer: "3840 × 2160  ·  \(fps) fps  ·  Style preview",
         mark: badge == "SHOWPIECES" ? "11" : "\(ids.count)"
     ))!
     let outroCard = renderImage(TitleCardView(
-        eyebrow: "LYRICSCREEN 1.1.24",
+        eyebrow: "LYRICSCREEN 1.1.25",
         title: "LyricScreen",
         subtitle: "40 styles for Mac, Android, Windows and Linux.\nFree on GitHub.",
         footer: "github.com/johansimn/LyricScreen",
