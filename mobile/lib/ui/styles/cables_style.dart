@@ -5,9 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models.dart';
 import '../color_utils.dart';
 import 'effect_stage.dart';
+import 'style_paint_utils.dart';
 
-/// Cables: a tangled bundle of braided cable pulls taut into crisp block letters.
-/// Each word is built from the same 5x7 cable-stroke alphabet on macOS and mobile.
+/// Cables: dozens of stacked industrial, braided, coaxial and fiber-optic cables blanket the
+/// frame across three overlapping depth strata. As each line approaches, heavy cable bundles
+/// physically flex, bow and bunch above and below the word channels while dense foreground cables
+/// split open into glowing negative-space gaps forming the words themselves before snapping back
+/// over the rack.
 class CablesStage extends StatelessWidget {
   const CablesStage({super.key, required this.args});
 
@@ -15,820 +19,810 @@ class CablesStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final layout = _cablesLayoutFor(args);
     return RepaintBoundary(
-      child: SizedBox.expand(
-        child: CustomPaint(painter: _CablesPainter(args)),
+      child: SizedBox(
+        width: args.canvas.width,
+        height: args.canvas.height,
+        child: CustomPaint(
+          size: args.canvas,
+          painter: _CablesPainter(args: args, layout: layout),
+        ),
       ),
     );
   }
 }
 
-const Map<String, List<String>> _glyphs = {
-  'A': ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
-  'B': ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
-  'C': ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
-  'D': ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
-  'E': ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
-  'F': ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
-  'G': ['01111', '10000', '10000', '10000', '10011', '10001', '01111'],
-  'H': ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
-  'I': ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
-  'J': ['00111', '00010', '00010', '00010', '00010', '10010', '01100'],
-  'K': ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
-  'L': ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
-  'M': ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
-  'N': ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
-  'O': ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
-  'P': ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
-  'Q': ['01110', '10001', '10001', '10001', '10101', '10010', '01101'],
-  'R': ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
-  'S': ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
-  'T': ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
-  'U': ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
-  'V': ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
-  'W': ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
-  'X': ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
-  'Y': ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
-  'Z': ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
-  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
-  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
-  '2': ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
-  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
-  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
-  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
-  '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
-  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
-  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
-  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
-  '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
-  "'": ['00100', '00100', '00000', '00000', '00000', '00000', '00000'],
-  '!': ['00100', '00100', '00100', '00100', '00100', '00000', '00100'],
-  '?': ['01110', '10001', '00001', '00110', '00100', '00000', '00100'],
-  '.': ['00000', '00000', '00000', '00000', '00000', '00110', '00110'],
-  ',': ['00000', '00000', '00000', '00000', '00110', '00110', '00100'],
-  ':': ['00000', '00110', '00110', '00000', '00110', '00110', '00000'],
-  '/': ['00001', '00001', '00010', '00100', '01000', '10000', '10000'],
-  '&': ['01100', '10010', '10100', '01000', '10101', '10010', '01101'],
-};
+const double _enterLead = 0.58;
+const double _exitTail = 0.78;
 
-const List<String> _fallbackGlyph = [
-  '11111',
-  '10001',
-  '10001',
-  '10001',
-  '10001',
-  '10001',
-  '11111',
-];
-
-List<String> _glyphFor(String ch) => _glyphs[ch] ?? _fallbackGlyph;
-
-double _clamp01(double x) => x.clamp(0.0, 1.0);
-double _smooth(double a, double b, double x) {
-  if (a == b) return x < a ? 0 : 1;
-  final t = _clamp01((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-}
-
-double _outCubic(double t) {
-  final u = 1 - _clamp01(t);
-  return 1 - u * u * u;
-}
-
-double _inOutCubic(double t) {
-  final x = _clamp01(t);
-  return x < 0.5 ? 4 * x * x * x : 1 - math.pow(-2 * x + 2, 3) / 2;
-}
-
-Offset _mix(Offset a, Offset b, double k) => Offset(a.dx + (b.dx - a.dx) * k, a.dy + (b.dy - a.dy) * k);
-double _lerp(double a, double b, double t) => a + (b - a) * t;
-
-class _CableRun {
-  const _CableRun({
-    required this.a,
-    required this.b,
-    required this.tangleA,
-    required this.tangleB,
-    required this.tangleC1,
-    required this.tangleC2,
-    required this.delay,
-    required this.width,
-    required this.wobble,
-    required this.seed,
-  });
-
-  final Offset a;
-  final Offset b;
-  final Offset tangleA;
-  final Offset tangleB;
-  final Offset tangleC1;
-  final Offset tangleC2;
-  final double delay;
-  final double width;
-  final double wobble;
-  final double seed;
-}
-
-class _CableWord {
-  const _CableWord({
-    required this.start,
-    required this.end,
-    required this.center,
-    required this.origin,
-    required this.width,
-    required this.height,
-    required this.cell,
-    required this.runs,
-  });
-
-  final double start;
-  final double end;
-  final Offset center;
-  final Offset origin;
-  final double width;
-  final double height;
-  final double cell;
-  final List<_CableRun> runs;
-}
-
-class _CableLine {
-  const _CableLine({
-    required this.enter,
-    required this.exit,
-    required this.center,
-    required this.words,
-  });
-
-  final double enter;
-  final double exit;
-  final Offset center;
-  final List<_CableWord> words;
-}
-
-class _BackCable {
-  const _BackCable({
-    required this.p0,
-    required this.c1,
-    required this.c2,
-    required this.p3,
+class _StratumCable {
+  const _StratumCable({
+    required this.y0,
+    required this.y1,
+    required this.sag,
     required this.width,
     required this.phase,
     required this.speed,
     required this.colorSlot,
-    required this.front,
+    required this.braided,
+    required this.clamped,
+    required this.clampU,
   });
 
-  final Offset p0;
-  final Offset c1;
-  final Offset c2;
-  final Offset p3;
+  final double y0;
+  final double y1;
+  final double sag;
   final double width;
   final double phase;
   final double speed;
   final int colorSlot;
-  final bool front;
+  final bool braided;
+  final bool clamped;
+  final double clampU;
 }
 
-class _CablesDocument {
-  const _CablesDocument({required this.lines, required this.back, required this.unit});
+class _CablesLayout {
+  const _CablesLayout({
+    required this.lines,
+    required this.truss,
+    required this.trunks,
+    required this.surface,
+    required this.width,
+    required this.height,
+    required this.unit,
+    required this.fontSize,
+    required this.lineHeight,
+    required this.fontFamily,
+  });
 
-  final List<_CableLine> lines;
-  final List<_BackCable> back;
+  final List<WrappedLyricLine> lines;
+  final List<_StratumCable> truss;
+  final List<_StratumCable> trunks;
+  final List<_StratumCable> surface;
+  final double width;
+  final double height;
   final double unit;
+  final double fontSize;
+  final double lineHeight;
+  final String? fontFamily;
 }
 
-const double _enterLead = 0.55;
-const double _assemblyTime = 0.54;
-const double _stagger = 0.024;
-const double _exitTime = 0.62;
+final Map<String, _CablesLayout> _cablesLayoutCache = <String, _CablesLayout>{};
 
-final Map<String, _CablesDocument> _documents = <String, _CablesDocument>{};
-
-_CablesDocument _documentFor(EffectStageArgs a) {
-  final calm = a.settings.reduceMotion || (a.preview && !a.settings.showPreviewAnimations);
-  final key = '${identityHashCode(a.lyrics)}|${a.canvas.width.round()}x${a.canvas.height.round()}|'
-      '${a.settings.textScale.toStringAsFixed(2)}|${a.preview ? 1 : 0}|${calm ? 1 : 0}';
-  final hit = _documents[key];
+_CablesLayout _cablesLayoutFor(EffectStageArgs args) {
+  final W = args.canvas.width;
+  final H = args.canvas.height;
+  final key = '${W.toStringAsFixed(1)}x${H.toStringAsFixed(1)}|'
+      '${args.settings.textScale.toStringAsFixed(2)}|${args.settings.font.name}|'
+      '${args.preview ? 1 : 0}|${args.settings.reduceMotion ? 1 : 0}|'
+      '${identityHashCode(args.lyrics)}';
+  final hit = _cablesLayoutCache[key];
   if (hit != null) return hit;
-  final doc = _buildDocument(a, calm);
-  _documents[key] = doc;
-  if (_documents.length > 12) _documents.remove(_documents.keys.first);
-  return doc;
-}
 
-_CablesDocument _buildDocument(EffectStageArgs a, bool calm) {
-  final W = a.canvas.width.toDouble();
-  final H = a.canvas.height.toDouble();
-  final unit = math.max(math.min(W / 1512, H / 560), 0.16);
-  final safeTop = 18.0;
-  final safeH = math.max(120.0, H - safeTop - 20.0);
-  final contentW = W * 0.86;
-  final sizeScale = a.settings.textScale.clamp(0.6, 1.6);
-  final lines = <_CableLine>[];
+  final unit = math.max(math.min(W / 1512.0, H / 560.0), 0.18);
+  final full = !args.preview;
+  final reduce = args.settings.reduceMotion;
+  final scale = args.preview ? 1.0 : args.settings.textScale.clamp(0.65, 1.45).toDouble();
+  final fs = (math.min(W * 0.114, H * 0.22) * scale).clamp(13.0, 102.0).toDouble();
+  final lineHeight = fs * 1.18;
+  final family = args.settings.font.family;
 
-  for (var li = 0; li < a.lyrics.lines.length; li++) {
-    final line = a.lyrics.lines[li];
-    final words = line.words.where((w) => w.display.isNotEmpty).toList();
-    if (words.isEmpty) continue;
-    final nextStart = li + 1 < a.lyrics.lines.length ? a.lyrics.lines[li + 1].start : double.infinity;
-    final enter = line.start - _enterLead;
-    final lastEnd = words.last.end;
-    final naturalExit = math.max(line.end, lastEnd + 0.55);
-    final exit = nextStart.isFinite ? math.min(nextStart - _enterLead, naturalExit) : naturalExit;
-    final safeExit = math.max(exit, line.start + 0.2);
-
-    final desired = math.max(6.5, math.min(W / 46, H / 38) * sizeScale);
-    var cell = desired;
-    var rows = <List<LyricWord>>[];
-    var rowWidths = <double>[];
-    for (var attempt = 0; attempt < 7; attempt++) {
-      rows = [];
-      rowWidths = [];
-      var current = <LyricWord>[];
-      var currentWidth = 0.0;
-      final gap = cell * 2.4;
-      for (final w in words) {
-        final ww = _columns(w.display) * cell;
-        final add = current.isEmpty ? ww : gap + ww;
-        if (current.isNotEmpty && currentWidth + add > contentW) {
-          rows.add(current);
-          rowWidths.add(currentWidth);
-          current = [w];
-          currentWidth = ww;
-        } else {
-          current.add(w);
-          currentWidth += add;
-        }
-      }
-      if (current.isNotEmpty) {
-        rows.add(current);
-        rowWidths.add(currentWidth);
-      }
-      final totalH = rows.length * 7 * cell + math.max(0, rows.length - 1) * cell * 1.8;
-      if (rows.length <= 3 && totalH <= safeH * 0.76) break;
-      cell *= 0.88;
-    }
-    final totalH = rows.length * 7 * cell + math.max(0, rows.length - 1) * cell * 1.8;
-    final lineCY = safeTop + math.max(safeH * 0.12, (safeH - totalH) * 0.46);
-    final gap = cell * 2.4;
-    final built = <_CableWord>[];
-    var wordCounter = 0;
-    for (var ri = 0; ri < rows.length; ri++) {
-      var x = (W - rowWidths[ri]) / 2;
-      final y = lineCY + ri * (7 * cell + cell * 1.8);
-      for (final w in rows[ri]) {
-        final chars = _wordGlyphs(w.display);
-        final ww = _wordCell(w.display, cell);
-        final height = 7 * cell;
-        final center = Offset(x + ww / 2, y + height / 2);
-        final runs = <_CableRun>[];
-        final rng = math.Random((li * 97 + wordCounter * 13 + 7) & 0x7fffffff);
-        var colCursor = 0;
-        var runIndex = 0;
-        for (final ch in chars) {
-          final rowsOfGlyph = _glyphFor(ch);
-          final gx = x + colCursor * cell;
-          final gy = y;
-          for (var r = 0; r < 7; r++) {
-            final row = rowsOfGlyph[r];
-            var c = 0;
-            while (c < 5) {
-              if (row[c] == '1') {
-                final c0 = c;
-                while (c < 5 && row[c] == '1') {
-                  c++;
-                }
-                final c1 = c - 1;
-                final a = Offset(gx + c0 * cell, gy + (r + 0.5) * cell);
-                final b = Offset(gx + (c1 + 1) * cell, a.dy);
-                runs.add(_makeRun(a, b, rng, cell, center, runIndex, W, H, unit));
-                runIndex++;
-              } else {
-                c++;
-              }
-            }
-          }
-          for (var c = 0; c < 5; c++) {
-            var r = 0;
-            while (r < 7) {
-              if (rowsOfGlyph[r][c] == '1') {
-                final r0 = r;
-                while (r < 7 && rowsOfGlyph[r][c] == '1') {
-                  r++;
-                }
-                final r1 = r - 1;
-                final a = Offset(gx + (c + 0.5) * cell, gy + r0 * cell);
-                final b = Offset(a.dx, gy + (r1 + 1) * cell);
-                runs.add(_makeRun(a, b, rng, cell, center, runIndex, W, H, unit));
-                runIndex++;
-              } else {
-                r++;
-              }
-            }
-          }
-          colCursor += 6;
-        }
-        built.add(_CableWord(
-          start: w.start,
-          end: w.end,
-          center: center,
-          origin: Offset(x, y),
-          width: ww,
-          height: height,
-          cell: cell,
-          runs: runs,
-        ));
-        x += ww + gap;
-        wordCounter++;
-      }
-    }
-    lines.add(_CableLine(
-      enter: enter,
-      exit: safeExit,
-      center: Offset(W / 2, lineCY + totalH / 2),
-      words: built,
-    ));
-  }
-
-  // Hella dense snake pit: 560 bodies at full size, 360 in preview tiles and 96 in calm mode.
-  // Counts match the Mac engine; batching in `_drawBack` keeps the huge tangle fast to paint.
-  final rng = math.Random((0xCAB1E5 ^ (a.lyrics.lines.length * 7919)) & 0x7fffffff);
-  final count = calm ? 96 : (a.preview ? 360 : 560);
-  final back = <_BackCable>[];
-  for (var i = 0; i < count; i++) {
-    final front = !calm && i % 6 == 2;
-    Offset p0, c1, c2, p3;
-    if (front) {
-      // Foreground snakes alternate top and bottom edges; many bring their heads into frame.
-      final topEdge = ((i ~/ 6) % 2) == 0;
-      final baseY = H * (topEdge ? _lerp(-0.05, 0.13, rng.nextDouble()) : _lerp(0.87, 1.05, rng.nextDouble()));
-      final endIn = rng.nextDouble() < 0.55;
-      p0 = Offset(-W * 0.08, baseY + _lerp(-0.07, 0.07, rng.nextDouble()) * H);
-      final endX = W * (endIn ? _lerp(0.26, 0.84, rng.nextDouble()) : 1.08);
-      p3 = Offset(endX, baseY + _lerp(-0.07, 0.07, rng.nextDouble()) * H);
-      final sag = topEdge ? H * _lerp(0.02, 0.12, rng.nextDouble()) : -H * _lerp(0.02, 0.12, rng.nextDouble());
-      c1 = Offset(W * _lerp(0.12, 0.34, rng.nextDouble()), baseY + sag + _lerp(-0.05, 0.05, rng.nextDouble()) * H);
-      c2 = Offset(
-        endIn ? math.min(endX - W * 0.10, W * _lerp(0.30, 0.62, rng.nextDouble())) : W * _lerp(0.58, 0.84, rng.nextDouble()),
-        baseY + sag + _lerp(-0.05, 0.05, rng.nextDouble()) * H,
-      );
-    } else {
-      final style = rng.nextDouble();
-      if (style < 0.58) {
-        // Long horizontal snakes winding across the whole frame.
-        final y0 = H * _lerp(0.02, 0.98, rng.nextDouble());
-        final y1 = H * _lerp(0.02, 0.98, rng.nextDouble());
-        final endIn = rng.nextDouble() < 0.36;
-        p0 = Offset(-W * _lerp(0.04, 0.14, rng.nextDouble()), y0);
-        final endX = W * (endIn ? _lerp(0.50, 0.97, rng.nextDouble()) : _lerp(1.04, 1.14, rng.nextDouble()));
-        p3 = Offset(endX, y1);
-        final swing = H * _lerp(0.12, 0.38, rng.nextDouble());
-        c1 = Offset(W * _lerp(0.14, 0.36, rng.nextDouble()), y0 * 0.4 + y1 * 0.2 + _lerp(-swing, swing, rng.nextDouble()));
-        c2 = Offset(
-          endIn ? endX - W * _lerp(0.18, 0.36, rng.nextDouble()) : W * _lerp(0.58, 0.84, rng.nextDouble()),
-          y1 * 0.4 + y0 * 0.2 + _lerp(-swing, swing, rng.nextDouble()),
-        );
-      } else if (style < 0.86) {
-        final up = rng.nextDouble() < 0.5;
-        final endIn = rng.nextDouble() < 0.34;
-        final y0 = H * (up ? _lerp(0.55, 1.06, rng.nextDouble()) : _lerp(-0.06, 0.45, rng.nextDouble()));
-        final y1 = H * (up ? _lerp(-0.06, 0.45, rng.nextDouble()) : _lerp(0.55, 1.06, rng.nextDouble()));
-        p0 = Offset(-W * _lerp(0.04, 0.12, rng.nextDouble()), y0);
-        final endX = W * (endIn ? _lerp(0.52, 0.97, rng.nextDouble()) : _lerp(1.04, 1.12, rng.nextDouble()));
-        p3 = Offset(endX, y1);
-        c1 = Offset(
-          W * _lerp(0.22, 0.44, rng.nextDouble()),
-          y0 + (y1 - y0) * _lerp(0.02, 0.42, rng.nextDouble()) + _lerp(-0.14, 0.14, rng.nextDouble()) * H,
-        );
-        c2 = Offset(
-          endIn ? endX - W * _lerp(0.18, 0.36, rng.nextDouble()) : W * _lerp(0.56, 0.78, rng.nextDouble()),
-          y0 + (y1 - y0) * _lerp(0.58, 0.98, rng.nextDouble()) + _lerp(-0.14, 0.14, rng.nextDouble()) * H,
-        );
-      } else {
-        final endIn = rng.nextDouble() < 0.34;
-        final x0 = W * _lerp(0.02, 0.98, rng.nextDouble());
-        final x1 = W * _lerp(0.02, 0.98, rng.nextDouble());
-        p0 = Offset(x0, -H * _lerp(0.06, 0.16, rng.nextDouble()));
-        final endY = endIn ? H * _lerp(0.54, 0.97, rng.nextDouble()) : H * _lerp(1.06, 1.16, rng.nextDouble());
-        p3 = Offset(x1, endY);
-        final swing = W * _lerp(0.05, 0.20, rng.nextDouble());
-        c1 = Offset(x0 + _lerp(-swing, swing, rng.nextDouble()), H * _lerp(0.08, 0.34, rng.nextDouble()));
-        c2 = Offset(
-          x1 + _lerp(-swing, swing, rng.nextDouble()),
-          endIn ? endY - H * _lerp(0.18, 0.34, rng.nextDouble()) : H * _lerp(0.52, 0.8, rng.nextDouble()),
-        );
-      }
-    }
-    final rawWidth = front ? _lerp(4.0, 8.8, rng.nextDouble()) : _lerp(1.4, 5.0, rng.nextDouble());
-    back.add(_BackCable(
-      p0: p0,
-      c1: c1,
-      c2: c2,
-      p3: p3,
-      width: math.max(1.25, rawWidth * math.max(unit, 0.55)),
-      phase: rng.nextDouble() * 6.28,
-      speed: _lerp(0.09, 0.32, rng.nextDouble()),
-      colorSlot: rng.nextInt(7),
-      front: front,
-    ));
-  }
-  return _CablesDocument(lines: lines, back: back, unit: math.max(unit, 0.5));
-}
-
-_CableRun _makeRun(Offset a, Offset b, math.Random rng, double cell, Offset wordCenter,
-    int runIndex, double W, double H, double unit) {
-  final spreadX = W * (0.22 + 0.10 * rng.nextDouble());
-  final spreadY = H * (0.18 + 0.09 * rng.nextDouble());
-  Offset rnd(double sx, double sy) => Offset(
-        wordCenter.dx + (rng.nextDouble() * 2 - 1) * sx,
-        wordCenter.dy + (rng.nextDouble() * 2 - 1) * sy,
-      );
-  final tA = rnd(spreadX, spreadY);
-  final tB = rnd(spreadX, spreadY);
-  final tC1 = rnd(spreadX, spreadY * 1.3);
-  final tC2 = rnd(spreadX, spreadY * 1.3);
-  final delay = (runIndex % 7) * _stagger + rng.nextDouble() * 0.09;
-  final width = math.max(1.06, (cell * 0.155 + 0.54) * math.max(unit, 0.45));
-  return _CableRun(
-    a: a,
-    b: b,
-    tangleA: tA,
-    tangleB: tB,
-    tangleC1: tC1,
-    tangleC2: tC2,
-    delay: delay,
-    width: width,
-    wobble: (rng.nextDouble() * 2 - 1) * cell * 0.38,
-    seed: rng.nextDouble() * 6.28,
+  final wrapped = wrapLyrics(
+    args.lyrics,
+    fontSize: fs,
+    maxWidth: W * (args.preview ? 0.84 : 0.80),
+    fontFamily: family,
+    weight: FontWeight.w900,
+    letterSpacing: -fs * 0.02,
   );
+
+  const seed = 0xCA81E5;
+  double rng(int i, int ch) => hashUnit(i, ch, wrapped.length, seed);
+
+  // Stratum 0: deep crossed diagonal truss cables behind the trunks.
+  final trussCount = reduce ? 10 : (full ? 24 : 14);
+  final truss = <_StratumCable>[];
+  for (var i = 0; i < trussCount; i++) {
+    final down = i.isEven;
+    final baseY = (i + 0.4) / trussCount * H;
+    final slant = (down ? 1 : -1) * H * (0.09 + 0.16 * rng(i, 1));
+    truss.add(_StratumCable(
+      y0: baseY - slant,
+      y1: baseY + slant,
+      sag: (rng(i, 2) - 0.5) * H * 0.08,
+      width: math.max(2.6, (5.5 + 9.0 * rng(i, 3)) * unit),
+      phase: rng(i, 4) * math.pi * 2,
+      speed: 0.25 + 0.35 * rng(i, 5),
+      colorSlot: i % 6,
+      braided: i % 4 == 0,
+      clamped: false,
+      clampU: 0.5,
+    ));
+  }
+
+  // Stratum 1: heavy industrial trunks that noticeably bow around open word pockets.
+  final trunkCount = reduce ? 14 : (full ? 32 : 18);
+  final trunks = <_StratumCable>[];
+  for (var i = 0; i < trunkCount; i++) {
+    final yBase = ((i + 0.5) / trunkCount) * (H * 1.06) - H * 0.03;
+    final tilt = (rng(i, 11) - 0.5) * H * 0.055;
+    trunks.add(_StratumCable(
+      y0: yBase - tilt,
+      y1: yBase + tilt,
+      sag: (rng(i, 12) - 0.5) * H * 0.06,
+      width: math.max(4.0, (9.5 + 11.5 * rng(i, 13)) * unit),
+      phase: rng(i, 14) * math.pi * 2,
+      speed: 0.32 + 0.40 * rng(i, 15),
+      colorSlot: (i * 5 + 1) % 6,
+      braided: i % 2 == 0,
+      clamped: i % 6 == 0,
+      clampU: 0.16 + 0.68 * rng(i, 16),
+    ));
+  }
+
+  // Stratum 2: dense foreground surface cable mat partitioned straight by letter cutouts.
+  final surfaceCount = reduce ? 18 : (full ? 42 : 24);
+  final surface = <_StratumCable>[];
+  for (var i = 0; i < surfaceCount; i++) {
+    final yBase = ((i + 0.5) / surfaceCount) * (H * 1.04) - H * 0.02;
+    final tilt = (rng(i, 21) - 0.5) * H * 0.032;
+    surface.add(_StratumCable(
+      y0: yBase - tilt,
+      y1: yBase + tilt,
+      sag: (rng(i, 22) - 0.5) * H * 0.038,
+      width: math.max(3.2, (7.0 + 9.0 * rng(i, 23)) * unit),
+      phase: rng(i, 24) * math.pi * 2,
+      speed: 0.42 + 0.53 * rng(i, 25),
+      colorSlot: (i * 7 + 2) % 6,
+      braided: i % 3 != 1,
+      clamped: i % 5 == 0,
+      clampU: 0.18 + 0.64 * rng(i, 26),
+    ));
+  }
+
+  final built = _CablesLayout(
+    lines: wrapped,
+    truss: truss,
+    trunks: trunks,
+    surface: surface,
+    width: W,
+    height: H,
+    unit: unit,
+    fontSize: fs,
+    lineHeight: lineHeight,
+    fontFamily: family,
+  );
+  if (_cablesLayoutCache.length >= 4) {
+    _cablesLayoutCache.remove(_cablesLayoutCache.keys.first);
+  }
+  _cablesLayoutCache[key] = built;
+  return built;
 }
 
-List<String> _wordGlyphs(String word) {
-  final chars = word.toUpperCase().split('').where((c) => c.trim().isNotEmpty).toList();
-  return chars.isEmpty ? ['?'] : chars;
+class _CablesPalette {
+  const _CablesPalette({
+    required this.backplane,
+    required this.rackDark,
+    required this.steel,
+    required this.rubber,
+    required this.slate,
+    required this.copper,
+    required this.hot,
+    required this.second,
+    required this.cream,
+    required this.arc,
+  });
+
+  final Color backplane;
+  final Color rackDark;
+  final Color steel;
+  final Color rubber;
+  final Color slate;
+  final Color copper;
+  final Color hot;
+  final Color second;
+  final Color cream;
+  final Color arc;
+
+  factory _CablesPalette.fromArgs(EffectStageArgs args) {
+    final h = args.colors.highlight.color.withValues(alpha: 1);
+    final s = args.colors.secondary.color.withValues(alpha: 1);
+    final bg = args.albumBackground;
+    final sh = bg?.shadow.color ?? const Color(0xFF040507);
+    final su = bg?.surface.color ?? const Color(0xFF0B0E13);
+    final hot = _boostSaturation(h, 0.72, 1.0);
+    final secHsv = HSVColor.fromColor(s);
+    final sec = (secHsv.value < 0.28 ? HSVColor.fromColor(hot).withHue((HSVColor.fromColor(hot).hue + 130) % 360).toColor() : s);
+    final second = _boostSaturation(sec, 0.64, 0.98);
+    const cream = Color(0xFFFAF5EB);
+    return _CablesPalette(
+      backplane: mixColor(sh, const Color(0xFF030305), 0.72),
+      rackDark: mixColor(sh, const Color(0xFF060709), 0.65),
+      steel: mixColor(su, const Color(0xFF3D4557), 0.56),
+      rubber: mixColor(const Color(0xFF13161B), sh, 0.30),
+      slate: mixColor(const Color(0xFF242B38), su, 0.35),
+      copper: mixColor(const Color(0xFFAD6638), hot, 0.24),
+      hot: hot,
+      second: second,
+      cream: cream,
+      arc: mixColor(hot, cream, 0.48),
+    );
+  }
+
+  static Color _boostSaturation(Color c, double minSat, double value) {
+    final hsv = HSVColor.fromColor(c);
+    return hsv.withSaturation(math.max(hsv.saturation, minSat)).withValue(value).toColor();
+  }
+
+  Color jacket(int slot) {
+    switch (slot % 6) {
+      case 0:
+        return rubber;
+      case 1:
+        return slate;
+      case 2:
+        return mixColor(hot, rubber, 0.42);
+      case 3:
+        return mixColor(second, rubber, 0.46);
+      case 4:
+        return mixColor(copper, rubber, 0.40);
+      default:
+        return mixColor(steel, rubber, 0.52);
+    }
+  }
 }
 
-int _columns(String word) {
-  final n = _wordGlyphs(word).length;
-  return math.max(1, n * 5 + math.max(0, n - 1));
-}
+class _GapAnchor {
+  const _GapAnchor({
+    required this.index,
+    required this.lineIndex,
+    required this.word,
+    required this.center,
+    required this.rect,
+    required this.open,
+    required this.active,
+    required this.progress,
+    required this.hit,
+    required this.alpha,
+  });
 
-double _wordCell(String word, double cell) => _columns(word) * cell;
+  final int index;
+  final int lineIndex;
+  final LyricWord word;
+  final Offset center;
+  final Rect rect;
+  final double open;
+  final double active;
+  final double progress;
+  final double hit;
+  final double alpha;
+}
 
 class _CablesPainter extends CustomPainter {
-  _CablesPainter(this.args) : doc = _documentFor(args);
+  const _CablesPainter({required this.args, required this.layout});
 
   final EffectStageArgs args;
-  final _CablesDocument doc;
+  final _CablesLayout layout;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final W = size.width;
+    final H = size.height;
+    if (W < 2 || H < 2) return;
+    final pal = _CablesPalette.fromArgs(args);
     final t = args.time;
-    final calm = args.settings.reduceMotion || (args.preview && !args.settings.showPreviewAnimations);
-    canvas.save();
-    canvas.clipRect(Offset.zero & size);
-    _drawBack(canvas, t, calm, front: false);
-    final current = _activeLine(t);
-    if (current > 0) _drawLine(canvas, doc.lines[current - 1], t, calm);
-    if (current >= 0) _drawLine(canvas, doc.lines[current], t, calm);
-    _drawBack(canvas, t, calm, front: true);
+    final u = layout.unit;
+    final fs = layout.fontSize;
+    final reduce = args.settings.reduceMotion;
+    final motion = reduce ? 0.25 : 1.0;
+    final full = !args.preview;
+    final cy = H * 0.50;
+
+    // 1. Dark anodized chassis rack backplane.
+    final fullRect = Offset.zero & size;
+    canvas.drawRect(
+      fullRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [pal.backplane, pal.rackDark, pal.backplane],
+        ).createShader(fullRect),
+    );
+
+    // Subtle rack traces running behind the cable mat.
+    var energy = 0.0;
+    final gaps = <_GapAnchor>[];
+    final lines = layout.lines;
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final nextStart = i + 1 < lines.length ? lines[i + 1].start : double.infinity;
+      final leaveAt = math.min(nextStart, math.max(line.end, line.lastWordEnd + 0.12));
+      if (t < line.start - _enterLead || t > leaveAt + _exitTail) continue;
+      final appear = smoothstep(line.start - _enterLead, line.start + 0.12, t);
+      final leave = t >= leaveAt ? smoothstep(leaveAt, leaveAt + _exitTail, t) : 0.0;
+      final presence = appear * (1 - leave);
+      if (presence <= 0.004) continue;
+      final shift = reduce ? 0.0 : (leave - (1 - appear)) * layout.lineHeight * 0.52;
+      final leaveClose = clamp01(leave * 1.25);
+      final rowTop = cy + shift - (line.rows - 1) * layout.lineHeight * 0.5;
+
+      for (final w in line.words) {
+        final age = t - w.word.start;
+        final emerge = smoothstep(-_enterLead, 0.06, age);
+        final open = emerge * (1 - easeInOutCubic(leaveClose)) * presence;
+        if (open <= 0.004) continue;
+        final activeEnd = math.max(w.word.end, w.word.start + 0.16);
+        final active =
+            smoothstep(-0.08, 0.08, age) * (1 - smoothstep(activeEnd - 0.04, activeEnd + 0.26, t));
+        final burst = age >= 0 ? smoothstep(0, 0.06, age) * math.exp(-age / 0.28) : 0.0;
+        energy = math.max(energy, active * 0.72 + burst * 0.85);
+        final center = Offset(W * 0.5 + w.x + w.width * 0.5, rowTop + w.row * layout.lineHeight);
+        final rect = Rect.fromCenter(center: center, width: w.width + fs * 0.36, height: fs * 1.16);
+        gaps.add(_GapAnchor(
+          index: w.index,
+          lineIndex: line.index,
+          word: w.word,
+          center: center,
+          rect: rect,
+          open: open,
+          active: active * presence,
+          progress: w.word.progressAt(t),
+          hit: burst * presence,
+          alpha: presence * emerge,
+        ));
+      }
+    }
+
+    final musicHit = energy * motion;
+
+    // 2. Chassis bus lines + radiant bay illumination inside parted pockets.
+    final busPaint = Paint()
+      ..color = withA(pal.steel, 0.10 + 0.06 * musicHit)
+      ..strokeWidth = math.max(0.7, 1.0 * u);
+    for (var i = 1; i < 7; i++) {
+      final y = H * i / 7;
+      canvas.drawLine(Offset(0, y), Offset(W, y), busPaint);
+    }
+    for (final g in gaps) {
+      final rx = g.rect.width * 0.74;
+      final ry = fs * 1.45;
+      final strength = g.open * (0.26 + 0.34 * g.active + 0.25 * g.hit);
+      if (strength <= 0.01) continue;
+      canvas.drawOval(
+        Rect.fromCenter(center: g.center, width: rx * 2, height: ry * 2),
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..shader = RadialGradient(
+            colors: [
+              withA(mixColor(pal.hot, pal.cream, 0.24), math.min(1, strength)),
+              withA(pal.second, math.min(1, strength * 0.42)),
+              Colors.transparent,
+            ],
+            stops: const [0, 0.52, 1],
+          ).createShader(Rect.fromCenter(center: g.center, width: rx * 2, height: ry * 2)),
+      );
+    }
+
+    // 3. Stratum 0: Deep diagonal truss cables flexing softly away from word pockets.
+    _drawCableWall(
+      canvas,
+      cables: layout.truss,
+      gaps: gaps,
+      W: W,
+      u: u,
+      t: t,
+      pal: pal,
+      musicHit: musicHit,
+      motion: motion,
+      rich: full && !reduce,
+      pushRadius: math.max(fs * 0.92, 24),
+      pushScale: 0.72,
+      segments: full ? 18 : 12,
+    );
+
+    // 4. Stratum 1: Heavy trunks visibly bowing & pilling above and below active pockets.
+    _drawCableWall(
+      canvas,
+      cables: layout.trunks,
+      gaps: gaps,
+      W: W,
+      u: u,
+      t: t,
+      pal: pal,
+      musicHit: musicHit,
+      motion: motion,
+      rich: full && !reduce,
+      pushRadius: math.max(fs * 1.05, 30),
+      pushScale: 1.08,
+      segments: full ? 22 : 14,
+    );
+
+    // 5. Recessed backlit letter wells lying beneath the foreground surface cable mat.
+    _drawBacklitWells(canvas, gaps: gaps, fs: fs);
+
+    // 6. Stratum 2: Dense surface cable wall partitioned into negative-space lyric gaps (`dstOut`).
+    canvas.saveLayer(fullRect, Paint());
+    _drawCableWall(
+      canvas,
+      cables: layout.surface,
+      gaps: gaps,
+      W: W,
+      u: u,
+      t: t,
+      pal: pal,
+      musicHit: musicHit,
+      motion: motion,
+      rich: full && !reduce,
+      pushRadius: math.max(fs * 0.68, 20),
+      pushScale: 0.56,
+      segments: full ? 24 : 16,
+    );
+    for (final g in gaps) {
+      final punchScaleY = clamp01(easeOutCubic(g.open) * 1.12);
+      if (punchScaleY <= 0.02) continue;
+      final text = g.word.display;
+      final tpProbe = _wordPainter(text, fs, Paint()..color = Colors.white);
+      final wW = tpProbe.width;
+      final wH = tpProbe.height;
+      tpProbe.dispose();
+      final origin = Offset(-wW / 2, -wH / 2);
+
+      canvas.save();
+      canvas.translate(g.center.dx, g.center.dy);
+      canvas.scale(1.0, punchScaleY);
+
+      // Cut rubber jacket rim around the parted word opening.
+      final rimDark = _wordPainter(
+        text,
+        fs,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(2.4, fs * 0.145)
+          ..strokeJoin = StrokeJoin.round
+          ..color = Colors.black.withValues(alpha: 0.95 * g.alpha),
+      );
+      rimDark.paint(canvas, origin);
+      rimDark.dispose();
+
+      final rimBevel = _wordPainter(
+        text,
+        fs,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(1.2, fs * 0.058)
+          ..strokeJoin = StrokeJoin.round
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              withA(mixColor(pal.steel, pal.cream, 0.35), 0.72 * g.alpha),
+              withA(pal.copper, 0.45 * g.alpha),
+              withA(pal.steel, 0.55 * g.alpha),
+            ],
+          ).createShader(Rect.fromLTWH(-wW / 2, -wH / 2, wW, wH)),
+      );
+      rimBevel.paint(canvas, origin);
+      rimBevel.dispose();
+
+      final rimHot = _wordPainter(
+        text,
+        fs,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(0.8, fs * 0.024)
+          ..strokeJoin = StrokeJoin.round
+          ..color = withA(mixColor(pal.hot, pal.cream, 0.42), (0.28 + 0.52 * g.active) * g.alpha),
+      );
+      rimHot.paint(canvas, origin);
+      rimHot.dispose();
+
+      // Carve the exact letter cutout through Stratum 2 so the glowing cavity word shines through.
+      final cutBounds = Rect.fromCenter(center: Offset.zero, width: wW + fs * 0.4, height: wH + fs * 0.4);
+      canvas.saveLayer(cutBounds, Paint()..blendMode = BlendMode.dstOut);
+      final punchTp = _wordPainter(
+        text,
+        fs,
+        Paint()..color = Colors.black.withValues(alpha: math.min(1.0, g.open * 1.35)),
+      );
+      punchTp.paint(canvas, origin);
+      punchTp.dispose();
+      canvas.restore();
+
+      canvas.restore();
+    }
     canvas.restore();
-  }
 
-  int _activeLine(double t) {
-    var lo = 0;
-    var hi = doc.lines.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      if (doc.lines[mid].enter <= t) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    return lo - 1;
-  }
-
-  void _drawBack(Canvas canvas, double t, bool calm, {required bool front}) {
-    if (front && calm) return;
-    final c = args.colors;
-    final ice = const Color(0xFF6BB8FF);
-    final accent = c.highlight.color;
-    final secondary = c.secondary.color;
-    final white = Colors.white;
-    // Seven album-matched snake colour slots, shared with the Mac engine's palette shape.
-    final palette = <Color>[
-      accent,
-      Color.lerp(accent, const Color(0xFFFFB347), 0.35)!,
-      Color.lerp(accent, const Color(0xFFFF5A5F), 0.35)!,
-      Color.lerp(ice, accent, 0.22)!,
-      Color.lerp(accent, const Color(0xFFFFD166), 0.42)!,
-      Color.lerp(secondary, accent, 0.12)!,
-      Color.lerp(secondary, const Color(0xFF9B6BFF), 0.40)!,
-    ];
-    const slots = 7;
-    const classes = 3;
-    final widthUnit = math.max(doc.unit, 0.55);
-    // Three width classes (thin, medium, wide) x seven slots. Combining every snake into a few
-    // Paths batches hundreds of bodies into a handful of draw calls.
-    const classWidths = <double>[2.1, 3.4, 6.2];
-    final outlines = front ? List<Path>.generate(slots * classes, (_) => Path()) : <Path>[];
-    final glows = List<Path>.generate(slots * classes, (_) => Path());
-    final bodies = List<Path>.generate(slots * classes, (_) => Path());
-    final spines = List<Path>.generate(slots * classes, (_) => Path());
-    final headPaths = List<Path>.generate(slots, (_) => Path());
-    final tonguePaths = List<Path>.generate(slots, (_) => Path());
-    final used = List<int>.filled(slots * classes, 0);
-    final headUsed = List<int>.filled(slots, 0);
-    for (var i = 0; i < doc.back.length; i++) {
-      final bc = doc.back[i];
-      if (bc.front != front) continue;
-      final sway = calm ? 0.0 : math.sin(t * bc.speed * 2.1 + bc.phase) * 11 * widthUnit;
-      final sway2 = calm ? 0.0 : math.cos(t * bc.speed * 1.6 + bc.phase * 1.7) * 9 * widthUnit;
-      final swing3 = calm ? 0.0 : math.sin(t * bc.speed * 3.1 + bc.phase * 2.3) * 3.5 * widthUnit;
-      final path = Path()
-        ..moveTo(bc.p0.dx, bc.p0.dy)
-        ..cubicTo(bc.c1.dx + swing3, bc.c1.dy + sway, bc.c2.dx - swing3, bc.c2.dy + sway2, bc.p3.dx, bc.p3.dy);
-      final cls = front ? 2 : (bc.width >= 3.1 * widthUnit ? 1 : 0);
-      final idx = bc.colorSlot * classes + cls;
-      used[idx]++;
-      bodies[idx].addPath(path, Offset.zero);
-      if (front) outlines[idx].addPath(path, Offset.zero);
-      if (front || cls > 0 || i % 3 == 0) glows[idx].addPath(path, Offset.zero);
-      if (cls > 0 || i % 3 == 0) spines[idx].addPath(path, Offset.zero);
-      // Heads: every front snake and every fourth background snake so the pile reads as living
-      // snakes with eyes and flicking tongues rather than plain cables.
-      if (front || i % 4 == 0) {
-        final headR = math.max(1.2, bc.width * (front ? 0.64 : 0.52));
-        final head = bc.p3;
-        headUsed[bc.colorSlot]++;
-        headPaths[bc.colorSlot].addOval(Rect.fromCircle(center: head, radius: headR));
-        if (front || i % 8 == 0) {
-          var dx = head.dx - bc.c2.dx;
-          var dy = head.dy - bc.c2.dy;
-          final len = math.max(0.001, math.sqrt(dx * dx + dy * dy));
-          dx /= len;
-          dy /= len;
-          final base = Offset(head.dx + dx * headR * 0.5, head.dy + dy * headR * 0.5);
-          final tip = Offset(head.dx + dx * headR * (front ? 2.6 : 2.0), head.dy + dy * headR * (front ? 2.6 : 2.0));
-          final fork = headR * (front ? 0.85 : 0.55);
-          tonguePaths[bc.colorSlot]
-            ..moveTo(base.dx, base.dy)
-            ..lineTo(tip.dx, tip.dy)
-            ..moveTo(tip.dx, tip.dy)
-            ..lineTo(tip.dx + dx * fork - dy * fork, tip.dy + dy * fork + dx * fork)
-            ..moveTo(tip.dx, tip.dy)
-            ..lineTo(tip.dx + dx * fork + dy * fork, tip.dy + dy * fork - dx * fork);
-        }
-      }
-    }
-    final strokePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..isAntiAlias = true;
-    final fillPaint = Paint()..style = PaintingStyle.fill..isAntiAlias = true;
-    final tonguePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = math.max(0.55, 0.85 * widthUnit);
-    for (var s = 0; s < slots; s++) {
-      final base = palette[s];
-      final spineCol = Color.lerp(base, white, 0.34)!;
-      final tongueCol = Color.lerp(base, const Color(0xFFFF4D6D), 0.45)!;
-      for (var cls = 0; cls < classes; cls++) {
-        final idx = s * classes + cls;
-        if (used[idx] == 0) continue;
-        final w = classWidths[cls] * widthUnit * (front ? 1.0 : 0.94);
-        if (front) {
-          outlineStroke(strokePaint, outlines[idx], const Color(0xFF000000), 0.34, w * 1.28, canvas);
-        }
-        if (used[idx] > 0 && (front || cls > 0 || s.isEven)) {
-          strokePaint
-            ..color = base.withValues(alpha: front ? 0.075 : 0.04)
-            ..strokeWidth = w * 2.5;
-          canvas.drawPath(glows[idx], strokePaint);
-        }
-        strokePaint
-          ..color = base.withValues(alpha: front ? 0.42 : 0.20)
-          ..strokeWidth = w;
-        canvas.drawPath(bodies[idx], strokePaint);
-        if (cls > 0 || s % 2 == 0) {
-          strokePaint
-            ..color = spineCol.withValues(alpha: front ? 0.24 : 0.13)
-            ..strokeWidth = math.max(0.55, w * 0.25);
-          canvas.drawPath(spines[idx], strokePaint);
-        }
-      }
-      if (headUsed[s] > 0) {
-        fillPaint.color = Color.lerp(base, white, 0.16)!.withValues(alpha: front ? 0.86 : 0.62);
-        canvas.drawPath(headPaths[s], fillPaint);
-        tonguePaint.color = tongueCol.withValues(alpha: front ? 0.72 : 0.46);
-        canvas.drawPath(tonguePaths[s], tonguePaint);
-      }
-    }
-  }
-
-  void outlineStroke(Paint paint, Path path, Color color, double alpha, double width, Canvas canvas) {
-    paint
-      ..color = color.withValues(alpha: alpha)
-      ..strokeWidth = width;
-    canvas.drawPath(path, paint);
-  }
-
-  void _drawLine(Canvas canvas, _CableLine line, double t, bool calm) {
-    final enterK = _smooth(line.enter - 0.06, line.enter + 0.28, t);
-    final exitK = _smooth(line.exit, line.exit + _exitTime, t);
-    if (t < line.enter - 0.08 || t > line.exit + _exitTime + 0.08) return;
-    final fade = enterK * (1 - exitK);
-    if (fade <= 0.004) return;
-
-    final c = args.colors;
-    final cold = Color.lerp(c.secondary.color, c.text.color, 0.22)!;
-    final hot = c.highlight.color;
-    final white = Colors.white;
-    final shift = 20.0 * _inOutCubic(exitK) * doc.unit;
-    final scale = 1.0 - 0.035 * _inOutCubic(exitK);
-    final lc = line.center;
-    Offset tx(Offset q) => Offset(
-          lc.dx + (q.dx - lc.dx) * scale,
-          lc.dy + (q.dy - lc.dy) * scale + shift,
+    // 7. Active edge spill & ionized sparks along opened cable shoulders.
+    for (final g in gaps) {
+      final punchScaleY = clamp01(easeOutCubic(g.open) * 1.12);
+      if (punchScaleY <= 0.02) continue;
+      if (g.active > 0.03 || g.hit > 0.03) {
+        final text = g.word.display;
+        final tp = _wordPainter(
+          text,
+          fs,
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = math.max(0.8, fs * 0.032)
+            ..strokeJoin = StrokeJoin.round
+            ..color = withA(pal.arc, math.min(1, (0.28 * g.active + 0.38 * g.hit) * g.alpha)),
         );
-
-    // Soft pooled light behind each word.
-    for (final w in line.words) {
-      final pre = _smooth(w.start - 0.62, w.start - 0.35, t);
-      final lit = _smooth(w.start - 0.05, w.start + 0.25, t);
-      final halo = pre * (0.35 + 0.65 * lit) * fade;
-      if (halo <= 0.01) continue;
-      final center = tx(w.center);
-      final radius = math.max(w.width * 0.66 * scale, w.cell * 7);
-      final rect = Rect.fromCircle(center: center, radius: radius);
-      final paint = Paint()
-        ..shader = RadialGradient(colors: [
-          hot.withValues(alpha: 0.11 * halo),
-          hot.withValues(alpha: 0.035 * halo),
-          hot.withValues(alpha: 0),
-        ]).createShader(rect);
-      canvas.drawCircle(center, radius, paint);
+        canvas.save();
+        canvas.translate(g.center.dx, g.center.dy);
+        canvas.scale(1.0, punchScaleY);
+        tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+        canvas.restore();
+        tp.dispose();
+      }
+      final age = t - g.word.start;
+      if (!reduce && age >= -0.06 && age < 0.32) {
+        final norm = clamp01((age + 0.06) / 0.38);
+        final sparkA = math.sin(norm * math.pi) * g.alpha;
+        for (var k = 0; k < 8; k++) {
+          final h0 = hashUnit(g.index, k, g.lineIndex + 11, 0x59A4C);
+          final h1 = hashUnit(g.index, k, g.lineIndex + 29, 0x59A4C);
+          final h2 = hashUnit(g.index, k, g.lineIndex + 47, 0x59A4C);
+          final sx = g.center.dx + (h0 - 0.5) * g.rect.width * 0.78;
+          final side = k.isEven ? -1.0 : 1.0;
+          final sy = g.center.dy + side * fs * (0.44 + 0.22 * h1 + norm * 0.14);
+          final r = math.max(0.8, (1.1 + 1.5 * h2) * u * (1 - 0.5 * norm));
+          canvas.drawCircle(
+            Offset(sx, sy),
+            r,
+            Paint()
+              ..blendMode = BlendMode.plus
+              ..color = withA(pal.arc, sparkA * 0.85),
+          );
+        }
+      }
     }
+  }
 
-    final shadowPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..isAntiAlias = true;
-    final glowPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..isAntiAlias = true;
-    final corePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..isAntiAlias = true;
-    final hiPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..isAntiAlias = true;
-    final braidPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..isAntiAlias = true;
-    final dotPaint = Paint()..style = PaintingStyle.fill;
-    final fillPaint = Paint()..style = PaintingStyle.fill;
-    final linePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..isAntiAlias = true;
+  TextPainter _wordPainter(String text, double fs, Paint foreground) {
+    return TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: fs,
+          fontWeight: FontWeight.w900,
+          fontFamily: layout.fontFamily,
+          letterSpacing: -fs * 0.02,
+          height: 1.02,
+          foreground: foreground,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+  }
 
-    for (final w in line.words) {
-      final base = w.start - 0.42;
-      final appear = _smooth(w.start - 0.64, w.start - 0.38, t);
-      if (appear <= 0.004) continue;
-      final lit = _smooth(w.start - 0.06, w.start + 0.25, t);
-      final activeEnd = math.max(w.end, w.start + 0.14);
-      final active = _smooth(w.start - 0.06, w.start + 0.10, t) * (1 - _smooth(activeEnd - 0.03, activeEnd + 0.25, t));
-      final wordFade = appear * fade;
-      final cell = w.cell * scale;
-      final wordCY = lc.dy + (w.center.dy - lc.dy) * scale + shift;
-      final origin = Offset(tx(w.center).dx - w.width * scale / 2, wordCY - w.height * scale / 2);
+  void _drawBacklitWells(Canvas canvas, {required List<_GapAnchor> gaps, required double fs}) {
+    final pal = _CablesPalette.fromArgs(args);
+    for (final g in gaps) {
+      final punchScaleY = clamp01(easeOutCubic(g.open) * 1.12);
+      if (punchScaleY <= 0.02) continue;
+      final text = g.word.display;
+      final probe = _wordPainter(text, fs, Paint()..color = Colors.white);
+      final wW = probe.width;
+      final wH = probe.height;
+      probe.dispose();
+      final origin = Offset(-wW / 2, -wH / 2);
 
-      final baseCol = Color.lerp(cold, c.text.color, (0.35 + 0.65 * lit).clamp(0.0, 1.0))!;
-      final cableCol = Color.lerp(baseCol, hot, (0.18 + 0.36 * active).clamp(0.0, 1.0))!;
-      final glowCol = Color.lerp(hot, c.text.color, (0.10 + 0.28 * lit).clamp(0.0, 1.0))!;
+      canvas.save();
+      canvas.translate(g.center.dx, g.center.dy);
+      canvas.scale(1.0, punchScaleY);
 
-      for (final run in w.runs) {
-        final local = _clamp01((t - base - run.delay) / _assemblyTime);
-        final assembled = _outCubic(local);
-        final exitLocal = _clamp01((t - line.exit - run.delay * 0.35) / (_exitTime * 0.72));
-        final progress = assembled * (1 - _inOutCubic(exitLocal));
-        final a = tx(run.a);
-        final b = tx(run.b);
-        final start = _mix(tx(run.tangleA), a, progress);
-        final end = _mix(tx(run.tangleB), b, progress);
-        final lineC1 = Offset(a.dx + (b.dx - a.dx) / 3, a.dy + (b.dy - a.dy) / 3);
-        final lineC2 = Offset(a.dx + (b.dx - a.dx) * 2 / 3, a.dy + (b.dy - a.dy) * 2 / 3);
-        final c1 = _mix(tx(run.tangleC1), lineC1, progress);
-        final c2 = _mix(tx(run.tangleC2), lineC2, progress);
-        final sag = (1 - progress) * progress * 4 * run.wobble * (calm ? 0.25 : 1);
-        final swayY = progress > 0.97 && !calm ? math.sin(t * 1.8 + run.seed) * 0.35 * doc.unit * progress : 0.0;
-        final path = Path()
-          ..moveTo(start.dx, start.dy)
-          ..cubicTo(c1.dx, c1.dy + sag + swayY, c2.dx, c2.dy - sag + swayY, end.dx, end.dy);
+      final underGlow = _wordPainter(
+        text,
+        fs,
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(2.0, fs * 0.20)
+          ..strokeJoin = StrokeJoin.round
+          ..color = withA(pal.hot, (0.20 + 0.34 * g.active + 0.22 * g.hit) * g.open),
+      );
+      underGlow.paint(canvas, origin);
+      underGlow.dispose();
 
-        final wK = run.width * (0.72 + 0.28 * progress) * math.max(scale, 0.5);
-        final glowA = ((0.07 + 0.20 * lit + 0.12 * active) * wordFade * (0.35 + 0.65 * progress)).clamp(0.0, 1.0);
+      final unlit = withA(mixColor(pal.hot, pal.steel, 0.48), 0.74 * g.alpha);
+      final lit = withA(mixColor(pal.cream, pal.hot, 0.18 - 0.12 * g.hit), math.min(1, (0.96 + 0.08 * g.active) * g.alpha));
 
-        shadowPaint
-          ..color = Colors.black.withValues(alpha: (0.34 * wordFade).clamp(0.0, 1.0))
-          ..strokeWidth = wK + 2.2;
-        canvas.drawPath(path, shadowPaint);
-        glowPaint
-          ..color = glowCol.withValues(alpha: glowA)
-          ..strokeWidth = wK * 3.1;
-        canvas.drawPath(path, glowPaint);
-        corePaint
-          ..color = cableCol.withValues(alpha: ((0.50 + 0.50 * progress) * wordFade).clamp(0.0, 1.0))
-          ..strokeWidth = wK;
-        canvas.drawPath(path, corePaint);
-        hiPaint
-          ..color = white.withValues(alpha: ((0.22 + 0.34 * lit + 0.16 * active) * wordFade).clamp(0.0, 1.0))
-          ..strokeWidth = math.max(0.55, wK * 0.27);
-        canvas.drawPath(path, hiPaint);
+      final pocketShadow = _wordPainter(text, fs, Paint()..color = Colors.black.withValues(alpha: 0.55 * g.alpha));
+      pocketShadow.paint(canvas, origin + Offset(0, fs * 0.032));
+      pocketShadow.dispose();
 
-        // Braided jacket: short dark beads along locked strands.
-        if (!calm && progress > 0.975 && wK > 0.9) {
-          final len = (b - a).distance;
-          final segments = (len / math.max(1.0, wK * 1.8)).floor().clamp(0, 7);
-          if (segments > 0) {
-            braidPaint
-              ..color = const Color(0x5905080D).withValues(alpha: 0.36 * wordFade)
-              ..strokeWidth = math.max(0.5, wK * 0.44);
-            final dir = (b - a) / math.max(len, 0.001);
-            for (var k = 1; k <= segments; k++) {
-              final q = _mix(a, b, k / (segments + 1));
-              final off = Offset(-dir.dy, dir.dx) * (wK * 0.16 * (k.isOdd ? 1 : -1));
-              canvas.drawCircle(q + off, math.max(0.45, wK * 0.2), braidPaint);
+      final unlitTp = _wordPainter(text, fs, Paint()..color = unlit);
+      unlitTp.paint(canvas, origin);
+      unlitTp.dispose();
+
+      if (g.progress > 0.001) {
+        final feather = math.max(3.0, fs * 0.12);
+        canvas.save();
+        canvas.clipRect(Rect.fromLTRB(-wW / 2 - feather, -wH / 2 - fs * 0.2,
+            -wW / 2 + (wW + feather * 2) * g.progress, wH / 2 + fs * 0.2));
+        final litTp = _wordPainter(text, fs, Paint()..color = lit);
+        litTp.paint(canvas, origin);
+        litTp.dispose();
+        canvas.restore();
+      }
+      final topSheen = _wordPainter(
+        text,
+        fs,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [withA(pal.cream, (0.24 + 0.34 * g.active) * g.alpha), Colors.transparent],
+            stops: const [0.0, 0.46],
+          ).createShader(Rect.fromLTWH(-wW / 2, -wH / 2, wW, wH)),
+      );
+      topSheen.paint(canvas, origin);
+      topSheen.dispose();
+      canvas.restore();
+    }
+  }
+
+  void _drawCableWall(
+    Canvas canvas, {
+    required List<_StratumCable> cables,
+    required List<_GapAnchor> gaps,
+    required double W,
+    required double u,
+    required double t,
+    required _CablesPalette pal,
+    required double musicHit,
+    required double motion,
+    required bool rich,
+    required double pushRadius,
+    required double pushScale,
+    required int segments,
+  }) {
+    const margin = 44.0;
+    final span = W + margin * 2;
+    for (final cable in cables) {
+      final pts = <Offset>[];
+      final idleVib = math.sin(t * cable.speed + cable.phase) * cable.width * 0.14 * motion;
+      final sagBase = math.sin(cable.phase * 1.7 + t * 0.35) * cable.sag;
+
+      for (var s = 0; s <= segments; s++) {
+        final f = s / segments;
+        final x = -margin + span * f;
+        final baseY = cable.y0 +
+            (cable.y1 - cable.y0) * f +
+            math.sin(f * math.pi) * (cable.sag + sagBase * 0.35) +
+            math.sin(f * 8.0 + t * cable.speed + cable.phase) * (2.6 * u + 1.8 * u * musicHit) * motion +
+            idleVib * math.sin(f * math.pi);
+        var deflectY = 0.0;
+        for (final g in gaps) {
+          final dxWord = (x - g.center.dx).abs();
+          final halfW = g.rect.width * 0.5 + 48 * u;
+          if (dxWord < halfW) {
+            final hx = 1 - smoothstep(halfW * 0.42, halfW, dxWord);
+            final dy = baseY - g.center.dy;
+            final ady = dy.abs();
+            if (ady < pushRadius * 1.55) {
+              final sign = dy >= 0 ? 1.0 : -1.0;
+              final fall = math.exp(-math.pow(ady / math.max(1, pushRadius), 2.0) * 0.85);
+              final bump = (pushRadius * 0.86 + cable.width * 0.45) * pushScale * fall * hx * g.open * (1 + 0.12 * g.hit);
+              deflectY += sign * bump;
             }
           }
         }
-
-        // Tiny sparks when the strand locks.
-        final lockAge = t - (base + run.delay + _assemblyTime);
-        if (!calm && lockAge > 0 && lockAge < 0.42) {
-          final s = math.sin(_clamp01(lockAge / 0.42) * math.pi);
-          final sparkCenter = _mix(start, end, 0.5);
-          for (var k = 0; k < 4; k++) {
-            final angle = run.seed + k * 1.9 + lockAge * 4;
-            final reach = (2.5 + k * 2.2) * doc.unit * (1 + lockAge * 2.2);
-            final sp = Offset(
-              sparkCenter.dx + math.cos(angle) * reach * 2.1,
-              sparkCenter.dy + math.sin(angle) * reach * 1.4,
-            );
-            dotPaint.color = Color.lerp(glowCol, white, 0.55)!.withValues(alpha: (0.86 * s * wordFade).clamp(0.0, 1.0));
-            canvas.drawCircle(sp, math.max(0.5, (1.35 - k * 0.16) * doc.unit), dotPaint);
-          }
-        }
+        pts.add(Offset(x, baseY + deflectY));
       }
 
-      // Pressure clamps and compact plugs at each end of the assembled word.
-      if (lit > 0.02 && exitK < 0.7) {
-        final clampAlpha = (lit * fade * (1 - exitK)).clamp(0.0, 1.0);
-        final left = Offset(origin.dx - cell * 1.0, wordCY);
-        final right = Offset(origin.dx + w.width * scale + cell * 1.0, wordCY);
-        for (final entry in [(0, left), (1, right)]) {
-          final side = entry.$1;
-          final point = entry.$2;
-          final cw = cell * 2.1;
-          final ch = cell * 2.7;
-          final rect = RRect.fromRectAndRadius(
-            Rect.fromCenter(center: point, width: cw, height: ch),
-            Radius.circular(cell * 0.52),
-          );
-          fillPaint.color = const Color(0xEB0A0F14).withValues(alpha: 0.92 * clampAlpha);
-          canvas.drawRRect(rect, fillPaint);
-          linePaint
-            ..color = Color.lerp(hot, c.text.color, 0.35)!.withValues(alpha: 0.72 * clampAlpha)
-            ..strokeWidth = math.max(0.72, cell * 0.12);
-          canvas.drawRRect(rect, linePaint);
-          for (var k = 0; k < 2; k++) {
-            final py = rect.top + rect.height * (k == 0 ? 0.31 : 0.69);
-            final pr = math.max(0.8, cell * 0.15);
-            final px = point.dx + (side == 0 ? -cw * 0.18 : cw * 0.18);
-            dotPaint.color = Color.lerp(hot, white, 0.2)!.withValues(alpha: 0.88 * clampAlpha);
-            canvas.drawCircle(Offset(px, py), pr, dotPaint);
-          }
-        }
+      final path = _smoothOpenPath(pts);
+      final w = cable.width;
+      final baseCol = pal.jacket(cable.colorSlot);
+      final tintBoost = 0.08 * musicHit;
+      final mainCol = mixColor(baseCol, pal.hot, cable.colorSlot == 2 ? 0.20 + tintBoost : 0.03);
+      final hiCol = mixColor(mainCol, pal.cream, 0.34 + 0.12 * musicHit);
+
+      // Contact shadow.
+      canvas.drawPath(
+        path.shift(Offset(0, math.max(1.5, w * 0.24))),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = w * 1.16
+          ..color = Colors.black.withValues(alpha: 0.62),
+      );
+      // Rubber outer core + jacket volume.
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = w
+          ..color = mixColor(mainCol, pal.backplane, 0.48),
+      );
+      canvas.drawPath(
+        path.shift(Offset(0, -w * 0.07)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = math.max(1.0, w * 0.72)
+          ..color = mainCol,
+      );
+      // Specular top ridge.
+      canvas.drawPath(
+        path.shift(Offset(0, -w * 0.23)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = math.max(0.7, w * 0.16)
+          ..color = withA(hiCol, 0.32 + 0.16 * musicHit),
+      );
+      // Optional collar clamp.
+      if (rich && cable.clamped && pts.length >= 4) {
+        final idx = (cable.clampU * (pts.length - 1)).round().clamp(1, pts.length - 2);
+        final pA = pts[idx], pB = pts[idx + 1];
+        final ang = math.atan2(pB.dy - pA.dy, pB.dx - pA.dx);
+        final cw = math.max(8.0, w * 0.78), ch = w * 1.24;
+        final collar = Rect.fromCenter(center: Offset.zero, width: cw, height: ch);
+        canvas.save();
+        canvas.translate(pA.dx, pA.dy);
+        canvas.rotate(ang);
+        final rr = RRect.fromRectAndRadius(collar, Radius.circular(cw * 0.22));
+        canvas.drawRRect(
+          rr,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [pal.steel, pal.rackDark, mixColor(pal.steel, pal.cream, 0.25), pal.rackDark],
+            ).createShader(collar),
+        );
+        canvas.drawRRect(
+          rr,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = math.max(0.7, 1.0 * u)
+            ..color = Colors.black.withValues(alpha: 0.65),
+        );
+        canvas.restore();
       }
     }
   }
 
-  @override
-  bool shouldRepaint(covariant _CablesPainter oldDelegate) {
-    return oldDelegate.args.time != args.time ||
-        oldDelegate.args.lineIndex != args.lineIndex ||
-        oldDelegate.args.canvas != args.canvas ||
-        oldDelegate.args.colors != args.colors ||
-        oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion;
+  Path _smoothOpenPath(List<Offset> pts) {
+    final p = Path();
+    if (pts.length < 2) return p;
+    p.moveTo(pts.first.dx, pts.first.dy);
+    if (pts.length == 2) {
+      p.lineTo(pts[1].dx, pts[1].dy);
+      return p;
+    }
+    for (var i = 0; i < pts.length - 1; i++) {
+      final p0 = pts[math.max(0, i - 1)];
+      final p1 = pts[i];
+      final p2 = pts[i + 1];
+      final p3 = pts[math.min(pts.length - 1, i + 2)];
+      final c1 = Offset(p1.dx + (p2.dx - p0.dx) / 6, p1.dy + (p2.dy - p0.dy) / 6);
+      final c2 = Offset(p2.dx - (p3.dx - p1.dx) / 6, p2.dy - (p3.dy - p1.dy) / 6);
+      p.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, p2.dx, p2.dy);
+    }
+    return p;
   }
+
+  @override
+  bool shouldRepaint(covariant _CablesPainter oldDelegate) =>
+      oldDelegate.args.time != args.time ||
+      oldDelegate.args.lineIndex != args.lineIndex ||
+      oldDelegate.args.colors != args.colors ||
+      oldDelegate.args.albumBackground != args.albumBackground ||
+      oldDelegate.args.canvas != args.canvas ||
+      oldDelegate.args.preview != args.preview ||
+      oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion ||
+      oldDelegate.args.settings.font != args.settings.font ||
+      oldDelegate.args.settings.textScale != args.settings.textScale ||
+      oldDelegate.layout != layout;
 }

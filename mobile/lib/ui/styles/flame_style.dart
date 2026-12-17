@@ -371,13 +371,14 @@ class _FlamePainter extends CustomPainter {
         final baseY = oy - halfGlyph * (0.62 + 0.34 * h3) + fontSize * 0.06;
         final flicker1 = math.sin(t * (5.2 + 3.4 * h2) + h1 * 21 + line.index * 1.3);
         final flicker2 = math.sin(t * (9.1 + 2.0 * h1) + h3 * 17 + 1.7);
-        final flick = 1 + motion * (0.15 * flicker1 + 0.065 * flicker2);
-        final tall = fontSize * (0.58 + 0.66 * h2) * wordEnergy * flick;
-        final width = fontSize * (0.15 + 0.12 * h3) * (0.72 + 0.42 * heat);
-        final sway = (math.sin(t * (2.1 + 1.4 * h3) + h2 * 15) * fontSize * 0.12 +
-                math.sin(t * 5.4 + h1 * 9) * fontSize * 0.035) *
+        final flicker3 = math.cos(t * (13.4 + 2.8 * h3) + h2 * 11);
+        final flick = 1 + motion * (0.19 * flicker1 + 0.095 * flicker2 + 0.055 * flicker3);
+        final tall = fontSize * (0.64 + 0.74 * h2) * wordEnergy * flick;
+        final width = fontSize * (0.16 + 0.14 * h3) * (0.76 + 0.44 * heat);
+        final sway = (math.sin(t * (2.3 + 1.6 * h3) + h2 * 15) * fontSize * 0.16 +
+                math.sin(t * 5.8 + h1 * 9) * fontSize * 0.055) *
                 motion +
-            burst * fontSize * 0.05 * (h1 - 0.5);
+            burst * fontSize * 0.06 * (h1 - 0.5);
         final tip = Offset(baseX + sway, baseY - tall);
         _addTongue(outer, Offset(baseX, baseY), width * 1.28, tip);
         _addTongue(inner, Offset(baseX, baseY + fontSize * 0.06), width * 0.68,
@@ -562,27 +563,46 @@ class _FlamePainter extends CustomPainter {
     final left = Offset(base.dx - width, base.dy);
     final right = Offset(base.dx + width, base.dy);
     final dy = tip.dy - base.dy;
-    final shoulderY = base.dy + dy * 0.30;
-    final neckY = base.dy + dy * 0.70;
-    final lean = (tip.dx - base.dx);
+    final shoulderY = base.dy + dy * 0.28;
+    final waistY = base.dy + dy * 0.56;
+    final neckY = base.dy + dy * 0.80;
+    final lean = tip.dx - base.dx;
+    final waistL = Offset(base.dx - width * 0.48 + lean * 0.42, waistY);
+    final waistR = Offset(base.dx + width * 0.48 + lean * 0.42, waistY);
     path.moveTo(left.dx, left.dy);
     path.cubicTo(
-      left.dx - width * 0.36 + lean * 0.55,
+      left.dx - width * 0.44 + lean * 0.35,
       shoulderY,
-      tip.dx - width * 0.42 + lean * 0.28,
+      waistL.dx - width * 0.26,
+      waistY - dy * 0.12,
+      waistL.dx,
+      waistL.dy,
+    );
+    path.cubicTo(
+      waistL.dx + lean * 0.20,
       neckY,
+      tip.dx - width * 0.24 + lean * 0.25,
+      tip.dy - dy * 0.08,
       tip.dx,
       tip.dy,
     );
     path.cubicTo(
-      tip.dx + width * 0.36 + lean * 0.14,
+      tip.dx + width * 0.22 + lean * 0.15,
+      tip.dy - dy * 0.08,
+      waistR.dx + lean * 0.12,
       neckY,
-      right.dx + width * 0.34 + lean * 0.30,
+      waistR.dx,
+      waistR.dy,
+    );
+    path.cubicTo(
+      waistR.dx + width * 0.28,
+      waistY - dy * 0.12,
+      right.dx + width * 0.42 + lean * 0.25,
       shoulderY,
       right.dx,
       right.dy,
     );
-    path.quadraticBezierTo(base.dx, base.dy + width * 0.34, left.dx, left.dy);
+    path.quadraticBezierTo(base.dx, base.dy + width * 0.36, left.dx, left.dy);
     path.close();
   }
 

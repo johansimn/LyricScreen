@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
+import '../../core/style_catalog.dart';
 import 'effect_stage.dart';
 import 'style_paint_utils.dart';
 
@@ -165,10 +166,17 @@ class _KintsugiLayoutKey {
   int get hashCode => Object.hash(lyrics, lineCount, firstText, width, height, textScale, fontName, preview);
 }
 
+class _KintsugiWordArt {
+  const _KintsugiWordArt({required this.veins, required this.feeders});
+  final List<List<Offset>> veins;
+  final List<List<Offset>> feeders;
+}
+
 class _KintsugiLayout {
   const _KintsugiLayout({
     required this.lines,
     required this.wordCracks,
+    required this.wordArt,
     required this.plateCracks,
     required this.fontSize,
     required this.lineHeight,
@@ -181,6 +189,7 @@ class _KintsugiLayout {
 
   final List<WrappedLyricLine> lines;
   final Map<int, List<List<_KintsugiCrack>>> wordCracks;
+  final Map<int, List<_KintsugiWordArt>> wordArt;
   final List<_KintsugiPlateCrack> plateCracks;
   final double fontSize, lineHeight, unit, firstStart, lastEnd;
   final String? fontFamily;
@@ -224,26 +233,59 @@ _KintsugiLayout _buildKintsugiLayout(EffectStageArgs args) {
   final H = args.canvas.height;
   final unit = math.max(math.min(W / 1512, H / 560), 0.18);
   final sizeScale = args.settings.textScale.clamp(0.65, 1.45).toDouble();
-  final fontSize = (58.0 * unit * sizeScale).clamp(14.0, 120.0).toDouble();
-  final lineHeight = fontSize * 1.16;
-  final maxWidth = W * (args.preview ? 0.78 : 0.72);
-  final family = args.settings.font.family;
+  final fontSize = (68.0 * unit * sizeScale).clamp(14.0, 128.0).toDouble();
+  final lineHeight = fontSize * 1.15;
+  final maxWidth = W * (args.preview ? 0.78 : 0.74);
+  final family = args.settings.font == LyricFontChoice.sfPro ? 'serif' : args.settings.font.family;
   final seed = _stableHash(args.lyrics.lines.map((l) => l.text).join('|'));
   final wrapped = wrapLyrics(
     args.lyrics,
     fontSize: fontSize,
     maxWidth: maxWidth,
     fontFamily: family,
-    weight: FontWeight.w800,
+    weight: FontWeight.w900,
   );
 
   final wordCracks = <int, List<List<_KintsugiCrack>>>{};
+  final wordArt = <int, List<_KintsugiWordArt>>{};
   for (final line in wrapped) {
     final byWord = <List<_KintsugiCrack>>[];
+    final artList = <_KintsugiWordArt>[];
     for (var wi = 0; wi < line.words.length; wi++) {
       final w = line.words[wi];
       final span = math.max(w.width, fontSize * 1.05);
       final cracks = <_KintsugiCrack>[];
+      final veins = <List<Offset>>[];
+      final feeders = <List<Offset>>[];
+      for (var k = 0; k < 7; k++) {
+        final h0 = hashUnit(line.index, wi, 71 + k, seed);
+        final h1 = hashUnit(line.index, wi, 81 + k, seed);
+        final h2 = hashUnit(line.index, wi, 91 + k, seed);
+        final sx = w.width * (0.04 + 0.92 * h0) - w.width * 0.5;
+        final sy = -fontSize * 0.52 + h1 * fontSize * 0.22;
+        final ex = w.width * clamp01(h0 + (h2 - 0.5) * 0.42) - w.width * 0.5;
+        final ey = fontSize * (0.36 + 0.22 * h2);
+        final mx1 = sx + (ex - sx) * 0.34 + (h1 - 0.5) * fontSize * 0.30;
+        final my1 = sy + (ey - sy) * 0.36 + (h2 - 0.5) * fontSize * 0.18;
+        final mx2 = sx + (ex - sx) * 0.68 - (h2 - 0.5) * fontSize * 0.26;
+        final my2 = sy + (ey - sy) * 0.68 + (h0 - 0.5) * fontSize * 0.18;
+        veins.add([Offset(sx, sy), Offset(mx1, my1), Offset(mx2, my2), Offset(ex, ey)]);
+        if (k < 2) {
+          final dirY = k.isEven ? -1.0 : 1.0;
+          var cx = sx;
+          var cy = dirY * fontSize * 0.44;
+          final fpts = <Offset>[Offset(cx, cy)];
+          for (var step = 1; step <= 4; step++) {
+            final j0 = hashUnit(line.index, wi * 13 + k, 9 + step, seed);
+            final j1 = hashUnit(line.index, wi * 17 + k, 29 + step, seed);
+            cx += (j0 - 0.5) * fontSize * 0.28;
+            cy += dirY * fontSize * (0.06 + 0.09 * j1);
+            fpts.add(Offset(cx, cy));
+          }
+          feeders.add(fpts);
+        }
+      }
+      artList.add(_KintsugiWordArt(veins: veins, feeders: feeders));
       for (var k = 0; k < 11; k++) {
         final a = hashUnit(line.index, wi, 100 + k, seed);
         final b = hashUnit(line.index, wi, 130 + k, seed);
@@ -286,6 +328,7 @@ _KintsugiLayout _buildKintsugiLayout(EffectStageArgs args) {
       byWord.add(cracks);
     }
     wordCracks[line.index] = byWord;
+    wordArt[line.index] = artList;
   }
 
   final plateCracks = <_KintsugiPlateCrack>[];
@@ -316,6 +359,7 @@ _KintsugiLayout _buildKintsugiLayout(EffectStageArgs args) {
   return _KintsugiLayout(
     lines: wrapped,
     wordCracks: wordCracks,
+    wordArt: wordArt,
     plateCracks: plateCracks,
     fontSize: fontSize,
     lineHeight: lineHeight,
@@ -666,23 +710,70 @@ class _KintsugiPainter extends CustomPainter {
     }
 
     final sparkPath = Path();
+    final leaveP = clamp01(st.leave * 1.18);
+    final shatterOut = reduce ? 0.0 : leaveP * leaveP * leaveP;
+    final lineWordArt = layout.wordArt[line.index];
     for (var wi = 0; wi < line.words.length; wi++) {
       final w = line.words[wi];
       final word = w.word;
       final text = word.display;
       if (text.isEmpty) continue;
       final age = t - word.start;
-      final appear = smoothstep(word.start - 0.30, word.start + 0.08, t);
+      final appear = smoothstep(word.start - 0.36, word.start + 0.06, t);
       if (appear <= 0.002) continue;
       final wc = Offset(cx + w.x + w.width / 2, rowTop + w.row * layout.lineHeight);
       final active = smoothstep(-0.08, 0.10, age) *
           (1 - smoothstep(math.max(word.end, word.start + 0.16) - 0.05,
               math.max(word.end, word.start + 0.16) + 0.26, t));
       final flare = math.max(0.0, math.exp(-math.max(age, 0.0) * 4.9) - 0.045) / 0.955;
+      final weldIn = smoothstep(-0.36, 0.04, age);
+      final split = (reduce ? 0.0 : (1 - weldIn)) + shatterOut * 1.45;
       final spring = _spring(age + 0.10).clamp(0.0, 1.24).toDouble();
       final scale = 0.56 + 0.44 * spring + 0.060 * flare + 0.025 * active;
       final started = smoothstep(-0.08, 0.04, age);
       final progress = age < -0.06 ? 0.0 : clamp01((t - word.start + 0.05) / math.max(word.end - word.start, 0.14));
+      final wordAlpha = presence * (0.58 + 0.42 * smoothstep(-0.28, 0.04, age));
+
+      // Deep ceramic fault chasm & molten gold solder racing straight from plate cracks into every word!
+      final art = lineWordArt != null && wi < lineWordArt.length ? lineWordArt[wi] : null;
+      if (art != null) {
+        final reach = clamp01(smoothstep(-0.42, 0.08, age)) * (1 - shatterOut * 0.4);
+        if (reach > 0.01) {
+          final feederPath = Path();
+          for (final pts in art.feeders) {
+            feederPath.addPath(
+              _partialPath([for (final pt in pts) Offset(wc.dx + pt.dx, wc.dy + pt.dy)], reach),
+              Offset.zero,
+            );
+          }
+          canvas.drawPath(
+            feederPath,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeCap = StrokeCap.round
+              ..strokeJoin = StrokeJoin.round
+              ..strokeWidth = math.max(1.2, fs * 0.032)
+              ..color = Colors.black.withValues(alpha: 0.65 * wordAlpha),
+          );
+          canvas.drawPath(
+            feederPath,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeCap = StrokeCap.round
+              ..strokeJoin = StrokeJoin.round
+              ..strokeWidth = math.max(0.7, fs * 0.018)
+              ..color = withA(pal.goldHot, (0.55 + 0.45 * flare) * wordAlpha),
+          );
+          canvas.drawPath(
+            feederPath,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeCap = StrokeCap.round
+              ..strokeWidth = math.max(0.35, fs * 0.008)
+              ..color = withA(pal.porcelain, (0.40 + 0.50 * flare) * wordAlpha),
+          );
+        }
+      }
 
       // Warm halo behind the active word.
       final haloR = math.max(w.width * 0.88, fs * 2.6);
@@ -706,36 +797,89 @@ class _KintsugiPainter extends CustomPainter {
       final rowCenterY = rowTop + w.row * layout.lineHeight;
       final baseStyle = TextStyle(
         fontSize: fs,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w900,
         fontFamily: layout.fontFamily,
         height: 1.0,
       );
       final unlitColor = mixColor(pal.porcelain, pal.ceramicDark, 0.22);
       final unlitA = (0.36 + 0.20 * started) * (1 - 0.25 * active) * presence * appear;
-      final tpUnlit = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: baseStyle.copyWith(
-            color: withA(unlitColor, unlitA),
-            shadows: [
-              Shadow(color: withA(const Color(0xFF000000), 0.50 * presence * appear), offset: Offset(0, fs * 0.048)),
-            ],
-          ),
-        ),
+      final tpMeasure = TextPainter(
+        text: TextSpan(text: text, style: baseStyle),
         textDirection: TextDirection.ltr,
         maxLines: 1,
       )..layout();
-      final origin = Offset(cx + w.x, rowCenterY - tpUnlit.height / 2);
+      final origin = Offset(cx + w.x, rowCenterY - tpMeasure.height / 2);
+      final glyphsH = tpMeasure.height;
+      tpMeasure.dispose();
 
       canvas.save();
       canvas.translate(wc.dx, wc.dy);
       canvas.scale(scale);
       canvas.translate(-wc.dx, -wc.dy);
 
-      if (progress <= 0.001) {
-        tpUnlit.paint(canvas, origin);
-      } else {
-        tpUnlit.paint(canvas, origin);
+      void paintWordText(TextStyle style, Offset offset) {
+        if (split > 0.008 && text.runes.length > 1) {
+          final runes = text.runes.toList();
+          var cursorX = offset.dx;
+          for (var li = 0; li < runes.length; li++) {
+            final ch = String.fromCharCode(runes[li]);
+            final tpChar = TextPainter(
+              text: TextSpan(text: ch, style: style),
+              textDirection: TextDirection.ltr,
+              maxLines: 1,
+            )..layout();
+            final a = hashUnit(line.index, wi * 31 + li, 0xA147, layout.seed);
+            final b = hashUnit(line.index, wi * 37 + li, 0xA148, layout.seed);
+            final c = hashUnit(line.index, wi * 41 + li, 0xA149, layout.seed);
+            final signY = (li + wi).isEven ? -1.0 : 1.0;
+            final dx = (a - 0.5) * fs * 0.04 * split;
+            final dy = signY * fs * (0.03 + 0.04 * b) * split;
+            final tilt = (c - 0.5) * 0.045 * split;
+            final chCenter = Offset(cursorX + tpChar.width * 0.5, offset.dy + tpChar.height * 0.5);
+            canvas.save();
+            canvas.translate(chCenter.dx + dx, chCenter.dy + dy);
+            canvas.rotate(tilt);
+            tpChar.paint(canvas, Offset(-tpChar.width * 0.5, -tpChar.height * 0.5));
+            canvas.restore();
+            cursorX += tpChar.width;
+            tpChar.dispose();
+          }
+        } else {
+          final tp = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+          )..layout();
+          tp.paint(canvas, offset);
+          tp.dispose();
+        }
+      }
+
+      // Stoneware relief contact drop shadow & crisp dark ceramic rim.
+      paintWordText(
+        baseStyle.copyWith(color: withA(const Color(0xFF38190C), 0.72 * wordAlpha)),
+        origin + Offset(0, fs * 0.045),
+      );
+      paintWordText(
+        baseStyle.copyWith(
+          foreground: Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = math.max(1.4, fs * 0.095)
+            ..strokeJoin = StrokeJoin.round
+            ..color = Colors.black.withValues(alpha: wordAlpha * 0.94),
+        ),
+        origin,
+      );
+
+      // Porcelain body + golden karaoke wipe + internal kintsugi gold fissures inside letters (`srcATop`).
+      final wordLayerBounds = Rect.fromCenter(
+        center: wc,
+        width: w.width + fs * 1.4,
+        height: glyphsH + fs * 1.4,
+      );
+      canvas.saveLayer(wordLayerBounds, Paint());
+      paintWordText(baseStyle.copyWith(color: withA(unlitColor, unlitA)), origin);
+      if (progress > 0.001) {
         final bloom = (0.18 + 0.36 * active + 0.34 * flare) * (0.86 + 0.22 * beat);
         final litStyle = baseStyle.copyWith(
           foreground: Paint()
@@ -749,31 +893,54 @@ class _KintsugiPainter extends CustomPainter {
                 withA(mixColor(pal.goldDeep, pal.highlight, 0.34), 0.99 * presence * appear),
               ],
               stops: const [0, 0.24, 0.55, 1],
-            ).createShader(Rect.fromLTWH(origin.dx, origin.dy, math.max(w.width, 1), tpUnlit.height)),
+            ).createShader(Rect.fromLTWH(origin.dx, origin.dy, math.max(w.width, 1), glyphsH)),
           shadows: [
-            Shadow(color: withA(const Color(0xFF000000), 0.50 * presence * appear), offset: Offset(0, fs * 0.048)),
             if (bloom > 0.02 && !reduce)
               Shadow(color: withA(pal.goldHot, math.min(1.0, bloom * presence * appear)), blurRadius: fs * 0.30),
             Shadow(color: withA(pal.goldWhite, (0.12 + 0.18 * active + 0.12 * beat + 0.20 * flare).clamp(0.0, 1.0) * presence), blurRadius: 1.2),
           ],
         );
-        final tpLit = TextPainter(
-          text: TextSpan(text: text, style: litStyle),
-          textDirection: TextDirection.ltr,
-          maxLines: 1,
-        )..layout();
         canvas.save();
         canvas.clipRect(Rect.fromLTWH(
           origin.dx - fs * 0.4,
-          origin.dy - fs * 0.4,
-          (w.width + fs * 0.4) * progress,
-          tpLit.height + fs * 0.8,
+          origin.dy - fs * 0.5,
+          (w.width + fs * 0.6) * progress,
+          glyphsH + fs,
         ));
-        tpLit.paint(canvas, origin);
+        paintWordText(litStyle, origin);
         canvas.restore();
-        tpLit.dispose();
       }
-      tpUnlit.dispose();
+      if (art != null) {
+        final internal = Path();
+        for (final pts in art.veins) {
+          if (pts.isEmpty) continue;
+          internal.moveTo(wc.dx + pts.first.dx, wc.dy + pts.first.dy);
+          for (var pi = 1; pi < pts.length; pi++) {
+            internal.lineTo(wc.dx + pts[pi].dx, wc.dy + pts[pi].dy);
+          }
+        }
+        canvas.drawPath(
+          internal,
+          Paint()
+            ..blendMode = BlendMode.srcATop
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..strokeWidth = math.max(1.2, fs * 0.045)
+            ..color = withA(pal.goldDeep, 0.94 * wordAlpha),
+        );
+        canvas.drawPath(
+          internal,
+          Paint()
+            ..blendMode = BlendMode.srcATop
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..strokeWidth = math.max(0.6, fs * 0.022)
+            ..color = withA(mixColor(pal.goldHot, pal.goldWhite, 0.42 * flare), wordAlpha),
+        );
+      }
+      canvas.restore();
       canvas.restore();
 
       // Gold sparks thrown off the crack birth.

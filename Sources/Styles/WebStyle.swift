@@ -71,9 +71,9 @@ struct WebStyle: LyricStyle {
             var rng = SeededRandom(env.seed, UInt64(li) + 1)
             let n = line.words.count
             let count = max(n, Int((immersive ? 15 : 10) * detail))
-            let base = -Double.pi / 2 + rng.range(-0.35, 0.35)
+            let base = -Double.pi / 2   // Lock word 0 cleanly to 12 o'clock (unmistakable clockwise start)
             let step = 2 * Double.pi / Double(count)
-            // Word k sits on spoke slot(k): spread evenly, silent strands fill the gaps.
+            // Word k sits clockwise on spoke slot(k); silent strands fill the gaps around it.
             let slots = (0..<n).map { Int((Double($0) * Double(count) / Double(n)).rounded(.down)) }
             var wordAt = [Int?](repeating: nil, count: count)
             for (k, s) in slots.enumerated() { wordAt[s] = k }
@@ -81,8 +81,10 @@ struct WebStyle: LyricStyle {
             let enter = line.start - 0.5
             var spokes: [Spoke] = []
             for j in 0..<count {
-                let angle = base + Double(j) * step + rng.range(-0.22, 0.22) * step
-                let length = radius * rng.range(0.82, 1.1)
+                let isWord = wordAt[j] != nil
+                let angleJitter = (isWord && wordAt[j] == 0) ? 0.0 : rng.range(isWord ? -0.10 : -0.22, isWord ? 0.10 : 0.22) * step
+                let angle = base + Double(j) * step + angleJitter
+                let length = radius * rng.range(0.84, 1.08)
                 let appear = wordAt[j].map { line.words[$0].start - Self.shoot } ?? (enter + 0.05 * Double(j))
                 let ringCount = max(5, Int((immersive ? 13 : 8) * detail))
                 let rungs = (0..<ringCount).map { m in
@@ -100,8 +102,8 @@ struct WebStyle: LyricStyle {
             let sizes = line.words.map { w -> CGSize in
                 let m = measure(w.text, ns); return CGSize(width: m.width, height: m.ascent + m.descent)
             }
-            let glyphs = line.words.map { Self.glyphPath($0.text, ns).path }
-            let glyphWidths = line.words.map { Self.glyphPath($0.text, ns).width }
+            let glyphs: [Path] = []
+            let glyphWidths: [Double] = []
             var dew: [Dew] = []
             // Dew sits where capture silk meets radial silk, plus a few beads along the radials.
             for j in 0..<count {
@@ -362,40 +364,66 @@ struct WebStyle: LyricStyle {
             }
         }
 
-        // 5. Words at the strand tips, aligned away from the hub so they never cross the web.
+        // 5. Words at the strand tips (clean obsidian backing + Constellation-style hero sizing:
+        //    newest word pops BIGGEST & brightest, earlier words shrink neatly clockwise around the web).
+        var wordDraws: [(tip: CGPoint, word: LyricWord, width: Double, scale: Double, alpha: Double, glow: Double, col: RGBA, isOrigin: Bool)] = []
         for s in spokes {
-            guard let k = s.word, t >= s.appear + shoot * 0.6 else { continue }
+            guard let k = s.word, t >= s.appear + shoot * 0.55 else { continue }
             let w = web.words[k]
             let d = dir(s.angle)
-            let rawTip = d * (s.length * grown(s) + p.fontSize * 0.55)
-            let half = min(env.canvas.width * 0.45, web.labelSizes[k].width / 2 + 10)
+            let age = t - w.start
+            let nextStart = k + 1 < web.words.count ? min(web.words[k + 1].start, web.exit) : web.exit
+            let handoffOut = k + 1 < web.words.count ? smoothstep(nextStart - 0.04, nextStart + 0.20, t) : 0.0
+            let isNewest = 1.0 - handoffOut
+            let pop = env.reduceMotion ? 1.0 : Ease.spring(max(0, age) + 0.08, response: 0.28, damping: 0.58)
+            let olderScale = max(0.62, 0.74 - 0.025 * Double(max(0, web.words.count - 1 - k)))
+            let dynScale = (isNewest * (1.36 * (0.76 + 0.24 * pop)) + handoffOut * olderScale)
+                .clamped(0.60, 1.44)
+
+            let rawTip = d * (s.length * grown(s) + p.fontSize * (0.58 + 0.22 * isNewest))
+            let labelW = Double(web.labelSizes[k].width)
+            let half = min(env.canvas.width * 0.44, labelW * dynScale * 0.52 + 12)
             let left = half - web.center.x
             let right = env.canvas.width - web.center.x - half
-            let top = max(env.topInset + p.fontSize, p.fontSize * 0.6) - web.center.y
-            let bottom = env.canvas.height - web.center.y - p.fontSize * 0.64
-            let tip = CGPoint(x: (rawTip.x + d.x * half * 0.52).clamped(left, right),
-                              y: (rawTip.y + d.y * p.fontSize * 0.26).clamped(top, bottom))
-            let appear = smoothstep(s.appear + shoot * 0.6, s.appear + shoot + 0.1, t)
-            // Lights up and lets go over a few frames instead of switching (colour and glow).
+            let vPad = p.fontSize * (0.68 + 0.24 * isNewest)
+            let top = max(env.topInset + vPad, vPad) - web.center.y
+            let bottom = env.canvas.height - web.center.y - vPad
+            let tip = CGPoint(x: (rawTip.x + d.x * half * 0.44).clamped(left, right),
+                              y: (rawTip.y + d.y * p.fontSize * 0.24).clamped(top, bottom))
+            let appear = smoothstep(s.appear + shoot * 0.55, s.appear + shoot + 0.08, t)
             let on = onset(w, t)
-            let glow = on * (1 - smoothstep(w.end, w.end + 0.15, t))
-            let col = c.text.mix(c.highlight, t < w.end ? 0.35 + 0.65 * on : 1 - smoothstep(w.end, w.end + 0.9, t))
+            let glow = on * isNewest
+            let col = c.text.mix(c.highlight, t < w.end ? 0.30 + 0.70 * on : 0.25 * isNewest)
+            wordDraws.append((tip: tip, word: w, width: labelW, scale: dynScale,
+                              alpha: appear * (0.66 + 0.34 * isNewest),
+                              glow: glow, col: col, isOrigin: k == 0))
+        }
+        for item in wordDraws.sorted(by: { $0.scale < $1.scale }) {
             var gt = g
-            gt.opacity = g.opacity * appear             // keep the web's own enter/exit fade
-            // A silk glyph outline behind the label: the web literally traces the letters.
-            if k < web.glyphs.count, web.glyphWidths[k] > 0 {
-                var silkGlyph = gt
-                silkGlyph.translateBy(x: tip.x - web.glyphWidths[k] / 2, y: tip.y + p.fontSize * 0.34)
-                silkGlyph.stroke(web.glyphs[k], with: .color(thread.alpha(0.16 + 0.24 * on).color), lineWidth: 0.62)
-                if glow > 0.01 {
-                    var hotGlyph = silkGlyph
-                    hotGlyph.addFilter(.shadow(color: c.highlight.alpha(0.5 * glow).color, radius: 3))
-                    hotGlyph.stroke(web.glyphs[k], with: .color(c.highlight.alpha(0.22 * glow).color), lineWidth: 0.8)
-                }
+            gt.opacity = g.opacity * item.alpha
+            // Subtle silk origin anchor dot on Word 0 so the clockwise start is crystal clear.
+            if item.isOrigin {
+                let originDot = CGPoint(x: item.tip.x, y: item.tip.y - p.fontSize * item.scale * 0.68)
+                gt.fill(Path(ellipseIn: CGRect(x: originDot.x - 3.5, y: originDot.y - 3.5, width: 7, height: 7)),
+                        with: .color(c.highlight.alpha(0.75 * item.alpha).color))
             }
-            gt.addFilter(.shadow(color: .black.opacity(0.83), radius: 2.2))
-            if glow > 0.01 { gt.addFilter(.shadow(color: c.highlight.alpha(0.72 * glow).color, radius: p.fontSize * 0.22)) }
-            gt.draw(Text(w.text).font(p.font).foregroundStyle(col.color), at: tip, anchor: .center)
+            // Dark radial contrast halo behind the word for effortless readability over cobwebs & nebula.
+            let scrimRx = max(p.fontSize * 1.55, item.width * 0.70) * item.scale
+            let scrimRy = p.fontSize * 0.74 * item.scale
+            var scrim = gt
+            scrim.translateBy(x: item.tip.x, y: item.tip.y)
+            scrim.scaleBy(x: scrimRx, y: scrimRy)
+            scrim.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
+                       with: .radialGradient(Gradient(colors: [.black.opacity(0.60), .clear]),
+                                             center: .zero, startRadius: 0.1, endRadius: 1))
+
+            gt.translateBy(x: item.tip.x, y: item.tip.y)
+            gt.scaleBy(x: item.scale, y: item.scale)
+            gt.addFilter(.shadow(color: .black.opacity(0.92), radius: 2.6, y: 1.5))
+            if item.glow > 0.01 {
+                gt.addFilter(.shadow(color: c.highlight.alpha(0.75 * item.glow).color, radius: p.fontSize * 0.24))
+            }
+            gt.draw(Text(item.word.text).font(p.font).foregroundStyle(item.col.color), at: .zero, anchor: .center)
         }
     }
 

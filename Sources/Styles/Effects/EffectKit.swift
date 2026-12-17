@@ -111,6 +111,8 @@ enum EffectBuilder {
         var dotPitch: Double?     // Dot Matrix / Stardust: dot spacing as a fraction of the font size
         var rounded = false       // SF Rounded Heavy (Neon tubes) instead of the chosen font
         var board = false         // Dot Matrix
+        var weight: NSFont.Weight = .bold
+        var postScriptFont: String? = nil
     }
 
     static func build(_ kind: EffectKind, _ tl: LyricsTimeline, env: StyleEnvironment, options o: Options,
@@ -119,9 +121,29 @@ enum EffectBuilder {
         let unit = max(min(W / 1512, H / 560, Double(env.maxContentScale)), 0.16)
         let fontSize = max(7, (o.baseSize * unit * Double(env.sizeScale)).rounded())
         let ns: NSFont = {
-            guard o.rounded else { return env.font.nsFont(size: fontSize) }
-            let heavy = NSFont.systemFont(ofSize: fontSize, weight: .heavy)
-            return heavy.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? heavy
+            if let ps = o.postScriptFont, env.font == .sfPro,
+               let custom = NSFont(name: ps, size: fontSize) {
+                return custom
+            }
+            if o.rounded {
+                let heavy = NSFont.systemFont(ofSize: fontSize, weight: o.weight == .bold ? .heavy : o.weight)
+                return heavy.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? heavy
+            }
+            if o.weight != .bold {
+                switch env.font {
+                case .sfPro:
+                    return .systemFont(ofSize: fontSize, weight: o.weight)
+                case .sfRounded:
+                    let f = NSFont.systemFont(ofSize: fontSize, weight: o.weight)
+                    return f.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? f
+                case .newYork:
+                    let f = NSFont.systemFont(ofSize: fontSize, weight: o.weight)
+                    return f.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? f
+                default:
+                    return env.font.nsFont(size: fontSize, bold: true)
+                }
+            }
+            return env.font.nsFont(size: fontSize)
         }()
         let ascent = Double(ns.ascender), descent = Double(-ns.descender)
         let space = measure(" ", ns).width

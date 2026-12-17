@@ -137,7 +137,8 @@ struct KintsugiStyle: LyricStyle {
         var fontEnv = env
         if fontEnv.font == .sfPro { fontEnv.font = .newYork }
         let layout = EffectBuilder.build(.aurora, tl, env: fontEnv,
-            options: .init(baseSize: env.surface == .fullScreen ? 90 : 74, wrap: 0.74, lineSpacing: 1.15), spans: { _ in [] })
+            options: .init(baseSize: env.surface == .fullScreen ? 96 : 80, wrap: 0.76, lineSpacing: 1.16,
+                           weight: .black), spans: { _ in [] })
         let fs = layout.fontSize
         var wordArt: [[WordArt]] = []
         wordArt.reserveCapacity(layout.lines.count)
@@ -151,32 +152,35 @@ struct KintsugiStyle: LyricStyle {
                     let signY = (li + wi) % 2 == 0 ? -1.0 : 1.0
                     return LetterShard(path: letter.path,
                                        dx: (a - 0.5) * fs * 0.04,
-                                       dy: signY * fs * (0.14 + 0.14 * b),
-                                       tilt: (c - 0.5) * 0.14)
+                                       dy: signY * fs * (0.03 + 0.04 * b),
+                                       tilt: (c - 0.5) * 0.045)
                 }
                 var cracks = Path(), feeder = Path()
-                let veinCount = env.lowPower ? 3 : 5
+                let veinCount = env.lowPower ? 4 : 7
                 for k in 0..<veinCount {
                     let (h0, h1, h2) = hash3(line.index, wi, k + 71, env.seed)
-                    let sx = w.width * (0.06 + 0.88 * h0)
-                    let sy = -fs * 0.50 + h1 * fs * 0.20
-                    let ex = w.width * clamp01(h0 + (h2 - 0.5) * 0.36)
-                    let ey = fs * (0.34 + 0.22 * h2)
-                    let mx = (sx + ex) * 0.5 + (h1 - 0.5) * fs * 0.28
-                    let my = (sy + ey) * 0.5 + (h2 - 0.5) * fs * 0.18
+                    let sx = w.width * (0.04 + 0.92 * h0)
+                    let sy = -fs * 0.52 + h1 * fs * 0.22
+                    let ex = w.width * clamp01(h0 + (h2 - 0.5) * 0.42)
+                    let ey = fs * (0.36 + 0.22 * h2)
+                    let mx1 = sx + (ex - sx) * 0.34 + (h1 - 0.5) * fs * 0.30
+                    let my1 = sy + (ey - sy) * 0.36 + (h2 - 0.5) * fs * 0.18
+                    let mx2 = sx + (ex - sx) * 0.68 - (h2 - 0.5) * fs * 0.26
+                    let my2 = sy + (ey - sy) * 0.68 + (h0 - 0.5) * fs * 0.18
                     cracks.move(to: CGPoint(x: sx, y: sy))
-                    cracks.addLine(to: CGPoint(x: mx, y: my))
+                    cracks.addLine(to: CGPoint(x: mx1, y: my1))
+                    cracks.addLine(to: CGPoint(x: mx2, y: my2))
                     cracks.addLine(to: CGPoint(x: ex, y: ey))
                     if k < 2 {
-                        // Organic gnarled hairline micro-crazing branching softly along adjacent glaze (not straight pins).
+                        // Delicate ceramic crazing wisps reaching seamlessly into neighboring plate glaze.
                         let dirY = k % 2 == 0 ? -1.0 : 1.0
                         var cx = sx
-                        var cy = dirY * fs * 0.42
+                        var cy = dirY * fs * 0.44
                         feeder.move(to: CGPoint(x: cx, y: cy))
                         for step in 1...4 {
                             let (j0, j1, _) = hash3(line.index, wi * 13 + k, step + 9, env.seed)
-                            cx += (j0 - 0.5) * fs * 0.26
-                            cy += dirY * fs * (0.05 + 0.08 * j1)
+                            cx += (j0 - 0.5) * fs * 0.28
+                            cy += dirY * fs * (0.06 + 0.09 * j1)
                             feeder.addLine(to: CGPoint(x: cx, y: cy))
                         }
                     }
@@ -300,21 +304,23 @@ struct KintsugiStyle: LyricStyle {
                     let weldIn = smoothstep(-0.36, 0.04, age)
                     let split = (env.reduceMotion ? 0 : (1 - weldIn)) + shatterOut * 1.45
                     let flash = Attack.light(age) * exp(-max(0, age) / 0.28)
-                    let litPorcelain = p.porcelain.mix(p.gold, 0.32 - 0.26 * flash)
-                    let unlitPorcelain = p.glaze.mix(p.porcelain, 0.66)
-                    let alpha = opacity * (0.58 + 0.42 * smoothstep(-0.28, 0.04, age))
+                    let litPorcelain = p.porcelain.mix(p.gold, 0.24 - 0.20 * flash)
+                    let unlitPorcelain = p.porcelain.mix(p.glaze, 0.36)
+                    let alpha = opacity * (0.72 + 0.28 * smoothstep(-0.28, 0.04, age))
                     guard alpha > 0.004 else { continue }
 
                     let art = i < lineWordArt.count ? lineWordArt[i] : nil
-                    // Molten gold feeder fractures race from surrounding plate cracks right into each word!
+                    // Deep ceramic fault chasm & molten gold solder racing straight from plate cracks into every word!
                     if let art {
-                        let reach = clamp01(smoothstep(-0.38, 0.08, age)) * (1 - shatterOut * 0.5)
+                        let reach = clamp01(smoothstep(-0.42, 0.08, age)) * (1 - shatterOut * 0.4)
                         if reach > 0.01 {
                             let feeder = art.feederCracks.offsetBy(dx: o.x, dy: o.y).trimmedPath(from: 0, to: reach)
+                            g.stroke(feeder, with: .color(black.alpha(0.65 * alpha).color),
+                                     style: StrokeStyle(lineWidth: max(1.2, fs * 0.032), lineCap: .round, lineJoin: .round))
                             g.stroke(feeder, with: .color(p.gold.alpha((0.55 + 0.45 * flash) * alpha).color),
-                                     style: StrokeStyle(lineWidth: max(0.8, fs * 0.026), lineCap: .round, lineJoin: .round))
-                            g.stroke(feeder, with: .color(p.porcelain.alpha(0.65 * flash * alpha).color),
-                                     style: StrokeStyle(lineWidth: max(0.4, fs * 0.011), lineCap: .round))
+                                     style: StrokeStyle(lineWidth: max(0.7, fs * 0.018), lineCap: .round, lineJoin: .round))
+                            g.stroke(feeder, with: .color(p.porcelain.alpha((0.40 + 0.50 * flash) * alpha).color),
+                                     style: StrokeStyle(lineWidth: max(0.35, fs * 0.008), lineCap: .round))
                         }
                     }
 
@@ -335,29 +341,38 @@ struct KintsugiStyle: LyricStyle {
                         composed = p.layout.glyphs(line, i, at: o)
                     }
 
-                    // Deep stoneware cavity border + contact depth.
-                    g.fill(composed.offsetBy(dx: 0, dy: fs * 0.045), with: .color(RGBA(0.22, 0.10, 0.045).alpha(0.75 * alpha).color))
-                    g.stroke(composed, with: .color(black.alpha(alpha * 0.94).color),
-                             style: StrokeStyle(lineWidth: fs * 0.098, lineJoin: .round))
+                    // Deep stoneware cavity border + contact depth matching the cracked background ceramic.
+                    g.fill(composed.offsetBy(dx: 0, dy: fs * 0.052), with: .color(RGBA(0.27, 0.125, 0.058).alpha(0.86 * alpha).color))
+                    g.stroke(composed, with: .color(black.alpha(alpha * 0.96).color),
+                             style: StrokeStyle(lineWidth: fs * 0.115, lineJoin: .round))
 
-                    // Glazed ceramic fill with glowing molten wipe across word.
+                    // Glazed ceramic fill with glowing molten gold wipe across word.
                     FX.wipe(&g, composed, x: o.x, width: w.width, progress: prog,
-                            unlit: unlitPorcelain.alpha(alpha * 0.90), lit: litPorcelain.alpha(alpha), feather: fs * 0.12)
+                            unlit: unlitPorcelain.alpha(alpha * 0.88), lit: litPorcelain.alpha(alpha), feather: fs * 0.12)
 
-                    // Gold kintsugi fissures running internally RIGHT THROUGH the letterforms!
+                    // Gold kintsugi fissures running internally RIGHT THROUGH the glazed letterforms!
                     if let art {
                         var inside = g
                         inside.clip(to: composed)
+                        // Glazed radial depth inside each ceramic letter so it shares the plate's kiln lustre.
+                        inside.fill(Path(CGRect(x: o.x - 4, y: o.y - fs * 0.65, width: w.width + 8, height: fs * 0.56)),
+                                    with: .linearGradient(Gradient(colors: [
+                                        p.porcelain.alpha((0.20 + 0.25 * flash) * alpha).color, .clear]),
+                                        startPoint: CGPoint(x: o.x, y: o.y - fs * 0.60), endPoint: CGPoint(x: o.x, y: o.y - fs * 0.05)))
                         let internalVeins = art.crackLines.offsetBy(dx: o.x, dy: o.y)
-                        inside.stroke(internalVeins, with: .color(p.honey.alpha(0.85 * alpha).color),
-                                      style: StrokeStyle(lineWidth: max(1.2, fs * 0.042), lineCap: .round, lineJoin: .round))
-                        let veinGlow = max(0.38, flash + prog * 0.45)
-                        inside.stroke(internalVeins, with: .color(p.gold.mix(p.porcelain, flash * 0.6).alpha(min(1, veinGlow * alpha)).color),
-                                      style: StrokeStyle(lineWidth: max(0.7, fs * 0.022), lineCap: .round, lineJoin: .round))
+                        inside.stroke(internalVeins, with: .color(black.alpha(0.75 * alpha).color),
+                                      style: StrokeStyle(lineWidth: max(1.8, fs * 0.068), lineCap: .round, lineJoin: .round))
+                        inside.stroke(internalVeins, with: .color(p.honey.alpha(0.92 * alpha).color),
+                                      style: StrokeStyle(lineWidth: max(1.3, fs * 0.048), lineCap: .round, lineJoin: .round))
+                        let veinGlow = max(0.55, flash + prog * 0.45)
+                        inside.stroke(internalVeins, with: .color(p.gold.mix(p.porcelain, flash * 0.68).alpha(min(1, veinGlow * alpha)).color),
+                                      style: StrokeStyle(lineWidth: max(0.85, fs * 0.028), lineCap: .round, lineJoin: .round))
                     }
 
-                    // Delicate brushed gold lacquer rim around the carved porcelain letters.
-                    g.stroke(composed, with: .color(p.gold.mix(p.porcelain, 0.35 * flash).alpha((0.36 + 0.48 * flash) * alpha).color),
+                    // Brushed 24k gold lacquer rim around the carved porcelain letters.
+                    g.stroke(composed, with: .color(p.honey.alpha(0.65 * alpha).color),
+                             style: StrokeStyle(lineWidth: max(0.9, fs * 0.032), lineJoin: .round))
+                    g.stroke(composed, with: .color(p.gold.mix(p.porcelain, 0.42 * flash).alpha((0.48 + 0.46 * flash) * alpha).color),
                              style: StrokeStyle(lineWidth: max(0.55, fs * 0.020), lineJoin: .round))
 
                     if !env.reduceMotion && flash > 0.03 {

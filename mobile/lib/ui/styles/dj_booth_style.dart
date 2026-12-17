@@ -310,17 +310,25 @@ class _DJBoothPainter extends CustomPainter {
     final rows = crowdPalette.rows;
     final tints = crowdPalette.tints;
     final crowdLight = crowdPalette.light;
-    final drive = math.min(energy, 1.6);
-    final jumpScale = (0.88 + 1.72 * drive) * (0.86 + 0.56 * hit);
+    final drive = math.min(energy, 1.35);
+    // Beat-gated club bounce: relaxed groove between beats, crisp upward punch on the beat & hits.
+    final beatTransient = math.max(
+      hit * 0.92,
+      math.pow(math.max(0.0, math.sin(beatPhase - 0.35)), 5.0).toDouble(),
+    );
+    final crowdBounce = (0.14 + 0.92 * beatTransient) * (0.65 + 0.55 * math.min(1.0, drive));
     for (final p in people) {
       // Rows 0..4 fill the floor behind the booth; row 5 is the foreground silhouette row.
       final isFront = p.row >= 5;
       if ((foreground > 0.5) != isFront) continue;
-      final jumpWave = math.pow(0.5 + 0.5 * math.sin(beatPhase + p.phase), 2.0).toDouble();
-      final bounce = math.pow(0.5 + 0.5 * math.sin(beatPhase * 2 + p.phase * 0.7), 3.0).toDouble();
-      final jump = motion * (jumpWave + 0.22 * bounce * math.min(drive, 1.3)) * p.amp * jumpScale;
-      final sway = motion * math.sin(beatPhase * 0.5 + p.phase * 1.8) * p.lean * (1.05 + 1.05 * drive);
-      final sideStep = motion * math.sin(beatPhase + p.phase * 2.3) * p.width * 0.14 * math.min(drive, 1.3);
+      final personalBeat = math.pow(math.max(0.0, math.sin(beatPhase + p.phase * 0.65 - 0.30)), 5.0).toDouble();
+      final grooveNod = 0.5 + 0.5 * math.sin(beatPhase * 0.5 + p.phase * 1.4);
+      final jump = motion *
+          (grooveNod * 0.12 + personalBeat * 0.88 * (0.45 + 0.75 * math.max(hit, beatTransient))) *
+          p.amp *
+          crowdBounce;
+      final sway = motion * math.sin(beatPhase * 0.5 + p.phase * 1.4) * p.lean * (0.42 + 0.52 * math.min(1.0, drive));
+      final sideStep = motion * math.sin(beatPhase * 0.5 + p.phase * 1.9) * p.width * 0.045 * math.min(drive, 1.0);
       final x = p.x + sway + sideStep;
       final baseY = p.baseY;
       final headY = baseY - p.height * 0.72 - jump;
@@ -337,22 +345,22 @@ class _DJBoothPainter extends CustomPainter {
       );
       final rim = withA(rimColor, (0.18 + 0.42 * hit + 0.28 * drive) * rowK);
       final armColor = mixColor(dark, rimColor, 0.16 + 0.26 * hit * rowK + 0.10 * drive);
-      // Raised arms: both arms pump higher than the head, echoing the beat with the crowd.
+      // Raised arms pocket smoothly between beats and stab higher on actual beats & drops.
       if (p.arms > 0) {
         for (var arm = 0; arm < p.arms; arm++) {
           final side = p.arms == 2 ? (arm == 0 ? -1.0 : 1.0) : (p.armPhase > 3.14 ? 1.0 : -1.0);
           final shoulder = Offset(x + side * bodyW * 0.43, headY + p.height * 0.19);
-          final pump = math.pow(0.5 + 0.5 * math.sin(beatPhase + p.phase + arm * 0.5 + 0.4), 1.6).toDouble();
+          final pump = 0.22 * grooveNod + 0.78 * personalBeat;
           final reach = p.height *
-              ((0.16 + 0.44 * pump * (0.55 + 1.10 * drive)) * (0.72 + 0.28 * motion) +
-                  (p.arms == 2 ? 0.05 : 0));
-          final wave = math.sin(beatPhase * 0.5 + p.armPhase + arm * 1.4) *
+              ((0.14 + 0.38 * pump * (0.45 + 0.90 * math.max(beatTransient, hit))) * (0.72 + 0.28 * motion) +
+                  (p.arms == 2 ? 0.04 : 0));
+          final wave = math.sin(beatPhase * 0.5 + p.armPhase + arm * 1.2) *
               p.width *
-              0.32 *
+              0.14 *
               p.armSway *
               motion *
-              (0.85 + 0.70 * drive);
-          final hand = Offset(x + side * bodyW * 0.68 + wave, headY - reach - (p.light ? p.height * 0.05 : 0) - jump * 0.16);
+              (0.55 + 0.45 * drive);
+          final hand = Offset(x + side * bodyW * 0.68 + wave, headY - reach - (p.light ? p.height * 0.05 : 0) - jump * 0.14);
           canvas.drawLine(
             shoulder,
             hand,
@@ -429,8 +437,8 @@ class _DJBoothPainter extends CustomPainter {
       }
       // Small bouncing phone lights for the row behind the booth.
       if (p.light && p.arms == 0) {
-        final glow = Offset(x + bodyW * 0.38, headY - p.height * (0.04 + 0.06 * jumpWave));
-        final flare = (0.66 + 0.34 * bounce) * (0.78 + 0.72 * drive);
+        final glow = Offset(x + bodyW * 0.38, headY - p.height * (0.04 + 0.06 * personalBeat));
+        final flare = (0.66 + 0.34 * grooveNod) * (0.78 + 0.72 * drive);
         canvas.drawCircle(glow, math.max(2.2, headR * 0.38), Paint()..color = withA(const Color(0xFFFFFBEF), 0.95));
         canvas.drawCircle(
           glow,
@@ -1033,13 +1041,13 @@ List<_CrowdPerson> _crowdFromCache(double w, double h, double quality, bool prev
 List<_CrowdPerson> _buildCrowdList(double w, double h, double quality, bool preview) {
   const seed = 1337;
   final rows = <_CrowdPerson>[];
-  const divis = [34.0, 39.0, 44.0, 50.0, 56.0, 63.0];
+  const divis = [36.0, 41.0, 47.0, 53.0, 60.0, 67.0];
   const baseRows = [0.48, 0.54, 0.60, 0.67, 0.75, 0.86];
   const heightRows = [0.215, 0.235, 0.255, 0.275, 0.295, 0.315];
-  const previewCap = 120;
+  const previewCap = 114;
   for (var row = 0; row < 6; row++) {
     final divisor = math.max(20.0, divis[row] * math.max(math.min(w / 1512, h / 560), 0.55));
-    final n = math.max(5, (w / divisor * quality).round());
+    final n = math.max(5, (w / divisor * quality * 0.95).round());
     for (var i = 0; i < n; i++) {
       if (preview && rows.length >= previewCap) break;
       final slot = i + (hashUnit(row * 31 + i, 1, 2, seed) - 0.5) * 0.84;

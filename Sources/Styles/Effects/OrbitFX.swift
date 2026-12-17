@@ -471,13 +471,14 @@ enum OrbitFX {
 
         if moonActive, sin(moonPhase) >= 0 { drawMoon() }
 
-        // The word label above its world: crisp at the front, smaller and softer in the distance.
+        // The word label above its world: crisp, shielded from sun glare, and legible in front.
         guard let shape = p.shape(it.line, it.k) else { return }
         let w = it.w
         let visW = shape.letters.last?.x1 ?? w.width
-        let sz = (0.55 + 0.50 * pow(near, 0.80)) * (it.current ? 1.04 : 0.97)
-        let alpha = (0.45 + 0.55 * pow(near, 0.75)) * vis * (it.current ? 1 : 0.85)
-        let labelY = min(p.H - fs * 0.6, max(fs * 0.55, pt.y - pr - fs * sz * 0.62))
+        let sz = (0.50 + 0.62 * pow(near, 0.82)) * (it.current ? 1.12 : 0.94)
+        let alpha = (0.14 + 0.86 * pow(near, 1.32)) * vis * (it.current ? 1.0 : 0.82)
+        guard alpha > 0.015 else { return }
+        let labelY = min(p.H - fs * 0.68, max(fs * 0.62, pt.y - pr - fs * sz * 0.68))
         let lc = CGPoint(x: pt.x, y: labelY)
         let T = CGAffineTransform(translationX: lc.x, y: lc.y)
             .scaledBy(x: sz, y: sz)
@@ -494,6 +495,27 @@ enum OrbitFX {
                 Gradient(colors: [pal.lit.alpha(0.32 * vis * near).color, pal.lit.alpha(0).color]),
                 startPoint: CGPoint(x: pt.x, y: pt.y), endPoint: CGPoint(x: lc.x, y: lc.y)),
                 lineWidth: max(0.45, 0.6 * u))
+        }
+        // Soft seamless deep-space contrast falloff behind foreground labels so solar flare never washes out letters.
+        if near > 0.45 {
+            let srX = max(visW * sz * 1.05, fs * 2.2)
+            let srY = fs * sz * 1.25
+            var veil = ctx
+            veil.translateBy(x: lc.x, y: lc.y)
+            veil.scaleBy(x: srX, y: srY)
+            veil.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(
+                Gradient(stops: [
+                    .init(color: RGBA(0.01, 0.01, 0.03, 0.34 * near * alpha).color, location: 0),
+                    .init(color: RGBA(0.01, 0.01, 0.03, 0.14 * near * alpha).color, location: 0.45),
+                    .init(color: RGBA(0.01, 0.01, 0.03, 0).color, location: 1),
+                ]), center: .zero, startRadius: 0, endRadius: 1))
+        }
+        let shadowOffset = max(0.8, fs * 0.042 * sz)
+        let shadowPath = shape.glyphs.applying(T).offsetBy(dx: 0, dy: shadowOffset)
+        ctx.fill(shadowPath, with: .color(RGBA(0, 0, 0, 0.65 * alpha).color))
+        if near > 0.55 {
+            ctx.stroke(shape.glyphs.applying(T), with: .color(RGBA(0.01, 0.01, 0.03, 0.50 * alpha).color),
+                       style: StrokeStyle(lineWidth: max(0.7, fs * 0.030 * sz), lineJoin: .round))
         }
         if age <= 0 {
             ctx.fill(shape.glyphs.applying(T), with: .color(pal.unlit.alpha(alpha).color))

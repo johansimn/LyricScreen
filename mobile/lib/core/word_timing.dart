@@ -426,3 +426,58 @@ class OnsetRefiner {
     return line.copyWith(words: words, timing: LineTiming.refined);
   }
 }
+
+/// Distributes plain/unsynced lyrics evenly across a song's duration so every visual style plays
+/// instead of falling back to static text. Matches macOS `LiveStage.fallbackEstimatedLines`.
+extension EstimatedLyricsPlayback on Lyrics {
+  Lyrics estimatedForPlayback({double? songDuration}) {
+    if (!isUnsynced || lines.isEmpty || lines.any((l) => l.words.isNotEmpty)) {
+      return this;
+    }
+    final cleanTexts = lines
+        .map((l) => l.text.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).join(' '))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (cleanTexts.isEmpty) return this;
+
+    final maxExplicit = lines.fold<double>(0.0, (m, l) => math.max(m, l.end));
+    final fallback = math.max(24.0, cleanTexts.length * 3.6);
+    final rawDur = (songDuration != null && songDuration.isFinite && songDuration > 0)
+        ? songDuration
+        : (estimatedDuration != null && estimatedDuration!.isFinite && estimatedDuration! > 0
+            ? estimatedDuration!
+            : (maxExplicit > 0 ? maxExplicit : fallback));
+    final duration = math.max(4.0, rawDur);
+    final intro = math.min(5.0, duration * 0.035);
+    final finish = duration - math.min(3.0, duration * 0.02);
+    final span = math.max(1.0, finish - intro);
+    final step = span / cleanTexts.length;
+    final estimator = WordTimingEstimator();
+    final estimated = <LyricLine>[];
+    for (var idx = 0; idx < cleanTexts.length; idx++) {
+      final lineText = cleanTexts[idx];
+      final start = intro + step * idx;
+      final end = idx + 1 < cleanTexts.length ? intro + step * (idx + 1) : finish;
+      final rawTokens = WordTimingEstimator.tokenize(lineText);
+      final tokens = rawTokens.isEmpty
+          ? [WordToken(text: lineText, weight: 1.0, pause: 0.0)]
+          : rawTokens;
+      final words = estimator.distribute(
+        tokens,
+        from: start,
+        to: end,
+        cap: double.infinity,
+        fraction: 0.97,
+        lastBonus: 1.5,
+      );
+      estimated.add(LyricLine(
+        start: start,
+        end: end,
+        text: lineText,
+        words: words,
+        timing: LineTiming.estimated,
+      ));
+    }
+    return Lyrics(lines: estimated, source: source, estimatedDuration: duration);
+  }
+}

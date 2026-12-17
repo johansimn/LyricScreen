@@ -178,9 +178,9 @@ int _slimeHash(String s) {
   return h;
 }
 
-const double _slimeEnterLead = 0.55;
-const double _slimeExitTail = 0.85;
-const double _slimeBpm = 118.0;
+const double _slimeEnterLead = 0.42;
+const double _slimeExitTail = 0.62;
+const double _slimeBpm = 116.0;
 
 _SlimeLayout _slimeLayoutFor(EffectStageArgs args) {
   final key = _SlimeKey(
@@ -500,19 +500,19 @@ class _SlimePainter extends CustomPainter {
     // 5. Background bubbles.
     _drawBubbles(canvas, W, H, u, t, pal, hit, reduce, lowPower, foreground: false);
 
-    // 6. Lyric words.
+    // 6. Lyric words rising from spawning slime splotches and melting back into slime.
     final lineHeight = fs * 1.18;
     final lineCY = H * 0.50;
     for (final line in layout.lines) {
-      if (t < line.enter - 0.55 || t > line.exit + _slimeExitTail + 0.10) continue;
-      final appear = smoothstep(line.enter, line.enter + 0.50, t);
+      if (t < line.enter - 0.55 || t > line.exit + _slimeExitTail + 0.12) continue;
+      final appear = smoothstep(line.enter, line.enter + 0.45, t);
       final leave = smoothstep(line.exit, line.exit + _slimeExitTail, t);
       final lineAlpha = appear * (1 - leave);
       if (lineAlpha <= 0.004) continue;
-      final rise = (1 - easeOutCubic(appear)) * lineHeight * 0.88 -
-          easeOutCubic(leave) * lineHeight * 0.88;
-      _drawLine(canvas, line, lineCY + rise, lineHeight, lineAlpha, fs, u, t, pal, motion, hit,
-          drive, reduce, lowPower);
+      final rise = (1 - easeOutCubic(appear)) * lineHeight * 1.38 -
+          easeOutCubic(leave) * lineHeight * 1.38;
+      _drawLine(canvas, line, lineCY + rise, lineHeight, lineAlpha, leave, fs, u, t, pal, motion,
+          hit, drive, reduce, lowPower);
     }
 
     // 7. Foreground bubbles.
@@ -739,8 +739,8 @@ class _SlimePainter extends CustomPainter {
       fontSize: fs,
       height: 1.04,
       fontFamily: args.settings.font.family,
-      fontWeight: FontWeight.w800,
-      letterSpacing: fs * 0.005,
+      fontWeight: FontWeight.w900,
+      letterSpacing: fs * 0.008,
       foreground: foreground,
       shadows: shadows,
     );
@@ -751,37 +751,226 @@ class _SlimePainter extends CustomPainter {
     )..layout();
   }
 
+  Path _fluidGlobPath(Offset center, double rx, double ry, double rot, int lobes, double t, double phase,
+      double wobbleAmp) {
+    final steps = math.max(18, lobes * 5);
+    final cosR = math.cos(rot), sinR = math.sin(rot);
+    final pts = <Offset>[];
+    for (var i = 0; i < steps; i++) {
+      final a = i / steps * math.pi * 2;
+      final wave = 1.0 +
+          math.sin(a * lobes + t * 2.4 + phase) * wobbleAmp +
+          math.cos(a * (lobes + 2) - t * 1.7 + phase * 1.4) * (wobbleAmp * 0.55);
+      final lx = math.cos(a) * rx * wave;
+      final ly = math.sin(a) * ry * wave;
+      pts.add(Offset(center.dx + lx * cosR - ly * sinR, center.dy + lx * sinR + ly * cosR));
+    }
+    final p = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 0; i < steps; i++) {
+      final cur = pts[i];
+      final nxt = pts[(i + 1) % steps];
+      final mid = Offset((cur.dx + nxt.dx) * 0.5, (cur.dy + nxt.dy) * 0.5);
+      p.quadraticBezierTo(cur.dx, cur.dy, mid.dx, mid.dy);
+    }
+    p.close();
+    return p;
+  }
+
   void _drawLine(Canvas canvas, _SlimeLine line, double lineCY, double lineHeight, double alpha,
-      double fs, double u, double t, _SlimePalette pal, double motion, double hit, double drive,
-      bool reduce, bool lowPower) {
-    for (final place in line.words) {
+      double lineLeave, double fs, double u, double t, _SlimePalette pal, double motion, double hit,
+      double drive, bool reduce, bool lowPower) {
+    final stageMelt = clamp01(lineLeave * 1.55);
+    for (var wi = 0; wi < line.words.length; wi++) {
+      final place = line.words[wi];
       final word = place.word;
       final age = t - word.start;
-      final enter = smoothstep(-0.42, 0.10, age);
+      final enter = smoothstep(-0.48, 0.14, age);
       if (enter <= 0.002) continue;
+      final melt = reduce ? lineLeave : clamp01(stageMelt - wi * 0.03);
+      final coag = easeOutCubic(enter);
+      final spawnSplotch = math.sin(clamp01((age + 0.50) / 0.68) * math.pi);
+      final meltSplotch = math.sin(melt * math.pi);
+      final splotchStrength = math.max(spawnSplotch * 1.08, meltSplotch * 1.15);
+
       final activeEnd = math.max(word.end, word.start + 0.16);
-      final active = smoothstep(-0.06, 0.10, age) * (1 - smoothstep(activeEnd - 0.05, activeEnd + 0.24, t));
-      final wordEnergy = smoothstep(0, 0.08, age) * math.exp(-math.max(age, 0.0) / 0.32);
-      final spring = _spring(age + 0.045);
-      final pop = 1 + 0.075 * active + 0.045 * hit * drive;
-      final baseScale = (0.62 + 0.38 * spring) * pop;
-      final scale = baseScale.clamp(0.42, 1.30).toDouble();
+      final active = smoothstep(-0.06, 0.10, age) *
+          (1 - smoothstep(activeEnd - 0.05, activeEnd + 0.24, t)) *
+          (1 - melt);
+      final wordEnergy =
+          smoothstep(0, 0.08, age) * math.exp(-math.max(age, 0.0) / 0.32) * (1 - melt);
+      final spring = _spring(age + 0.06);
+      final basePop = (0.62 + 0.38 * spring).clamp(0.38, 1.24).toDouble();
       final phase = place.index * 1.31 + line.index * 0.7;
       final stretch = reduce
           ? 0.0
-          : math.sin(t * 5.3 + phase) * (0.026 + 0.030 * active + 0.020 * hit * drive);
-      final bob = math.sin(t * 2.15 + place.index * 1.7 + line.index * 0.6) *
-          fs * 0.022 * (0.35 + 0.65 * drive) * (reduce ? 0.25 : 1.0);
-      final enterRot = (1 - smoothstep(-0.42, 0.28, age)) * -0.055;
+          : math.sin(t * 5.0 + phase) * (0.018 + 0.024 * active + 0.016 * hit * drive);
+      final coagX = 1.28 - 0.28 * coag + 0.32 * easeInOutCubic(melt);
+      final coagY = (0.58 + 0.42 * coag) * (1 - 0.28 * easeInOutCubic(melt));
+      final scaleX = (basePop * coagX * (1 + 0.042 * active + 0.025 * hit + stretch * 0.45))
+          .clamp(0.38, 1.30)
+          .toDouble();
+      final scaleY = (basePop * coagY * (1 + 0.105 * active + 0.045 * hit - stretch * 0.75))
+          .clamp(0.34, 1.26)
+          .toDouble();
+      final bob = math.sin(t * 2.1 + place.index * 1.65 + line.index * 0.6) *
+          fs *
+          0.018 *
+          (0.35 + 0.65 * drive) *
+          (reduce ? 0.2 : 1.0);
+      final gravityDrop = easeInOutCubic(melt) * fs * 0.86 - (1 - coag) * fs * 0.16;
+      final morphWidth = reduce ? 0.0 : ((1 - coag) * 0.56 + easeOutCubic(melt) * 0.52) * fs;
+      final enterRot = reduce ? 0.0 : (1 - smoothstep(-0.55, 0.24, age)) * -0.048;
       final wobbleRot = reduce
           ? 0.0
-          : math.sin(t * 2.45 + place.index * 1.9) * 0.017 * (0.35 + 0.65 * drive + 0.5 * active);
-      final wordAlpha = alpha * (0.34 + 0.66 * enter);
+          : math.sin(t * 2.3 + place.index * 1.8) * 0.014 * (0.35 + 0.65 * drive + 0.5 * active);
+      final wordAlpha = alpha * smoothstep(0.0, 0.35, enter) * (1 - easeInOutCubic(melt));
 
       final center = Offset(
         layout.width * 0.5 + place.x + place.width * 0.5,
-        lineCY + (place.row - (line.rows - 1) / 2) * lineHeight,
+        lineCY + (place.row - (line.rows - 1) / 2) * lineHeight + gravityDrop,
       );
+
+      // Per-letter slime spawn cocoons & elastic umbilical slime tethers pulling straight into forming letters!
+      final runeCount = math.max(1, word.display.trim().runes.length);
+      if (!reduce && (splotchStrength > 0.02 || melt > 0.04 || enter < 0.96)) {
+        final tetherGain = math.max(splotchStrength, math.max(1 - enter, melt));
+        final H = layout.height;
+        final spanW = math.max(place.width, fs * 0.8);
+        for (var li = 0; li < math.min(runeCount, 8); li++) {
+          final ha = hashUnit(wi, li, line.index + 53, 0x51A1C);
+          final hb = hashUnit(wi, li + 17, line.index + 59, 0x51A1C);
+          final frac = (li + 0.5) / math.min(runeCount, 8);
+          final lx = center.dx - spanW * 0.5 + spanW * frac;
+          final ly = center.dy + bob;
+          final podRx = math.max(spanW / runeCount * 0.82, fs * 0.34) * (0.45 + 0.62 * tetherGain);
+          final podRy = fs * (0.40 + 0.46 * tetherGain);
+          final anchorTop = ha < 0.5;
+          final anchorY = anchorTop ? H * 0.05 : H * 0.95;
+          final anchorX = lx + (hb - 0.5) * fs * 1.2;
+          final pull = anchorTop
+              ? clamp01(1 - enter * 0.92 + melt * 0.55)
+              : clamp01(melt * 0.95 + (1 - enter) * 0.85);
+          if (pull > 0.05 && !lowPower) {
+            final rootHalf = fs * (0.18 + 0.14 * hb) * pull;
+            final waistHalf = math.max(1.6, fs * 0.032 * pull);
+            final cupHalf = podRx * 0.48 * pull;
+            final sway = math.sin(t * 2.2 + ha * 6.28) * fs * 0.14 * motion;
+            final midY = (anchorY + ly) * 0.52;
+            final midX = (anchorX + lx) * 0.5 + sway;
+            final tendril = Path()
+              ..moveTo(anchorX - rootHalf, anchorY)
+              ..cubicTo(
+                anchorX - rootHalf * 0.35,
+                anchorY + (midY - anchorY) * 0.45,
+                midX - waistHalf,
+                midY,
+                lx - cupHalf,
+                ly,
+              )
+              ..lineTo(lx + cupHalf, ly)
+              ..cubicTo(
+                midX + waistHalf,
+                midY,
+                anchorX + rootHalf * 0.35,
+                anchorY + (midY - anchorY) * 0.45,
+                anchorX + rootHalf,
+                anchorY,
+              )
+              ..close();
+            canvas.drawPath(
+              tendril,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = math.max(1.0, fs * 0.035)
+                ..strokeJoin = StrokeJoin.round
+                ..color = _alpha(pal.gooDeep, 0.68 * alpha * pull),
+            );
+            canvas.drawPath(
+              tendril,
+              Paint()
+                ..shader = LinearGradient(
+                  colors: [
+                    _alpha(pal.gooA, 0.86 * alpha * pull),
+                    _alpha(mixColor(pal.gooLight, pal.gooA, 0.35), 0.92 * alpha * pull),
+                  ],
+                ).createShader(Rect.fromPoints(Offset(anchorX, anchorY), Offset(lx, ly))),
+            );
+          }
+          final pod = _fluidGlobPath(
+            Offset(lx, ly),
+            podRx,
+            podRy,
+            (hb - 0.5) * 0.4,
+            4,
+            t * 1.3,
+            li * 2.1 + wi,
+            0.22 * motion,
+          );
+          canvas.drawPath(
+            pod,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = math.max(1.0, fs * 0.03)
+              ..strokeJoin = StrokeJoin.round
+              ..color = _alpha(pal.gooDeep, 0.45 * tetherGain * alpha),
+          );
+          canvas.drawPath(
+            pod,
+            Paint()
+              ..shader = RadialGradient(
+                colors: [
+                  _alpha(mixColor(pal.gooLight, pal.gooA, 0.35), 0.66 * tetherGain * alpha),
+                  _alpha(pal.gooA, 0.56 * tetherGain * alpha),
+                  _alpha(pal.gooDeep, 0.18 * tetherGain * alpha),
+                ],
+              ).createShader(Rect.fromCircle(center: Offset(lx - podRx * 0.22, ly - podRy * 0.22), radius: math.max(podRx, podRy))),
+          );
+        }
+      }
+
+      // Per-word spawning / dissolving organic slime splotch directly behind & feeding the word!
+      if (splotchStrength > 0.02) {
+        final sRx = math.max(place.width * 0.64, fs * 0.92) * (0.58 + 0.52 * splotchStrength);
+        final sRy = fs * 0.72 * (0.52 + 0.58 * splotchStrength);
+        final splotch = _fluidGlobPath(
+          center,
+          sRx,
+          sRy,
+          ((wi % 3) - 1) * 0.14,
+          5,
+          t * 1.15,
+          wi * 1.9 + line.index * 0.7,
+          0.18 * motion,
+        );
+        canvas.drawPath(
+          splotch,
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..shader = RadialGradient(
+              colors: [
+                _alpha(pal.gooA, 0.32 * splotchStrength * alpha),
+                _alpha(pal.gooLight, 0.14 * splotchStrength * alpha),
+                Colors.transparent,
+              ],
+            ).createShader(Rect.fromCircle(center: center, radius: sRx * 1.1)),
+        );
+        canvas.drawPath(
+          splotch,
+          Paint()
+            ..shader = RadialGradient(
+              colors: [
+                _alpha(pal.gooLight, 0.42 * splotchStrength * alpha),
+                _alpha(pal.gooA, 0.34 * splotchStrength * alpha),
+                _alpha(pal.gooDeep, 0.08 * splotchStrength * alpha),
+              ],
+            ).createShader(Rect.fromCircle(
+              center: Offset(center.dx - sRx * 0.2, center.dy - sRy * 0.2),
+              radius: sRx * 1.05,
+            )),
+        );
+      }
+
+      if (wordAlpha <= 0.004) continue;
 
       final probe = _tp(word.display, fs, Paint()..color = Colors.white);
       final wordW = probe.width;
@@ -792,27 +981,52 @@ class _SlimePainter extends CustomPainter {
       canvas.save();
       canvas.translate(center.dx, center.dy + bob);
       canvas.rotate(enterRot + wobbleRot);
-      canvas.scale(scale * (1 + stretch), scale * (1 - stretch));
+      canvas.scale(scaleX, scaleY);
 
-      // Slime drips sagging from the bottom edge of the word.
+      final top = -wordH / 2;
+      final origin = Offset(-wordW / 2, top);
+
+      // Viscous gooey outer morph coat: wraps emerging/melting letters in liquid surface tension.
+      if (morphWidth > fs * 0.03) {
+        final morphAlpha = wordAlpha * clamp01(morphWidth / (fs * 0.26)) * 0.92;
+        final morphTp = _tp(
+          word.display,
+          fs,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = morphWidth
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                _alpha(_mix(pal.gooLight, pal.gooHot, 0.26), morphAlpha),
+                _alpha(pal.gooA, morphAlpha),
+                _alpha(pal.gooDeep, morphAlpha),
+              ],
+            ).createShader(Rect.fromLTWH(-wordW / 2, top, wordW, wordH)),
+        );
+        morphTp.paint(canvas, origin);
+        morphTp.dispose();
+      }
+
+      // Slime drips sagging from the bottom edge of the word (intensifying as it melts away).
       final dripN = lowPower ? 2 : 3;
       for (var k = 0; k < dripN; k++) {
         final h0 = hashUnit(place.index, k, line.index + 17, 0x511AE);
         final h1 = hashUnit(place.index + 7, k, line.index + 19, 0x511AE);
         final h2 = hashUnit(place.index + 13, k, line.index + 23, 0x511AE);
         final dx = (h0 - 0.5) * wordW * 0.80;
-        final dw = fs * (0.046 + 0.056 * h2);
+        final dw = fs * (0.046 + 0.056 * h2) * (1 + 0.65 * melt);
         final len = fs *
             (0.16 + 0.42 * h1) *
-            (0.46 + 0.54 * math.min(drive, 1.25) + 0.30 * hit + 0.16 * wordEnergy) *
+            (0.46 + 0.54 * math.min(drive, 1.25) + 0.30 * hit + 0.16 * wordEnergy + 2.1 * melt + 0.6 * (1 - enter)) *
             (reduce ? 0.36 : 1.0);
         _drawLocalDrip(canvas, dx, wordH * 0.30, len, dw, pal,
             wordAlpha * (0.72 + 0.24 * active),
             stretch * 4 + (reduce ? 0.0 : math.sin(t * 2.8 + h0 * 6.283) * 0.10));
       }
-
-      final top = -wordH / 2;
-      final origin = Offset(-wordW / 2, top);
 
       // Active glow behind the wet letters.
       if (active > 0.02 && !lowPower) {

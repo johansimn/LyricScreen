@@ -162,12 +162,12 @@ struct DJBoothStyle: LyricStyle {
         // screen down to the desk. Deterministic album-coloured poses, each person on the same
         // beat with a phase offset so the packed floor rolls and erupts as one living crowd.
         var rng = SeededRandom(env.seed, 0xD1B007)
-        let density = env.lowPower ? 0.74 : (full ? 1.0 : 0.98)
-        let divisors: [Double] = full ? [34, 39, 44, 50, 56, 63] : [37, 42, 48, 54, 60, 68]
+        let density = env.lowPower ? 0.70 : (full ? 0.95 : 0.93)
+        let divisors: [Double] = full ? [36, 41, 47, 53, 60, 67] : [39, 45, 51, 57, 64, 72]
         let baseRows: [Double] = full ? [0.36, 0.405, 0.455, 0.505, 0.56, 0.625] : [0.37, 0.42, 0.47, 0.525, 0.585, 0.65]
         let heightRows: [Double] = full ? [0.205, 0.222, 0.24, 0.26, 0.282, 0.305] : [0.215, 0.234, 0.254, 0.276, 0.30, 0.325]
         var people: [Person] = []
-        let previewCap = 132
+        let previewCap = 125
         for row in 0..<6 {
             let divisor = max(20, divisors[row] * max(u, 0.7))
             let n = max(8, Int(Double(W) / divisor * density))
@@ -337,7 +337,7 @@ struct DJBoothStyle: LyricStyle {
         drawLasers(&ctx, p, t: t, motion: motion, intensity: intensity)
         drawSpeakers(&ctx, p, top: top, availH: availH, deskTop: deskTop, screenRect: screenRect,
                      t: t, beat: beat, motion: motion)
-        drawCrowd(&ctx, p, t: t, beatPhase: beatPhase, hit: hit, energy: energy, motion: motion)
+        drawCrowd(&ctx, p, t: t, beatPhase: beatPhase, beat: beat, hit: hit, energy: energy, motion: motion, hasDynamics: env.dynamics != nil)
         drawConfetti(&ctx, p, t: t, motion: motion, screenRect: screenRect)
 
         // Foreground booth: DJ torso and head, desk, decks/mixer, then arms over the gear.
@@ -539,22 +539,27 @@ struct DJBoothStyle: LyricStyle {
     // MARK: - Crowd and confetti
 
     private static func drawCrowd(_ ctx: inout GraphicsContext, _ p: Prepared, t: Double,
-                                  beatPhase: Double, hit: Double, energy: Double, motion: Double) {
+                                  beatPhase: Double, beat: Double, hit: Double, energy: Double, motion: Double, hasDynamics: Bool) {
         let pal = p.palette
         // Six album-matched depth rows, precomputed in prepare so the draw loop does no mixing.
         let colors = p.crowdRows
         let tints = p.crowdTints
-        let drive = min(energy, 1.6)
-        let jumpScale = (0.88 + 1.72 * drive) * (0.86 + 0.56 * hit)
+        let drive = min(energy, 1.35)
+        // Beat-gated bounce: relaxed head-nod groove between beats, snapping sharply up only on the beat & drops.
+        let beatTransient = hasDynamics
+            ? min(1.35, hit * 1.15 + pow(max(0, beat), 2.0) * 0.50)
+            : pow(max(0, sin(beatPhase - 0.35)), 5.0)
+        let crowdBounce = (0.14 + 0.92 * max(beatTransient, hit * 0.85)) * (0.65 + 0.55 * min(1, drive))
         for person in p.people {
-            // Every person surfs the same beat, but word energy drives how high the floor
-            // erupts, how hard the arms stab and how brightly the rim lights catch them.
+            // Every person holds a cool pocket groove and jumps cleanly together on the beat.
             let h = person.height, w = person.width
-            let jumpWave = pow(0.5 + 0.5 * sin(beatPhase + person.phase), 2.0)
-            let doubleBounce = pow(0.5 + 0.5 * sin(beatPhase * 2.0 + person.phase * 0.7), 3.0)
-            let jump = (jumpWave + 0.22 * doubleBounce * min(drive, 1.3)) * person.amp * jumpScale * motion
-            let sway = sin(beatPhase * 0.5 + person.phase * 1.8) * person.lean * (1.05 + 1.05 * drive) * motion
-            let sideStep = sin(beatPhase + person.phase * 2.3) * w * 0.14 * min(drive, 1.3) * motion
+            let personalBeat = hasDynamics
+                ? max(0, beatTransient - abs(person.phase) * 0.18)
+                : pow(max(0, sin(beatPhase + person.phase * 0.65 - 0.30)), 5.0)
+            let grooveNod = 0.5 + 0.5 * sin(beatPhase * 0.5 + person.phase * 1.4)
+            let jump = (grooveNod * 0.12 + personalBeat * 0.88 * (0.45 + 0.75 * max(hit, beatTransient))) * person.amp * crowdBounce * motion
+            let sway = sin(beatPhase * 0.5 + person.phase * 1.4) * person.lean * (0.42 + 0.52 * min(1, drive)) * motion
+            let sideStep = sin(beatPhase * 0.5 + person.phase * 1.9) * w * 0.045 * min(drive, 1.0) * motion
             let top = person.baseY - jump
             let cx = person.x + sway + sideStep
             let headR = h * 0.160
@@ -594,18 +599,17 @@ struct DJBoothStyle: LyricStyle {
             ctx.stroke(body, with: .color(rimCol.alpha(rimA).color),
                        style: StrokeStyle(lineWidth: max(0.7, h * 0.018), lineCap: .round, lineJoin: .round))
 
-            // Raised arms, one or both, pumping harder as the lyric energy climbs. No temporary
-            // arrays: the side is computed per arm so dense crowds never allocate per person.
+            // Raised arms pocket smoothly between beats and stab upward on strong beats & drops.
             if person.arms > 0 {
                 for ai in 0..<person.arms {
                     let side: Double = person.arms == 2 ? (ai == 0 ? -1 : 1) : (person.armPhase > 3.14 ? -1 : 1)
                     let shoulder = CGPoint(x: cx + side * w * 0.43, y: shoulderY + h * 0.04)
-                    let pump = pow(0.5 + 0.5 * sin(beatPhase + person.phase + Double(ai) * 0.5 + 0.4), 1.6)
-                    let reach = (0.16 + 0.44 * pump * (0.55 + 1.10 * drive)) * (0.72 + 0.28 * motion)
-                        + (person.arms == 2 ? 0.05 : 0)
-                    let handY = top - h * reach - (person.light ? h * 0.05 : 0) - jump * 0.16
-                    let wave = sin(beatPhase * 0.5 + person.armPhase + Double(ai) * 1.4)
-                        * w * 0.32 * person.armSway * (0.85 + 0.70 * drive) * motion
+                    let pump = 0.22 * grooveNod + 0.78 * personalBeat
+                    let reach = (0.14 + 0.38 * pump * (0.45 + 0.90 * max(beatTransient, hit))) * (0.72 + 0.28 * motion)
+                        + (person.arms == 2 ? 0.04 : 0)
+                    let handY = top - h * reach - (person.light ? h * 0.05 : 0) - jump * 0.14
+                    let wave = sin(beatPhase * 0.5 + person.armPhase + Double(ai) * 1.2)
+                        * w * 0.14 * person.armSway * (0.55 + 0.45 * drive) * motion
                     let hand = CGPoint(x: cx + side * (w * 0.68 + wave), y: handY)
                     let control = CGPoint(x: cx + side * (w * 0.66 + wave * 0.4), y: top + headR * 0.48)
                     var arm = Path()

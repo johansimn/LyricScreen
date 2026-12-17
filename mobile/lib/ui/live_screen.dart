@@ -65,7 +65,7 @@ class _LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateM
     final t = c.lyrics.timing;
     final source = c.lyrics.source.isEmpty ? 'Demo' : c.lyrics.source;
     if (c.lyrics.isInstrumental) return '$source · instrumental';
-    if (c.lyrics.isUnsynced) return '$source · text only';
+    if (c.lyrics.isUnsynced) return '$source · estimated timing';
     return '$source · ${t == LyricTiming.word ? 'word sync' : 'line sync'}${c.lyrics.lines.any((l) => l.timing == LineTiming.estimated || l.timing == LineTiming.refined) ? ' · estimated words' : ''}';
   }
 
@@ -131,6 +131,7 @@ class _LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateM
                         colors: controller.colors,
                         albumBackground: controller.albumBackground,
                         settings: settings,
+                        duration: duration,
                       ),
                     ),
                   ),

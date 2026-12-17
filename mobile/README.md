@@ -11,18 +11,21 @@ connection.
 ## What works
 
 - **Word-by-word lyrics.** Each word lights as the song clock reaches it. Line-timed lyrics get
-  local word timing from syllables, punctuation and local pace; plain lyrics stay as a readable page.
+  local word timing from syllables, punctuation and local pace; plain lyrics distribute across the
+  song so every effect still runs cleanly.
 - **All 40 styles** in the same order, families, titles, descriptions and signature backdrops as
   the Mac version: Kinetic Type, Motion Scenes, Phone Screens, Visualizers and Showpieces, with a
-  filterable gallery and live previews. The eleven Showpieces are Construction, Snakes, Hyperspace,
+  filterable gallery and live previews. The eleven Showpieces are Construction, Cables, Hyperspace,
   Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass; Constellation, Web,
-  Dot Matrix, Stardust, Ink, Aurora and Orbit also use dedicated upper-tier renderers.
-- **DJ Booth, Darts, Slime, Kintsugi and Stained Glass** match the Mac Showpieces: DJ Booth puts
-  the lyrics on a backlit booth screen above a live DJ, decks, speakers, lasers and a big
-  album-coloured jumping crowd; Darts prints each line along the barrel of a giant steel-tip dart;
-  Slime oozes glossy album-coloured goo and bubbles around wet lyric letters; Kintsugi cracks a
-  ceramic plate with molten gold as words pop in; Stained Glass lights a backlit rose window shard
-  by shard.
+  Departures, Stardust, Ink, Aurora and Orbit also use dedicated upper-tier renderers.
+- **Cables, DJ Booth, Darts, Slime, Kintsugi and Stained Glass** match the Mac Showpieces: Cables
+  stacks dense industrial cable strata that bow and part into negative-space cutouts shaped directly
+  into the glowing words; DJ Booth puts the lyrics on a backlit booth screen above a live DJ, decks,
+  speakers, lasers and a big album-coloured jumping crowd; Darts throws word darts onto an angled
+  board with every line's final word hitting the bullseye; Slime spawns and melts gooey typography out
+  of organic slime splotches; Kintsugi welds vertically fractured serif porcelain shards inlaid with
+  molten gold fissures; Stained Glass shines focused cathedral sunbeams across faceted mosaic jewel
+  letters.
 - **Performance and updates.** Frame-rate presets from 30 fps to 480 fps or Infinite, resolution
   presets from 360p to 8K, and a built-in GitHub updater.
 - **LRCLIB search.** Search by song or artist, see word/line/text timing badges, and tap a result to
@@ -55,7 +58,7 @@ iOS versions are standalone lyric players and LRCLIB browsers.
 
 ## Status
 
-- **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (93 tests
+- **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (94 tests
   including a chaos pass over all 40 styles plus the new Showpiece stages at preview and phone
   sizes and reduce motion).
 - **Android:** the v1.1.24 release APK is built from this tree and attached to the GitHub release.
@@ -98,7 +101,7 @@ flutter build linux --release        # Linux (run on Linux with GTK 3 dev packag
 - `test/style_catalog_test.dart` — all 40 styles, five families, blurbs and backdrops.
 - `test/effects/` — dedicated widget tests for the effects: Construction, Cables, Hyperspace,
   Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi, Stained Glass, Constellation, Web,
-  Dot Matrix, Stardust, Ink, Aurora and Orbit.
+  Departures, Stardust, Ink, Aurora and Orbit.
 - `test/widget_test.dart` — live stage, style gallery, settings, quality persistence, search flow,
   error/retry, all 40 styles render, and settings persistence.
 

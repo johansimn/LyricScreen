@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
+import '../../core/style_catalog.dart';
 import '../color_utils.dart';
 import 'effect_stage.dart';
 import 'style_paint_utils.dart';
@@ -123,9 +124,9 @@ final Map<String, _StainedLayout> _stainedLayoutCache = <String, _StainedLayout>
 double _stainedFontSize(EffectStageArgs args) {
   final w = args.canvas.width;
   final h = args.canvas.height;
-  final base = args.preview ? math.min(w * 0.105, h * 0.22) : math.min(w * 0.100, h * 0.20);
+  final base = args.preview ? math.min(w * 0.112, h * 0.23) : math.min(w * 0.108, h * 0.22);
   final scaled = base * (args.preview ? 1.0 : args.settings.textScale);
-  return scaled.clamp(14.0, 96.0).toDouble();
+  return scaled.clamp(14.0, 102.0).toDouble();
 }
 
 _StainedLayout _layoutFor(EffectStageArgs args) {
@@ -144,12 +145,13 @@ _StainedLayout _layoutFor(EffectStageArgs args) {
   final radius = math.sqrt(dx * dx + dy * dy) * 1.06;
   final lineHeight = fs * 1.18;
 
+  final stainedFamily = args.settings.font == LyricFontChoice.sfPro ? 'serif' : args.settings.font.family;
   final wrappedLines = wrapLyrics(
     args.lyrics,
     fontSize: fs,
-    maxWidth: w * 0.72,
-    fontFamily: args.settings.font.family,
-    weight: FontWeight.w700,
+    maxWidth: w * 0.76,
+    fontFamily: stainedFamily,
+    weight: FontWeight.w900,
   );
   final lines = <_StainedLine>[];
   for (var i = 0; i < wrappedLines.length; i++) {
@@ -681,8 +683,38 @@ class _StainedGlassPainter extends CustomPainter {
         ).createShader(Rect.fromCircle(center: layout.center, radius: vignetteR)),
     );
 
-    // 7. Words in embossed leaded glass.
+    // 7. Focused cathedral sunbeams aiming from the rose heart onto active lit words.
+    for (final l in allLights) {
+      if ((l.active <= 0.04 && l.burst <= 0.04) || l.presence <= 0.01) continue;
+      final s = math.min(1.0, l.active * 0.22 + l.burst * 0.30) * l.presence;
+      final dx = l.center.dx - layout.center.dx;
+      final dy = l.center.dy - layout.center.dy;
+      final dist = math.sqrt(dx * dx + dy * dy);
+      final baseAng = math.atan2(dy, dx);
+      final span = (l.width / math.max(40.0, dist + 120.0)).clamp(0.22, 0.55).toDouble();
+      final len = math.max(dist + layout.fontSize * 3.5, layout.radius * 0.85);
+      final cone = Path()
+        ..moveTo(layout.center.dx, layout.center.dy)
+        ..lineTo(layout.center.dx + math.cos(baseAng - span) * len, layout.center.dy + math.sin(baseAng - span) * len)
+        ..lineTo(layout.center.dx + math.cos(baseAng + span) * len, layout.center.dy + math.sin(baseAng + span) * len)
+        ..close();
+      canvas.drawPath(
+        cone,
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..shader = RadialGradient(
+            colors: [
+              _alpha(_mix(pal.gold, pal.white, 0.35), math.min(1.0, s * 0.54)),
+              _alpha(pal.primary, math.min(1.0, s * 0.28)),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromCircle(center: layout.center, radius: len)),
+      );
+    }
+
+    // 8. Words crafted out of faceted backlit cathedral stained glass & soldered lead cames.
     final fs = layout.fontSize;
+    final wordFontFamily = args.settings.font == LyricFontChoice.sfPro ? 'serif' : args.settings.font.family;
     final unlitInk = _mix(_mix(pal.light, pal.primary, 0.20), pal.white, 0.36);
     final litColor = _mix(_mix(pal.primary, pal.white, 0.76), pal.gold, 0.18);
 
@@ -697,15 +729,15 @@ class _StainedGlassPainter extends CustomPainter {
         minX = math.min(minX, w.x);
         maxX = math.max(maxX, w.x + w.width);
       }
-      final blockW = math.max((maxX - minX) * 0.72, fs * 5.2);
+      final blockW = math.max((maxX - minX) * 0.80, fs * 5.4);
       final blockCenter = Offset(W * 0.5, cy + v.shift);
-      final scrimRect = Rect.fromCenter(center: blockCenter, width: blockW * 2, height: fs * 3.7);
+      final scrimRect = Rect.fromCenter(center: blockCenter, width: blockW * 2, height: fs * 4.0);
       canvas.drawOval(
         scrimRect,
         Paint()
           ..shader = RadialGradient(colors: [
-            _alpha(pal.deep, 0.62 * presence),
-            _alpha(pal.deep, 0.32 * presence),
+            _alpha(pal.deep, 0.76 * presence),
+            _alpha(pal.deep, 0.38 * presence),
             _alpha(pal.deep, 0),
           ]).createShader(Rect.fromCircle(center: blockCenter, radius: blockW)),
       );
@@ -743,8 +775,8 @@ class _StainedGlassPainter extends CustomPainter {
               style: TextStyle(
                 fontSize: fs,
                 height: height,
-                fontFamily: args.settings.font.family,
-                fontWeight: FontWeight.w700,
+                fontFamily: wordFontFamily,
+                fontWeight: FontWeight.w900,
                 color: foreground == null ? color : null,
                 foreground: foreground,
               ),
@@ -779,11 +811,89 @@ class _StainedGlassPainter extends CustomPainter {
             ..color = _alpha(pal.deep, 0.96 * alpha),
         );
         outlineTp.paint(canvas, Offset(left, top));
-        unlitTp.paint(canvas, Offset(left, top));
+        // Faceted mosaic stained-glass interior & internal soldered lead cames masked to glyph shapes!
+        final halfH = wordH * 0.54;
+        final paneCount = math.max(3, display.length);
+        final sliceW = wordW / paneCount;
+        final wordLayerBounds = Rect.fromLTWH(left - fs * 0.4, top - fs * 0.3, wordW + fs * 0.8, wordH + fs * 0.6);
+        final leadCamePath = Path();
+        canvas.saveLayer(wordLayerBounds, Paint());
+        final maskTp = tp(color: Colors.white.withValues(alpha: alpha));
+        maskTp.paint(canvas, Offset(left, top));
+        for (var pi = 0; pi < paneCount; pi++) {
+          final px0 = left + pi * sliceW - fs * 0.03;
+          final px1 = left + (pi + 1) * sliceW + fs * 0.03;
+          final ha = hashUnit(l.lineIndex, l.wordIndex * 29 + pi, 0x91A5, _glassSeed);
+          final hb = hashUnit(l.lineIndex, l.wordIndex * 31 + pi, 0x91A6, _glassSeed);
+          final hc = hashUnit(l.lineIndex, l.wordIndex * 37 + pi, 0x91A7, _glassSeed);
+          final midX = px0 + (px1 - px0) * (0.36 + 0.28 * ha);
+          final midY = l.center.dy + (hb - 0.5) * halfH * 0.52;
+          final apex = Offset(midX + (hc - 0.5) * (px1 - px0) * 0.26, l.center.dy - halfH);
+          final nadir = Offset(midX - (hc - 0.5) * (px1 - px0) * 0.26, l.center.dy + halfH);
+          final leftShoulder = Offset(px0, midY - halfH * (0.28 + 0.16 * ha));
+          final rightShoulder = Offset(px1, midY - halfH * (0.22 + 0.16 * hc));
+          final leftKnee = Offset(px0, midY + halfH * (0.26 + 0.14 * hb));
+          final rightKnee = Offset(px1, midY + halfH * (0.22 + 0.16 * ha));
+          final tlC = Offset(px0, l.center.dy - halfH);
+          final trC = Offset(px1, l.center.dy - halfH);
+          final blC = Offset(px0, l.center.dy + halfH);
+          final brC = Offset(px1, l.center.dy + halfH);
+          final centerPt = Offset(midX, midY);
+          leadCamePath
+            ..moveTo(tlC.dx, tlC.dy)
+            ..lineTo(leftShoulder.dx, leftShoulder.dy)
+            ..moveTo(apex.dx, apex.dy)
+            ..lineTo(leftShoulder.dx, leftShoulder.dy)
+            ..lineTo(rightKnee.dx, rightKnee.dy)
+            ..lineTo(nadir.dx, nadir.dy)
+            ..moveTo(apex.dx, apex.dy)
+            ..lineTo(centerPt.dx, centerPt.dy)
+            ..lineTo(nadir.dx, nadir.dy)
+            ..moveTo(rightShoulder.dx, rightShoulder.dy)
+            ..lineTo(leftKnee.dx, leftKnee.dy);
+          final facets = <List<Offset>>[
+            [tlC, apex, leftShoulder],
+            [apex, centerPt, leftShoulder],
+            [apex, trC, rightShoulder],
+            [apex, rightShoulder, centerPt],
+            [leftShoulder, centerPt, leftKnee],
+            [rightShoulder, rightKnee, centerPt],
+            [leftKnee, centerPt, nadir, blC],
+            [centerPt, rightKnee, brC, nadir],
+          ];
+          final paneCenter = (pi + 0.5) / paneCount;
+          final cellLit = on * clamp01((l.progress * 1.18 - paneCenter * 0.52 + 0.14) / 0.42);
+          for (var qi = 0; qi < facets.length; qi++) {
+            final pts = facets[qi];
+            final qp = Path()..moveTo(pts[0].dx, pts[0].dy);
+            for (final pt in pts.skip(1)) {
+              qp.lineTo(pt.dx, pt.dy);
+            }
+            qp.close();
+            final jewel = pal.jewels[(l.wordIndex + pi * 2 + qi * 3) % pal.jewels.length];
+            final tone = 0.40 + 0.60 * ((ha + hb + qi * 0.21) % 1.0);
+            final dormant = _mix(_mix(jewel, pal.white, 0.30 + 0.16 * tone), pal.deep, 0.16);
+            final sunLit = _mix(_mix(jewel, pal.white, 0.62 * tone + 0.18 * l.active), pal.gold, 0.22 * l.burst);
+            final col = _mix(dormant, sunLit, math.min(1.0, 0.18 * on + 0.82 * cellLit));
+            canvas.drawPath(qp, Paint()..blendMode = BlendMode.srcATop..color = _alpha(col, alpha));
+          }
+        }
+        canvas.drawPath(
+          leadCamePath,
+          Paint()
+            ..blendMode = BlendMode.srcATop
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = math.max(0.8, fs * 0.032)
+            ..color = _alpha(pal.deep, 0.88 * alpha),
+        );
+        canvas.restore();
+
+        final baseWashTp = tp(color: _alpha(unlitInk, 0.12 * alpha));
+        baseWashTp.paint(canvas, Offset(left, top));
         final leadStroke = tp(
           foreground: Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = math.max(1.3, fs * 0.070)
+            ..strokeWidth = math.max(1.3, fs * 0.068)
             ..strokeJoin = StrokeJoin.round
             ..color = _alpha(pal.deep, 0.94 * alpha),
         );
@@ -802,20 +912,18 @@ class _StainedGlassPainter extends CustomPainter {
           ));
           final glowTp = tp(
             foreground: Paint()
-              ..color = _alpha(lit, math.min(1.0, 0.50 * l.heat + 0.62 * l.burst + 0.30 * l.active) * alpha)
-              ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(2.0, fs * 0.20)),
+              ..color = _alpha(lit, math.min(1.0, 0.44 * l.heat + 0.56 * l.burst + 0.28 * l.active) * alpha)
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(2.0, fs * 0.18)),
           );
           glowTp.paint(canvas, Offset(left, top));
-          final litTp = tp(color: _alpha(_mix(lit, pal.white, 0.16 * l.active + 0.10 * l.burst), math.min(1.0, alpha * 1.04)));
-          litTp.paint(canvas, Offset(left, top));
           final bevelTp = tp(
             foreground: Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = math.max(0.55, fs * 0.026)
               ..strokeJoin = StrokeJoin.round
               ..color = _alpha(
-                _mix(lit, pal.white, 0.35),
-                (0.22 + 0.40 * l.active + 0.32 * l.burst) * alpha,
+                _mix(lit, pal.white, 0.42),
+                (0.28 + 0.44 * l.active + 0.34 * l.burst) * alpha,
               ),
           );
           bevelTp.paint(canvas, Offset(left, top));

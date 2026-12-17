@@ -117,15 +117,15 @@ struct StainedGlassStyle: LyricStyle {
         let radius = sqrt(dx * dx + dy * dy) * 1.06
         let palette = Palette(env)
 
-        // Sculpted Roman serif words rendered directly as backlit leaded stained-glass mosaics.
+        // Sculpted heavy Roman serif cathedral typography built from diagonal jewel-cut stained glass.
         var fontEnv = env
         if fontEnv.font == .sfPro { fontEnv.font = .newYork }
-        let base: Double = full ? 92 : 76
+        let base: Double = full ? 98 : 82
         let layout = EffectBuilder.build(.aurora, tl, env: fontEnv,
-                                         options: .init(baseSize: base, wrap: 0.74, lineSpacing: 1.16),
+                                         options: .init(baseSize: base, wrap: 0.76, lineSpacing: 1.18, weight: .black),
                                          spans: { _ in [] })
 
-        // Build per-word stained-glass triangular/diamond mosaic cells + internal lead cames.
+        // Build per-word Gothic diamond & lancet mosaic cells + diagonal leaded cames.
         let fsLayout = layout.fontSize
         var wordMosaics: [[WordMosaic]] = []
         wordMosaics.reserveCapacity(layout.lines.count)
@@ -137,7 +137,7 @@ struct StainedGlassStyle: LyricStyle {
                 var panes: [MosaicPane] = []
                 var leads = Path()
                 let totalW = max(1, w.width)
-                let halfH = fsLayout * 0.56
+                let halfH = fsLayout * 0.58
                 let letters = shape?.letters ?? []
                 if letters.isEmpty {
                     var fullQuad = Path()
@@ -148,24 +148,31 @@ struct StainedGlassStyle: LyricStyle {
                         let x0 = letter.x0 - fsLayout * 0.04
                         let x1 = letter.x1 + fsLayout * 0.04
                         let (ha, hb, hc) = hash3(line.index, wi * 29 + li, 0x91A5, env.seed)
-                        let midX = x0 + (x1 - x0) * (0.38 + 0.24 * ha)
-                        let midY = (hb - 0.5) * halfH * 0.55
-                        let topPt = CGPoint(x: midX + (hc - 0.5) * (x1 - x0) * 0.22, y: -halfH)
-                        let botPt = CGPoint(x: midX - (hc - 0.5) * (x1 - x0) * 0.22, y: halfH)
-                        let leftMid = CGPoint(x: x0, y: midY - (ha - 0.5) * halfH * 0.30)
-                        let rightMid = CGPoint(x: x1, y: midY + (ha - 0.5) * halfH * 0.30)
+                        let midX = x0 + (x1 - x0) * (0.36 + 0.28 * ha)
+                        let midY = (hb - 0.5) * halfH * 0.52
+                        let apex = CGPoint(x: midX + (hc - 0.5) * (x1 - x0) * 0.26, y: -halfH)
+                        let nadir = CGPoint(x: midX - (hc - 0.5) * (x1 - x0) * 0.26, y: halfH)
                         let tlCorner = CGPoint(x: x0, y: -halfH)
                         let trCorner = CGPoint(x: x1, y: -halfH)
                         let blCorner = CGPoint(x: x0, y: halfH)
                         let brCorner = CGPoint(x: x1, y: halfH)
+                        let leftShoulder = CGPoint(x: x0, y: midY - halfH * (0.28 + 0.16 * ha))
+                        let rightShoulder = CGPoint(x: x1, y: midY - halfH * (0.22 + 0.16 * hc))
+                        let leftKnee = CGPoint(x: x0, y: midY + halfH * (0.26 + 0.14 * hb))
+                        let rightKnee = CGPoint(x: x1, y: midY + halfH * (0.22 + 0.16 * ha))
                         let centerPt = CGPoint(x: midX, y: midY)
-                        let quads: [[CGPoint]] = [
-                            [tlCorner, topPt, centerPt, leftMid],
-                            [topPt, trCorner, rightMid, centerPt],
-                            [centerPt, rightMid, brCorner, botPt],
-                            [leftMid, centerPt, botPt, blCorner],
+                        // Diagonal faceted diamond & lancet panes inside each letterform (no boxy grid!).
+                        let polys: [[CGPoint]] = [
+                            [tlCorner, apex, leftShoulder],
+                            [apex, centerPt, leftShoulder],
+                            [apex, trCorner, rightShoulder],
+                            [apex, rightShoulder, centerPt],
+                            [leftShoulder, centerPt, leftKnee],
+                            [rightShoulder, rightKnee, centerPt],
+                            [leftKnee, centerPt, nadir, blCorner],
+                            [centerPt, rightKnee, brCorner, nadir],
                         ]
-                        for (qi, pts) in quads.enumerated() {
+                        for (qi, pts) in polys.enumerated() {
                             var p = Path()
                             p.move(to: pts[0])
                             for pt in pts.dropFirst() { p.addLine(to: pt) }
@@ -175,7 +182,7 @@ struct StainedGlassStyle: LyricStyle {
                             let slot = (li * 2 + qi * 3 + wi) % 6
                             panes.append(MosaicPane(path: p, center: CGPoint(x: box.midX, y: box.midY),
                                                     slot: slot, xNorm: clamp01(box.midX / totalW),
-                                                    tone: 0.45 + 0.55 * hash3(li, qi, line.index, env.seed).0))
+                                                    tone: 0.40 + 0.60 * hash3(li, qi, line.index, env.seed).0))
                         }
                     }
                 }
@@ -551,14 +558,14 @@ struct StainedGlassStyle: LyricStyle {
             let lineMosaics = st.line.index < p.wordMosaics.count ? p.wordMosaics[st.line.index] : []
 
             // Soft cathedral stone halo preserves lead contrast while keeping rose petals luminous.
-            let blockW = lineLights.reduce(0.0) { max($0, $1.word.x + $1.word.width) } + fs * 1.25
-            let blockH = fs * 0.60 + Double(st.line.rows) * p.layout.lineHeight * 0.44
+            let blockW = max(lineLights.reduce(0.0) { max($0, $1.word.x + $1.word.width) } + fs * 1.8, fs * 4.5)
+            let blockH = fs * 0.72 + Double(st.line.rows) * p.layout.lineHeight * 0.52
             var pool = ctx
             pool.translateBy(x: W * 0.5, y: cy + lineLights[0].shift)
             pool.scaleBy(x: blockW, y: blockH)
             pool.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
-                      with: .radialGradient(Gradient(colors: [pal.deep.alpha(0.64 * presence).color, .clear]),
-                                            center: .zero, startRadius: 0.32, endRadius: 1))
+                      with: .radialGradient(Gradient(colors: [pal.deep.alpha(0.76 * presence).color, .clear]),
+                                            center: .zero, startRadius: 0.25, endRadius: 1))
 
             // Caustic halos behind each lit stained-glass word.
             for l in lineLights {
@@ -580,23 +587,24 @@ struct StainedGlassStyle: LyricStyle {
                 let alpha = l.presence
                 guard alpha > 0.004 else { continue }
                 let w = l.word
-                let springPop = Ease.spring(l.age + 0.16, response: 0.34, damping: 0.56)
-                let scale = reduce ? 1 : min(1.055, max(0.95, 0.95 + 0.05 * springPop + 0.034 * l.active))
+                let enterRise = smoothstep(-0.46, 0.06, l.age)
+                let springPop = Ease.spring(l.age + 0.14, response: 0.32, damping: 0.54)
+                let scale = reduce ? 1 : min(1.075, max(0.88, 0.88 + 0.12 * springPop + 0.042 * l.active))
                 let centerX = l.center.x
-                let centerY = l.center.y
+                let centerY = l.center.y + (reduce ? 0 : (1 - enterRise) * fs * 0.14)
                 var glyphs = p.layout.glyphs(l.line, l.wordIndex, at: l.origin)
                 let tf = CGAffineTransform(translationX: centerX, y: centerY)
                     .scaledBy(x: scale, y: scale)
                     .translatedBy(x: -centerX, y: -centerY)
                 glyphs = glyphs.applying(tf)
 
-                // Deep architectural lead drop shadow + sculpted dark outer lead frame.
-                ctx.fill(glyphs.offsetBy(dx: 0, dy: fs * 0.055),
-                         with: .color(pal.deep.alpha(0.76 * alpha).color))
-                ctx.stroke(glyphs, with: .color(pal.deep.alpha(0.98 * alpha).color),
-                           style: StrokeStyle(lineWidth: max(1.8, fs * 0.105), lineJoin: .round))
+                // Deep cathedral architectural lead drop shadow + sculpted dark outer lead frame.
+                ctx.fill(glyphs.offsetBy(dx: 0, dy: fs * 0.060),
+                         with: .color(pal.deep.alpha(0.84 * alpha).color))
+                ctx.stroke(glyphs, with: .color(pal.deep.alpha(0.99 * alpha).color),
+                           style: StrokeStyle(lineWidth: max(2.2, fs * 0.118), lineJoin: .round))
 
-                let on = smoothstep(-0.14, 0.08, l.age)
+                let on = smoothstep(-0.16, 0.07, l.age)
                 let mosaic = l.wordIndex < lineMosaics.count ? lineMosaics[l.wordIndex] : nil
 
                 var inside = ctx
@@ -605,26 +613,26 @@ struct StainedGlassStyle: LyricStyle {
                 if let mosaic {
                     let wordPlace = CGAffineTransform(translationX: l.origin.x, y: l.origin.y)
                     let fullTf = wordPlace.concatenating(tf)
-                    // Draw faceted colored stained-glass cells inside the glyph outlines.
+                    // Dramatic transition: moonlit alabaster-jewel cathedral glass -> blazing backlit sunlit radiance!
                     for pane in mosaic.panes {
-                        let cellLit = on * clamp01((l.progress * 1.15 - pane.xNorm * 0.55 + 0.12) / 0.45)
+                        let cellLit = on * clamp01((l.progress * 1.18 - pane.xNorm * 0.52 + 0.14) / 0.42)
                         let baseJewel = pal.jewels[pane.slot % pal.jewels.count]
-                        let dormant = baseJewel.mix(pal.white, 0.32 + 0.14 * pane.tone).mix(pal.gold, 0.08)
-                        let glowing = baseJewel.mix(pal.white, 0.62 + 0.16 * l.active + 0.14 * l.burst)
-                            .mix(pal.gold, 0.20 + 0.12 * l.active)
-                        let cellCol = dormant.mix(glowing, min(1, 0.24 * on + 0.76 * cellLit))
+                        let dormant = baseJewel.mix(pal.white, 0.30 + 0.16 * pane.tone).mix(pal.deep, 0.16)
+                        let glowing = baseJewel.mix(pal.white, 0.68 + 0.16 * l.active + 0.12 * l.burst)
+                            .mix(pal.gold, 0.24 + 0.12 * l.active)
+                        let cellCol = dormant.mix(glowing, min(1, 0.18 * on + 0.82 * cellLit))
                         let transformedPane = pane.path.applying(fullTf)
-                        inside.fill(transformedPane, with: .color(cellCol.mix(pal.white, 0.18 * cellLit).alpha(alpha).color))
+                        inside.fill(transformedPane, with: .color(cellCol.mix(pal.white, 0.22 * cellLit).alpha(alpha).color))
                     }
-                    // Internal soldered lead cames dividing glass shards INSIDE every letter!
+                    // Internal soldered lead cames dividing faceted crystal shards INSIDE every letter!
                     let leads = mosaic.leadPath.applying(fullTf)
-                    inside.stroke(leads, with: .color(pal.deep.alpha(0.84 * alpha).color),
-                                  style: StrokeStyle(lineWidth: max(0.75, fs * 0.020), lineJoin: .round))
-                    inside.stroke(leads, with: .color(pal.gold.mix(pal.white, 0.4).alpha((0.20 + 0.35 * on) * alpha).color),
-                                  style: StrokeStyle(lineWidth: max(0.35, fs * 0.008), lineJoin: .round))
+                    inside.stroke(leads, with: .color(pal.deep.alpha(0.90 * alpha).color),
+                                  style: StrokeStyle(lineWidth: max(0.85, fs * 0.022), lineJoin: .round))
+                    inside.stroke(leads, with: .color(pal.gold.mix(pal.white, 0.45).alpha((0.24 + 0.42 * on) * alpha).color),
+                                  style: StrokeStyle(lineWidth: max(0.40, fs * 0.009), lineJoin: .round))
                 } else {
-                    let dormantCol = pal.deep.mix(pal.primary, 0.55).alpha(alpha)
-                    let glowingCol = pal.primary.mix(pal.white, 0.76).alpha(alpha)
+                    let dormantCol = pal.deep.mix(pal.primary, 0.44).alpha(alpha)
+                    let glowingCol = pal.primary.mix(pal.white, 0.82).alpha(alpha)
                     FX.wipe(&inside, glyphs, x: centerX - w.width * scale * 0.5, width: w.width * scale,
                             progress: l.progress, unlit: dormantCol, lit: glowingCol, feather: max(4, fs * 0.15))
                 }
@@ -639,9 +647,9 @@ struct StainedGlassStyle: LyricStyle {
                         endPoint: CGPoint(x: centerX, y: specBar.maxY)))
                 }
 
-                // Outer pewter lead bevel edge catching cathedral backlight.
-                ctx.stroke(glyphs, with: .color(pal.gold.mix(pal.white, 0.45).alpha(min(1, (0.20 + 0.45 * l.active + 0.30 * l.burst) * alpha)).color),
-                           style: StrokeStyle(lineWidth: max(0.55, fs * 0.024), lineJoin: .round))
+                // Outer pewter/gold lead bevel edge catching moonlight & cathedral backlight.
+                ctx.stroke(glyphs, with: .color(pal.gold.mix(pal.white, 0.55).alpha(min(1, (0.34 + 0.42 * l.active + 0.24 * l.burst) * alpha)).color),
+                           style: StrokeStyle(lineWidth: max(0.65, fs * 0.024), lineJoin: .round))
 
                 let glowStrength = (l.burst * 0.58 + l.active * 0.20) * alpha
                 if glowStrength > 0.012 {

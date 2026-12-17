@@ -104,10 +104,11 @@ struct SlimeStyle: LyricStyle {
         let low = env.lowPower
         let reduce = env.reduceMotion
 
-        let baseSize: Double = (full ? 84 : 68) * (env.maxContentScale > 1.2 ? 0.94 : 1.0)
+        let baseSize: Double = (full ? 90 : 74) * (env.maxContentScale > 1.2 ? 0.94 : 1.0)
         let layout = EffectBuilder.build(
             .aurora, tl, env: env,
-            options: .init(baseSize: baseSize, wrap: full ? 0.78 : 0.76, lineSpacing: 1.20),
+            options: .init(baseSize: baseSize, wrap: full ? 0.78 : 0.76, lineSpacing: 1.22,
+                           rounded: true, weight: .black),
             spans: { _ in [] }
         )
 
@@ -621,12 +622,12 @@ struct SlimeStyle: LyricStyle {
             frames.reserveCapacity(line.words.count)
             for (wi, word) in line.words.enumerated() {
                 let age = t - word.start
-                let enter = smoothstep(-0.42, 0.12, age)
+                let enter = smoothstep(-0.48, 0.14, age)
                 let melt = reduce ? stage.leave : clamp01(stageMelt - Double(wi) * 0.03)
                 let coag = Ease.outCubic(enter)
-                let spawnSplotch = sin(clamp01((age + 0.42) / 0.58) * .pi)
+                let spawnSplotch = sin(clamp01((age + 0.50) / 0.68) * .pi)
                 let meltSplotch = sin(melt * .pi)
-                let splotchStrength = max(spawnSplotch * 0.95, meltSplotch * 1.05)
+                let splotchStrength = max(spawnSplotch * 1.08, meltSplotch * 1.15)
 
                 let activeEnd = max(word.end, word.start + 0.16)
                 let active = smoothstep(-0.06, 0.09, age) * (1 - smoothstep(activeEnd - 0.05, activeEnd + 0.24, t)) * (1 - melt)
@@ -635,19 +636,18 @@ struct SlimeStyle: LyricStyle {
                 let stretch = reduce ? 0 : sin(t * 5.0 + Double(wi) * 1.35 + Double(line.index) * 0.7)
                     * (0.018 + 0.024 * active + 0.016 * hit)
 
-                // Words crystallize upward out of stretched molten slime splotches (`coag`: wider -> crisp)
-                // and liquefy/slump downward back into amorphous splotches when leaving (`melt`).
-                let basePop = 0.74 + 0.26 * spring
-                let coagX = 1.18 - 0.18 * coag + 0.26 * Ease.inOutCubic(melt)
-                let coagY = (0.72 + 0.28 * coag) * (1 - 0.24 * Ease.inOutCubic(melt))
-                let sx = min(1.26, max(0.42, basePop * coagX * (1 + 0.042 * active + 0.025 * hit + stretch * 0.45)))
-                let sy = min(1.24, max(0.36, basePop * coagY * (1 + 0.105 * active + 0.045 * hit - stretch * 0.75)))
+                // Letters visibly coalesce upward out of swollen viscous slime cocoons & melt downward.
+                let basePop = 0.62 + 0.38 * spring
+                let coagX = 1.28 - 0.28 * coag + 0.32 * Ease.inOutCubic(melt)
+                let coagY = (0.58 + 0.42 * coag) * (1 - 0.28 * Ease.inOutCubic(melt))
+                let sx = min(1.30, max(0.38, basePop * coagX * (1 + 0.042 * active + 0.025 * hit + stretch * 0.45)))
+                let sy = min(1.26, max(0.34, basePop * coagY * (1 + 0.105 * active + 0.045 * hit - stretch * 0.75)))
                 let enterRot = reduce ? 0 : (1 - smoothstep(-0.55, 0.24, age)) * -0.048
                 let wobbleRot = reduce ? 0 : sin(t * 2.3 + Double(wi) * 1.8) * 0.014 * (0.35 + 0.65 * drive + 0.5 * active)
                 let bob = sin(t * 2.1 + Double(wi) * 1.65 + Double(line.index) * 0.6)
                     * fs * 0.018 * (0.35 + 0.65 * drive) * (reduce ? 0.2 : 1)
-                let gravityDrop = reduce ? 0 : melt * melt * melt * fs * 0.88
-                let morphWidth = ((1 - coag) * 0.44 + Ease.outCubic(melt) * 0.42) * fs
+                let gravityDrop = reduce ? 0 : melt * melt * melt * fs * 0.96
+                let morphWidth = ((1 - coag) * 0.56 + Ease.outCubic(melt) * 0.52) * fs
                 frames.append(WordFrame(
                     index: wi, word: word, age: age, enter: enter, melt: melt, splotchStrength: splotchStrength,
                     active: active, activeGlow: max(active, wordBurst),
@@ -694,7 +694,63 @@ struct SlimeStyle: LyricStyle {
                 let wordAlpha = alpha * smoothstep(0.0, 0.35, wf.enter) * (1 - Ease.inOutCubic(wf.melt))
                 let localGlyphs = shape.glyphs.applying(CGAffineTransform(translationX: -word.width * 0.5, y: 0))
 
-                // Per-word spawning / dissolving organic slime splotch directly behind & feeding the word!
+                // Per-letter slime spawn cocoons & elastic umbilical tethers feeding directly into the glyphs!
+                let letters = shape.letters
+                if !reduce && (wf.splotchStrength > 0.02 || wf.melt > 0.04 || wf.enter < 0.96) {
+                    let tetherGain = max(wf.splotchStrength, max(1 - wf.enter, wf.melt))
+                    for (li, letter) in letters.enumerated() {
+                        let (ha, hb, _) = hash3(wi, li, line.index + 53, 0x51A1C)
+                        let lx = origin.x + letter.mid
+                        let ly = wordCenter.y + wf.bob
+                        let podRx = max((letter.x1 - letter.x0) * 0.85, fs * 0.36) * (0.50 + 0.65 * tetherGain)
+                        let podRy = fs * (0.44 + 0.48 * tetherGain)
+                        let anchorFromTop = ha < 0.5
+                        let anchorY = anchorFromTop ? H * 0.04 : H * 0.96
+                        let anchorX = lx + (hb - 0.5) * fs * 1.15
+                        let pullProgress = anchorFromTop ? clamp01(1 - wf.enter * 0.92 + wf.melt * 0.55) : clamp01(wf.melt * 0.95 + (1 - wf.enter) * 0.85)
+                        if pullProgress > 0.05 && detail > 0.5 {
+                            // Viscous curved slime taffy bridge pulling straight from ceiling/vat goo into the letter.
+                            var tendril = Path()
+                            let rootHalf = fs * (0.18 + 0.14 * hb) * pullProgress
+                            let waistHalf = max(1.6, fs * 0.032 * pullProgress)
+                            let cupHalf = podRx * 0.48 * pullProgress
+                            let sway = sin(t * 2.2 + ha * 6.28) * fs * 0.14 * motion
+                            let midY = (anchorY + ly) * 0.52
+                            let midX = (anchorX + lx) * 0.5 + sway
+                            tendril.move(to: CGPoint(x: anchorX - rootHalf, y: anchorY))
+                            tendril.addCurve(to: CGPoint(x: lx - cupHalf, y: ly),
+                                             control1: CGPoint(x: anchorX - rootHalf * 0.35, y: anchorY + (midY - anchorY) * 0.45),
+                                             control2: CGPoint(x: midX - waistHalf, y: midY))
+                            tendril.addLine(to: CGPoint(x: lx + cupHalf, y: ly))
+                            tendril.addCurve(to: CGPoint(x: anchorX + rootHalf, y: anchorY),
+                                             control1: CGPoint(x: midX + waistHalf, y: midY),
+                                             control2: CGPoint(x: anchorX + rootHalf * 0.35, y: anchorY + (midY - anchorY) * 0.45))
+                            tendril.closeSubpath()
+                            ctx.stroke(tendril, with: .color(pal.gooDeep.alpha(0.68 * alpha * pullProgress).color),
+                                       style: StrokeStyle(lineWidth: max(1.0, fs * 0.035), lineJoin: .round))
+                            ctx.fill(tendril, with: .linearGradient(
+                                Gradient(colors: [pal.gooA.alpha(0.86 * alpha * pullProgress).color,
+                                                  pal.gooBright.mix(pal.gooA, 0.35).alpha(0.92 * alpha * pullProgress).color]),
+                                startPoint: CGPoint(x: anchorX, y: anchorY),
+                                endPoint: CGPoint(x: lx, y: ly)))
+                        }
+                        let pod = fluidGlobPath(
+                            center: CGPoint(x: lx, y: ly), rx: podRx, ry: podRy,
+                            rot: (hb - 0.5) * 0.4, lobes: 4,
+                            t: t * 1.3, phase: Double(li) * 2.1 + Double(wi), wobbleAmp: 0.22 * motion
+                        )
+                        ctx.stroke(pod, with: .color(pal.gooDeep.alpha(0.45 * tetherGain * alpha).color),
+                                   style: StrokeStyle(lineWidth: max(1.0, fs * 0.03), lineJoin: .round))
+                        ctx.fill(pod, with: .radialGradient(
+                            Gradient(colors: [pal.gooBright.mix(pal.gooA, 0.35).alpha(0.66 * tetherGain * alpha).color,
+                                              pal.gooA.alpha(0.56 * tetherGain * alpha).color,
+                                              pal.gooDeep.alpha(0.18 * tetherGain * alpha).color]),
+                            center: CGPoint(x: lx - podRx * 0.22, y: ly - podRy * 0.22),
+                            startRadius: 0, endRadius: max(podRx, podRy)))
+                    }
+                }
+
+                // Whole-word underlying slime birth mass & pool glow.
                 if wf.splotchStrength > 0.02 {
                     let sRx = max(word.width * 0.64, fs * 0.92) * (0.58 + 0.52 * wf.splotchStrength)
                     let sRy = fs * 0.72 * (0.52 + 0.58 * wf.splotchStrength)

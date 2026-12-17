@@ -616,11 +616,15 @@ class _OrbitPainter extends CustomPainter {
       if (math.sin(phase) >= 0) moon();
     }
 
-    // Crisp word label above its world: the sung word is large; distant ones fade into the scene.
+    // Crisp word label above its world: the sung word is large & protected; far words recede softly.
     final word = it.word.word;
-    final sz = (0.40 + 0.64 * math.pow(near, 1.18)) * (it.current ? 1.04 : 0.96);
-    final alpha = ((0.22 + 0.78 * math.pow(near, 1.45)) * vis * (it.current ? 1 : 0.68)).clamp(0.0, 1.0);
-    final labelY = math.min(size.height - fs * 0.6, math.max(fs * 0.55, pt.dy - pr - fs * sz * 0.62));
+    final sz = (0.42 + 0.68 * math.pow(near, 1.10)) * (it.current ? 1.12 : 0.94);
+    final alpha = ((0.14 + 0.86 * math.pow(near, 1.55)) * vis * (it.current ? 1.0 : 0.72)).clamp(0.0, 1.0);
+    if (alpha <= 0.015) {
+      if (blurred) canvas.restore();
+      return;
+    }
+    final labelY = math.min(size.height - fs * 0.68, math.max(fs * 0.62, pt.dy - pr - fs * sz * 0.66));
     final lc = Offset(pt.dx, labelY);
     final basePainter = TextPainter(
       text: TextSpan(
@@ -630,6 +634,13 @@ class _OrbitPainter extends CustomPainter {
           fontSize: fs,
           fontWeight: FontWeight.w800,
           letterSpacing: -0.5,
+          shadows: [
+            Shadow(
+              color: Colors.black.withValues(alpha: 0.78 * alpha),
+              blurRadius: 2.8,
+              offset: const Offset(0, 1.2),
+            ),
+          ],
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -640,6 +651,31 @@ class _OrbitPainter extends CustomPainter {
     if (basePainter.width * scale > maxW) scale = maxW / basePainter.width;
     final totalW = basePainter.width * scale;
     final origin = Offset(lc.dx - totalW / 2, lc.dy - basePainter.height * scale / 2);
+
+    // Soft seamless deep-space contrast falloff behind foreground labels so solar flare never washes out letters.
+    if (near > 0.45) {
+      final srX = math.max(totalW * 1.05, fs * 2.2);
+      final srY = fs * scale * 1.25;
+      canvas.save();
+      canvas.translate(lc.dx, lc.dy);
+      canvas.scale(1.0, srY / math.max(1.0, srX));
+      canvas.drawCircle(
+        Offset.zero,
+        srX,
+        Paint()
+          ..shader = ui.Gradient.radial(
+            Offset.zero,
+            srX,
+            [
+              const Color(0xFF03040A).withValues(alpha: 0.34 * near * alpha),
+              const Color(0xFF03040A).withValues(alpha: 0.14 * near * alpha),
+              const Color(0x0003040A),
+            ],
+            const [0.0, 0.45, 1.0],
+          ),
+      );
+      canvas.restore();
+    }
 
     // Subtle tether from world to word.
     if (near > 0.3) {

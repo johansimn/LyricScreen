@@ -18,7 +18,7 @@ import SwiftUI
 ///   depth      grains are batched into far / middle / near paths and drawn back to front
 ///   bloom      only lit, bright light blooms: a tight and a wide layer fed by lit grains and letters
 enum StardustFX {
-    static let options = EffectBuilder.Options(baseSize: 56, wrap: 0.74, lineSpacing: 1.3, dotPitch: 0.066)
+    static let options = EffectBuilder.Options(baseSize: 74, wrap: 0.76, lineSpacing: 1.24, dotPitch: 0.044, weight: .heavy)
 
     /// The loose dust of a line appears this long before it starts.
     static let enter = 1.4
@@ -48,7 +48,7 @@ enum StardustFX {
     static func draw(_ p: EffectLayout, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
         let fs = p.fontSize, u = p.unit
         let motion = env.reduceMotion ? 0.28 : 1.0
-        let pitch = (options.dotPitch ?? 0.066) * fs
+        let pitch = (options.dotPitch ?? 0.044) * fs
         let cy = p.centreY(env)
         let shutter = 1.0 / 60 * motion
 
@@ -178,6 +178,8 @@ enum StardustFX {
         var bodyLit = [Path](repeating: Path(), count: 8)
         var haze = Path()
         var hazeAlpha = 0.0
+        var coreUnlit = Path()
+        var coreUnlitAlpha = 0.0
         var glints: [(CGPoint, Double, Double)] = []
         var wells: [(CGPoint, Double, Double)] = []
 
@@ -235,13 +237,15 @@ enum StardustFX {
                 let wordCenter = CGPoint(x: ox + w.width / 2, y: oy)
                 wells.append((wordCenter, w.width, appear))
 
-                // Word-level haze (the unresolved fine dust): makes the letterforms cohere.
-                let fWord = Ease.inOutCubic((t - (formEnd - 0.45)) / 0.45)
-                let blWord = smoothstep(ds + blowSpread * 0.5, ds + blowSpread * 0.5 + blowTime * 0.6, t)
+                // Cohesive luminous cosmic core inside the condensed stardust: dissolves cleanly with the wind.
+                let fWord = Ease.inOutCubic((t - (formEnd - 0.42)) / 0.42)
+                let blWord = smoothstep(ds + blowSpread * 0.45, ds + blowSpread * 0.45 + blowTime * 0.52, t)
                 let hz = fWord * (1 - blWord)
                 if hz > 0.01 {
                     hazeAlpha = max(hazeAlpha, hz)
                     haze.addPath(shape.glyphs.offsetBy(dx: ox, dy: oy))
+                    coreUnlitAlpha = max(coreUnlitAlpha, hz)
+                    coreUnlit.addPath(shape.glyphs.offsetBy(dx: ox, dy: oy))
                     for letter in shape.letters {
                         let tr = w.start + dur * clamp01((letter.x0 + 0.25 * (letter.x1 - letter.x0) - lead) / span)
                         let L = Attack.light(t - tr, tau: 0.03) * hz
@@ -256,8 +260,8 @@ enum StardustFX {
                         let salt = UInt64(s) &* 0x9E3779B97F4A7C15
                         let (a, b, c) = hash3(li, wi, i &+ s &* 7919, p.seed &+ salt)
                         let (d, e, g) = hash3(li, wi, i &+ s &* 7919, p.seed ^ 0x5D5D_A3A3 &+ salt)
-                        // Off the sampling grid: dust, not an LED panel. Satellites orbit the core.
-                        let orbit = s == 0 ? 0 : pitch * (0.35 + 0.55 * d)
+                        // Tight core adherence when condensed so letters are crisp while halo grains shimmer.
+                        let orbit = s == 0 ? 0 : pitch * (0.24 + 0.38 * d)
                         let orbitAngle = a * 2 * .pi + t * (0.25 + 0.35 * b) * motion
                         let hx = pt.x + cos(orbitAngle) * orbit + (d - 0.5) * pitch * 0.55
                         let hy = pt.y + sin(orbitAngle) * orbit * 0.8 + (e - 0.5) * pitch * 0.55
@@ -330,8 +334,21 @@ enum StardustFX {
         }
 
         // MARK: Composite
-        // A soft gravitational well behind each word: the dust has somewhere to fall into.
+        // Soft dark space velvet veil behind condensed words so nebula never swallows the letters.
         if !wells.isEmpty {
+            for (c, width, vis) in wells where vis > 0.02 {
+                let rx = max(width * 0.95, fs * 2.2)
+                let ry = fs * 1.45
+                var darkPad = ctx
+                darkPad.translateBy(x: c.x, y: c.y)
+                darkPad.scaleBy(x: rx, y: ry)
+                darkPad.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
+                             with: .radialGradient(Gradient(stops: [
+                                .init(color: RGBA(0.01, 0.015, 0.03, 0.34 * vis).color, location: 0),
+                                .init(color: RGBA(0.01, 0.015, 0.03, 0.14 * vis).color, location: 0.45),
+                                .init(color: RGBA(0.01, 0.015, 0.03, 0).color, location: 1),
+                             ]), center: .zero, startRadius: 0, endRadius: 1))
+            }
             ctx.drawLayer { l in
                 l.blendMode = .plusLighter
                 for (c, width, vis) in wells where vis > 0.02 {
@@ -353,16 +370,22 @@ enum StardustFX {
                 l.blendMode = .plusLighter
                 l.addFilter(.blur(radius: fs * 0.3))
                 for (i, path) in bodyLit.enumerated() where !path.isEmpty {
-                    l.fill(path, with: .color(haloCol.alpha(0.34 * Double(i) / 7).color))
+                    l.fill(path, with: .color(haloCol.alpha(0.36 * Double(i) / 7).color))
                 }
                 for (i, path) in bloom.enumerated() where !path.isEmpty {
                     l.fill(path, with: .color(haloCol.alpha(0.75 * Double(i) / 7).color))
                 }
             }
         }
-        // Haze: the fine dust between the grains.
+        // Legible condensed stardust letter body + bright sung pearlescent cores beneath foreground star grains.
         if hazeAlpha > 0.01 {
-            ctx.fill(haze, with: .color(text.alpha(0.12 * hazeAlpha).color))
+            ctx.stroke(coreUnlit, with: .color(.black.opacity(0.45 * coreUnlitAlpha)),
+                       style: StrokeStyle(lineWidth: max(1.0, fs * 0.05), lineJoin: .round))
+            ctx.fill(haze, with: .color(text.alpha(0.42 * hazeAlpha).color))
+        }
+        for (i, path) in bodyLit.enumerated() where !path.isEmpty {
+            let k = Double(i) / 7.0
+            ctx.fill(path, with: .color(flare.mix(white, 0.52).alpha(0.68 * k * coreUnlitAlpha).color))
         }
         // Far to near, so the depth planes read.
         for depth in 0..<depths {

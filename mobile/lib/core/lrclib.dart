@@ -583,7 +583,7 @@ class LyricsProvider {
           .split(RegExp(r'\r\n|\n|\r'))
           .map((text) => LyricLine(start: 0, end: 0, text: text, words: const [], timing: LineTiming.source))
           .toList();
-      return Lyrics(lines: lines, source: 'LRCLIB (unsynced)');
+      return Lyrics(lines: lines, source: 'LRCLIB (unsynced)', estimatedDuration: duration);
     }
     return Lyrics.empty;
   }

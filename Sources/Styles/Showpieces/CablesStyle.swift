@@ -88,10 +88,11 @@ struct CablesStyle: LyricStyle {
         let low = env.lowPower
         let reduce = env.reduceMotion
 
-        let baseSize: Double = (full ? 92 : 76) * (env.maxContentScale > 1.2 ? 0.94 : 1.0)
+        let baseSize: Double = (full ? 98 : 82) * (env.maxContentScale > 1.2 ? 0.94 : 1.0)
         let layout = EffectBuilder.build(
             .aurora, tl, env: env,
-            options: .init(baseSize: baseSize, wrap: full ? 0.78 : 0.76, lineSpacing: 1.22, rounded: true),
+            options: .init(baseSize: baseSize, wrap: full ? 0.80 : 0.78, lineSpacing: 1.22,
+                           weight: .heavy, postScriptFont: "AvenirNextCondensed-Heavy"),
             spans: { _ in [] }
         )
 
@@ -317,11 +318,17 @@ struct CablesStyle: LyricStyle {
                 rimCtx.translateBy(x: g.center.x, y: g.center.y)
                 rimCtx.scaleBy(x: 1.0, y: punchScaleY)
 
-                // Dark matte rubber wall edge & metallic clamp sheen framing the opened cable gaps.
-                rimCtx.stroke(localGlyphs, with: .color(.black.opacity(0.92 * g.alpha)),
-                              style: StrokeStyle(lineWidth: max(2.0, fs * 0.125), lineJoin: .round))
-                rimCtx.stroke(localGlyphs, with: .color(pal.hot.mix(pal.cream, 0.35).alpha((0.28 + 0.45 * g.active) * g.alpha).color),
-                              style: StrokeStyle(lineWidth: max(1.0, fs * 0.042), lineJoin: .round))
+                // Milled dark chassis pocket & machined anodized bezel hugging every parted cable letter.
+                rimCtx.stroke(localGlyphs, with: .color(.black.opacity(0.95 * g.alpha)),
+                              style: StrokeStyle(lineWidth: max(2.4, fs * 0.145), lineJoin: .round))
+                rimCtx.stroke(localGlyphs, with: .linearGradient(
+                    Gradient(colors: [pal.steel.mix(pal.cream, 0.35).alpha(0.70 * g.alpha).color,
+                                      pal.copper.alpha(0.45 * g.alpha).color,
+                                      pal.steel.alpha(0.55 * g.alpha).color]),
+                    startPoint: CGPoint(x: 0, y: -fs * 0.55), endPoint: CGPoint(x: 0, y: fs * 0.55)),
+                    style: StrokeStyle(lineWidth: max(1.2, fs * 0.056), lineJoin: .round))
+                rimCtx.stroke(localGlyphs, with: .color(pal.hot.mix(pal.cream, 0.42).alpha((0.26 + 0.52 * g.active) * g.alpha).color),
+                              style: StrokeStyle(lineWidth: max(0.7, fs * 0.022), lineJoin: .round))
 
                 // Cut open the interior gap through the foreground cable mat so the backlit core shines straight out!
                 var punch = layer
@@ -392,17 +399,29 @@ struct CablesStyle: LyricStyle {
             let punchScaleY = clamp01(Ease.outCubic(g.open) * 1.12)
             guard punchScaleY > 0.02 else { continue }
             let localGlyphs = g.cWord.glyphs.applying(CGAffineTransform(translationX: -g.cWord.word.width * 0.5, y: 0))
-            let unlit = pal.hot.mix(pal.steel, 0.42).alpha(0.78 * g.alpha)
-            let lit = pal.cream.mix(pal.hot, 0.24 - 0.14 * g.hit).alpha(min(1, (0.94 + 0.10 * g.active) * g.alpha))
+            let unlit = pal.hot.mix(pal.steel, 0.48).alpha(0.74 * g.alpha)
+            let lit = pal.cream.mix(pal.hot, 0.18 - 0.12 * g.hit).alpha(min(1, (0.96 + 0.08 * g.active) * g.alpha))
 
             var wc = ctx
             wc.translateBy(x: g.center.x, y: g.center.y)
             wc.scaleBy(x: 1.0, y: punchScaleY)
 
-            // High-contrast glowing letter core swept cleanly as sung.
+            // Deep recessed pocket shadow + precision-milled illuminated hardware letter core.
             let x0 = -g.cWord.word.width * 0.5
+            wc.fill(localGlyphs.offsetBy(dx: 0, dy: fs * 0.032), with: .color(.black.opacity(0.55 * g.alpha)))
             FX.wipe(&wc, localGlyphs, x: x0, width: g.cWord.word.width, progress: g.progress,
                     unlit: unlit, lit: lit, feather: max(3, fs * 0.12))
+
+            // Machined top glass highlight & recessed inner filament bezel inside the cutout letters.
+            var inner = wc
+            inner.clip(to: localGlyphs)
+            inner.fill(Path(CGRect(x: x0 - 4, y: -fs * 0.56, width: g.cWord.word.width + 8, height: fs * 0.46)),
+                       with: .linearGradient(Gradient(colors: [
+                           pal.cream.alpha((0.22 + 0.34 * g.active) * g.alpha).color,
+                           .clear,
+                       ]), startPoint: CGPoint(x: 0, y: -fs * 0.56), endPoint: CGPoint(x: 0, y: -fs * 0.10)))
+            wc.stroke(localGlyphs, with: .color(pal.cream.mix(pal.arc, 0.45).alpha((0.18 + 0.36 * g.active) * g.alpha).color),
+                      style: StrokeStyle(lineWidth: max(0.6, fs * 0.018), lineJoin: .round))
             let _ = (u, reduce)
         }
     }

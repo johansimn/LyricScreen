@@ -16,6 +16,8 @@ struct MoneyStyle: LyricStyle {
         let name: String, initials: String
         let amount: String
         let amountValue: Double
+        let isDebit: Bool
+        let statusNoun: String
         let time: String
         let rowNote: String
         let tint0: RGBA, tint1: RGBA
@@ -75,7 +77,7 @@ struct MoneyStyle: LyricStyle {
         let rowNoteW = w - 44 * s - 14 * s - 130 * s
 
         var rng = SeededRandom(env.seed, 0x6D6F6E)
-        let balance0 = 1200 + (rng.unit() * 900).rounded() + Double(rng.next() % 100) / 100
+        let balance0 = 24800 + (rng.unit() * 6400).rounded() + Double(rng.next() % 100) / 100
         let baseMinutes = 21 * 60 + Int(rng.next() % 150)
         let album = env.albumBackground
         let accent = album.map { $0.light.mix(RGBA(1, 1, 1), 0.56) } ?? Self.lime
@@ -89,21 +91,21 @@ struct MoneyStyle: LyricStyle {
 
         for (li, line) in tl.lines.enumerated() {
             var r = SeededRandom(env.seed, 0x7061 &+ UInt64(li) &* 31)
-            var ni = Int(r.next() % UInt64(Self.names.count))
-            if ni == lastName { ni = (ni + 1) % Self.names.count }
-            lastName = ni
-            let name = Self.names[ni]
-            let initials = name.split(separator: " ").compactMap(\.first).map(String.init).joined()
-            let dollars: Double = {
-                let k = r.unit()
-                if k < 0.45 { return Double(3 + r.next() % 22) }
-                if k < 0.85 { return Double(20 + r.next() % 70) }
-                return Double(90 + r.next() % 160)
+            let cue = LyricContext.moneyCue(for: line.text, lineIndex: li, seed: env.seed)
+            let name = cue.counterparty
+            let initials: String = {
+                let parts = name.split(separator: " ").filter { $0 != "·" && $0 != "&" }
+                let two = parts.prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
+                return two.isEmpty ? "AP" : two
             }()
-            let centsChoices: [Double] = [0, 0, 0.5, 0.25, 0.75, 0.99]
-            let cents = r.unit() < 0.6 ? centsChoices[Int(r.next() % 6)] : Double(r.next() % 100) / 100
-            let value = dollars + cents
-            let tint = Self.tints[Int(r.next() % UInt64(Self.tints.count))]
+            let absVal = abs(cue.amountValue)
+            let isDebit = cue.amountValue < 0
+            let sign = isDebit ? "-" : "+"
+            var ni = Int(r.next() % UInt64(Self.tints.count))
+            if ni == lastName { ni = (ni + 1) % Self.tints.count }
+            lastName = ni
+            let debitTint: (UInt32, UInt32) = (0xFF6B6B, 0xE63E58)
+            let tint = isDebit ? debitTint : Self.tints[ni]
 
             let para = PhoneKit.layout(line.words, size: 37 * s, weight: .semibold, maxWidth: noteMax,
                                        maxRows: 3, minScale: 0.72, leading: 1.18)
@@ -112,11 +114,12 @@ struct MoneyStyle: LyricStyle {
             prevArrive = arrive
             let minutes = baseMinutes + Int(line.start / 60)
             pays.append(Payment(para: para, name: name, initials: initials,
-                                amount: "+" + Self.money(value), amountValue: value,
+                                amount: sign + Self.money(absVal), amountValue: cue.amountValue,
+                                isDebit: isDebit, statusNoun: cue.statusNoun,
                                 time: PhoneKit.clock(minutes),
                                 rowNote: PhoneKit.truncate(line.words.map(\.text).joined(separator: " "), rowNoteNS, rowNoteW),
-                                tint0: album == nil ? PhoneKit.rgba(tint.0) : accent,
-                                tint1: album.map { $0.surface.mix(accent, 0.72) } ?? PhoneKit.rgba(tint.1),
+                                tint0: isDebit ? PhoneKit.rgba(debitTint.0) : (album == nil ? PhoneKit.rgba(tint.0) : accent),
+                                tint1: isDebit ? PhoneKit.rgba(debitTint.1) : (album.map { $0.surface.mix(accent, 0.72) } ?? PhoneKit.rgba(tint.1)),
                                 arrive: arrive, tick: arrive + Self.tickDelay, heroH: heroH))
             // Cards slide and fold at full rate; the spring's slow tail and the tick at 60.
             windows.append((arrive, arrive + 0.9, 120))
@@ -167,12 +170,13 @@ struct MoneyStyle: LyricStyle {
     }
 
     static func money(_ v: Double) -> String {
-        let cents = Int((v * 100).rounded())
+        let sign = v < 0 ? "-" : ""
+        let cents = Int((abs(v) * 100).rounded())
         var d = String(cents / 100)
         var groups: [String] = []
         while d.count > 3 { groups.insert(String(d.suffix(3)), at: 0); d.removeLast(3) }
         groups.insert(d, at: 0)
-        return "$" + groups.joined(separator: ",") + String(format: ".%02d", cents % 100)
+        return sign + "$" + groups.joined(separator: ",") + String(format: ".%02d", cents % 100)
     }
 
     /// Where payment i sits when payment m is the newest: (top, height, how much it is the big card, alpha).
@@ -320,9 +324,9 @@ struct MoneyStyle: LyricStyle {
         g.opacity = alpha
         let card = Path(roundedRect: rect, cornerRadius: 22 * s, style: .continuous)
         g.fill(card, with: .color(p.cardFill.color))
-        // A lime rim that glows as the payment clears, then settles to a hairline.
+        let roleColor = pay.isDebit ? RGBA(1.0, 0.42, 0.44) : p.accent
         let glow = clamp01((t - pay.tick) / 0.2) * (1 - smoothstep(pay.tick + 0.3, pay.tick + 1.6, t))
-        g.stroke(card, with: .color(p.accent.alpha(0.12 + 0.45 * glow).color), lineWidth: max(1.2 * s, 0.6))
+        g.stroke(card, with: .color(roleColor.alpha(0.14 + 0.45 * glow).color), lineWidth: max(1.2 * s, 0.6))
         g.clip(to: card)
 
         let pad = p.pad
@@ -333,18 +337,17 @@ struct MoneyStyle: LyricStyle {
         let tx = ac.x + 25 * s + 14 * s
         g.draw(Text(verbatim: pay.name).font(p.nameFont).foregroundStyle(.white), at: CGPoint(x: tx, y: ac.y - 11 * s), anchor: .leading)
         let sent = t >= pay.tick
-        // "Pending…" crossfades into "Received · now", and the amount brightens, over a short beat.
         let sentK = smoothstep(pay.tick, pay.tick + Self.swap, t)
         let statusAt = CGPoint(x: tx, y: ac.y + 13 * s)
         if sentK < 1 {
             var o = g
             o.opacity = 1 - sentK
-            o.draw(Text("Pending…").foregroundStyle(.white.opacity(0.5)).font(p.statusFont), at: statusAt, anchor: .leading)
+            o.draw(Text(pay.isDebit ? "Authorizing…" : "Pending…").foregroundStyle(.white.opacity(0.5)).font(p.statusFont), at: statusAt, anchor: .leading)
         }
         if sentK > 0 {
             var o = g
             o.opacity = sentK
-            o.draw(Text("\(Text("Received").foregroundStyle(p.accent.color)) \(Text(verbatim: "· now").foregroundStyle(.white.opacity(0.5)))").font(p.statusFont),
+            o.draw(Text("\(Text(verbatim: pay.statusNoun).foregroundStyle(roleColor.color)) \(Text(verbatim: "· now").foregroundStyle(.white.opacity(0.5)))").font(p.statusFont),
                    at: statusAt, anchor: .leading)
         }
 
@@ -353,10 +356,11 @@ struct MoneyStyle: LyricStyle {
         let ap = CGPoint(x: rect.maxX - pad, y: ac.y - 1 * s)
         a.translateBy(x: ap.x, y: ap.y)
         a.scaleBy(x: pop, y: pop)
-        a.draw(Text(verbatim: pay.amount).font(p.amountFont).foregroundStyle(.white.opacity(0.45 + 0.55 * sentK)), at: .zero, anchor: .trailing)
+        let amtInk = pay.isDebit ? roleColor.mix(RGBA(1, 1, 1), 0.25).color : .white
+        a.draw(Text(verbatim: pay.amount).font(p.amountFont).foregroundStyle(amtInk.opacity(0.45 + 0.55 * sentK)), at: .zero, anchor: .trailing)
 
         PhoneKit.paint(pay.para, in: &g, at: CGPoint(x: rect.minX + pad, y: ac.y + 25 * s + 8 * s), t: t,
-                       ink: PhoneKit.Ink(dim: .white.opacity(0.3), lit: .white, hot: AnyShapeStyle(p.accent.color)), afterglow: 0.5)
+                       ink: PhoneKit.Ink(dim: .white.opacity(0.3), lit: .white, hot: AnyShapeStyle(roleColor.color)), afterglow: 0.5)
     }
 
     static func drawRow(_ pay: Payment, rect: CGRect, alpha: Double, p: Prepared, ctx: inout GraphicsContext) {
@@ -364,6 +368,7 @@ struct MoneyStyle: LyricStyle {
         var g = ctx
         g.opacity = alpha
         let cy = rect.midY
+        let roleColor = pay.isDebit ? RGBA(1.0, 0.42, 0.44) : p.accent
         g.fill(Path(CGRect(x: rect.minX + 6 * s, y: rect.minY - 0.5, width: rect.width - 12 * s, height: max(1, 1 * s))),
                with: .color(.white.opacity(0.07)))
         let ac = CGPoint(x: rect.minX + 6 * s + 21 * s, y: cy)
@@ -372,7 +377,7 @@ struct MoneyStyle: LyricStyle {
         let br = 7 * s
         g.fill(Path(ellipseIn: CGRect(x: bc.x - br - 2 * s, y: bc.y - br - 2 * s, width: 2 * br + 4 * s, height: 2 * br + 4 * s)),
                with: .color(PhoneKit.color(0x0E1610)))
-        g.fill(Path(ellipseIn: CGRect(x: bc.x - br, y: bc.y - br, width: 2 * br, height: 2 * br)), with: .color(p.accent.color))
+        g.fill(Path(ellipseIn: CGRect(x: bc.x - br, y: bc.y - br, width: 2 * br, height: 2 * br)), with: .color(roleColor.color))
         var check = Path()
         check.move(to: CGPoint(x: bc.x - br * 0.45, y: bc.y + br * 0.02))
         check.addLine(to: CGPoint(x: bc.x - br * 0.1, y: bc.y + br * 0.36))
@@ -383,7 +388,8 @@ struct MoneyStyle: LyricStyle {
         g.draw(Text(verbatim: pay.name).font(p.rowNameFont).foregroundStyle(.white), at: CGPoint(x: tx, y: cy - 11 * s), anchor: .leading)
         g.draw(Text(verbatim: pay.rowNote).font(p.rowNoteFont).foregroundStyle(.white.opacity(0.6)), at: CGPoint(x: tx, y: cy + 12 * s), anchor: .leading)
         let rx = rect.maxX - 8 * s
-        g.draw(Text(verbatim: pay.amount).font(p.rowAmountFont).foregroundStyle(.white), at: CGPoint(x: rx, y: cy - 11 * s), anchor: .trailing)
+        let rowAmtCol = pay.isDebit ? roleColor.mix(RGBA(1, 1, 1), 0.25).color : .white
+        g.draw(Text(verbatim: pay.amount).font(p.rowAmountFont).foregroundStyle(rowAmtCol), at: CGPoint(x: rx, y: cy - 11 * s), anchor: .trailing)
         g.draw(Text(verbatim: pay.time).font(p.rowTimeFont).foregroundStyle(.white.opacity(0.45)), at: CGPoint(x: rx, y: cy + 12 * s), anchor: .trailing)
     }
 }
