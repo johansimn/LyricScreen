@@ -779,7 +779,6 @@ class _StainedGlassPainter extends CustomPainter {
             ..color = _alpha(pal.deep, 0.96 * alpha),
         );
         outlineTp.paint(canvas, Offset(left, top));
-        outlineTp.dispose();
         unlitTp.paint(canvas, Offset(left, top));
         final leadStroke = tp(
           foreground: Paint()

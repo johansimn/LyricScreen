@@ -78,7 +78,7 @@ struct DJBoothStyle: LyricStyle {
             let albumLight = env.albumBackground?.light ?? RGBA(0.55, 0.50, 0.62)
             let mx = max(h.r, h.g, h.b), mn = min(h.r, h.g, h.b)
             let sat = mx > 0 ? (mx - mn) / mx : 0
-            hot = sat < 0.18 ? h.mix(albumLight, 0.28).mix(RGBA(1.0, 0.86, 0.78), 0.14) : h.saturated(0.66, value: 1)
+            hot = sat < 0.18 ? RGBA(1.0, 0.20, 0.62) : h.saturated(0.66, value: 1)
             // Every club light and every shirt is pulled from the album palette: the highlight
             // carries the stage, the secondary supplies the counter-tone, and the cover's
             // background tones colour the crowd and room instead of fixed violet.
