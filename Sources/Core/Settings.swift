@@ -8,7 +8,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
     case messages, money, map, japanMap, notifications
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
     case liquidGlass, halo, spatial
-    case construction, cables, hyperspace, flame, origami, mosaic, djBooth, darts, slime, kintsugi, stainedGlass
+    case construction, cables, hyperspace, flame, origami, mosaic, djBooth, darts, slime, cereal, stainedGlass
 
     var id: String { rawValue }
 
@@ -52,7 +52,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .djBooth: return "DJ Booth"
         case .darts: return "Darts"
         case .slime: return "Slime"
-        case .kintsugi: return "Kintsugi"
+        case .cereal: return "Cereal"
         case .stainedGlass: return "Stained Glass"
         }
     }
@@ -64,7 +64,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .messages, .money, .map, .japanMap, .notifications: return "Phone Screens"
         case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
              .liquidGlass, .halo, .spatial: return "Visualizers"
-        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .kintsugi, .stainedGlass: return "Showpieces"
+        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .cereal, .stainedGlass: return "Showpieces"
         }
     }
 
@@ -108,7 +108,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .djBooth: return "A live DJ booth, club lights and a jumping crowd while the lyrics roll past."
         case .darts: return "A dart lands on the angled board for each word."
         case .slime: return "Glossy album-colored slime oozes across the screen as words rise out of splotches and melt back in."
-        case .kintsugi: return "Molten gold cracks race through dark ceramic and weld fractured porcelain letters back together."
+        case .cereal: return "Cereal letters bob up out of a bowl of milk to spell each line, then sink back with a splash."
         case .stainedGlass: return "Cathedral sunbeams ignite mosaic leaded-glass words across a backlit rose window."
         }
     }
@@ -371,10 +371,12 @@ final class AppSettings: ObservableObject {
 
     private func load() {
         enabled = d.bool(forKey: "enabled")
-        style = StyleID(rawValue: d.string(forKey: "style") ?? "") ?? .visual
+        // Kintsugi was replaced by Cereal: carry a saved choice over instead of resetting it.
+        let rawStyle = d.string(forKey: "style") ?? ""
+        style = rawStyle == "kintsugi" ? .cereal : (StyleID(rawValue: rawStyle) ?? .visual)
         frameRateLimit = FrameRateLimit(rawValue: d.string(forKey: "frameRateLimit") ?? "") ?? .infinite
         resolution = RenderResolution(rawValue: d.string(forKey: "resolution") ?? "") ?? .native
-        pinned = (d.stringArray(forKey: "pinned") ?? []).compactMap(StyleID.init(rawValue:))
+        pinned = (d.stringArray(forKey: "pinned") ?? []).compactMap { $0 == "kintsugi" ? .cereal : StyleID(rawValue: $0) }
         textScale = d.double(forKey: "textScale")
         font = LyricFont(rawValue: d.string(forKey: "font") ?? "") ?? .sfPro
         showWhileUnlocked = d.bool(forKey: "showWhileUnlocked")

@@ -81,7 +81,8 @@ enum StardustFX {
 
         // MARK: Volumetric nebula clouds (behind everything)
         if sceneVis > 0.01 {
-            ctx.drawLayer { l in
+            do {
+                var l = ctx
                 l.blendMode = .plusLighter
                 for i in 0..<4 {
                     let (a, b, c) = hash3(i, 701, 4, p.seed)
@@ -122,7 +123,8 @@ enum StardustFX {
                 let lv = min(3, Int(alpha * 4))
                 if alpha > 0.02 { stars[depth * 4 + lv].addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)) }
             }
-            ctx.drawLayer { l in
+            do {
+                var l = ctx
                 l.blendMode = .plusLighter
                 for depth in 0..<depths {
                     for lv in 1..<4 where !stars[depth * 4 + lv].isEmpty {
@@ -172,10 +174,11 @@ enum StardustFX {
         }
 
         // MARK: Grains
-        var unlit = [Path](repeating: Path(), count: depths * temps * levels)
-        var lit = [Path](repeating: Path(), count: depths * temps * levels)
+        var unlit = [Path](repeating: Path(), count: temps * levels)
+        var lit = [Path](repeating: Path(), count: temps * levels)
         var bloom = [Path](repeating: Path(), count: 8)
         var bodyLit = [Path](repeating: Path(), count: 8)
+        var bodyHot = [Path](repeating: Path(), count: 8)
         var haze = Path()
         var hazeAlpha = 0.0
         var coreUnlit = Path()
@@ -184,7 +187,11 @@ enum StardustFX {
         var wells: [(CGPoint, Double, Double)] = []
 
         @inline(__always) func level(_ a: Double) -> Int { min(levels - 1, Int(a * Double(levels - 1) + 0.5)) }
-        @inline(__always) func bucket(_ depth: Int, _ temp: Int, _ lv: Int) -> Int { (depth * temps + temp) * levels + lv }
+        @inline(__always) func bucket(_ temp: Int, _ lv: Int) -> Int { temp * levels + lv }
+        // Depth used to pick a separate fill per plane; folding its alpha factor into the level
+        // draws the same light with a third of the fills (the grains are too small to show order).
+        let unlitDepthK = (0..<depths).map { 0.68 + 0.16 * Double($0) }
+        let litDepthK = (0..<depths).map { 0.82 + 0.14 * Double($0) }
 
         /// Adds a grain (a dot or, when it moved during the shutter, a streak) to a path.
         @inline(__always) func grain(_ path: inout Path, _ p1: CGPoint, _ p0: CGPoint, _ r: Double) {
@@ -195,7 +202,17 @@ enum StardustFX {
                     let s = r * 1.77
                     path.addRect(CGRect(x: p1.x - s / 2, y: p1.y - s / 2, width: s, height: s))
                 } else {
-                    path.addEllipse(in: CGRect(x: p1.x - r, y: p1.y - r, width: r * 2, height: r * 2))
+                    // A few pixels across: an octagon reads as a disc and rasterizes far faster.
+                    let q = r * 0.4142
+                    path.move(to: CGPoint(x: p1.x + r, y: p1.y - q))
+                    path.addLine(to: CGPoint(x: p1.x + r, y: p1.y + q))
+                    path.addLine(to: CGPoint(x: p1.x + q, y: p1.y + r))
+                    path.addLine(to: CGPoint(x: p1.x - q, y: p1.y + r))
+                    path.addLine(to: CGPoint(x: p1.x - r, y: p1.y + q))
+                    path.addLine(to: CGPoint(x: p1.x - r, y: p1.y - q))
+                    path.addLine(to: CGPoint(x: p1.x - q, y: p1.y - r))
+                    path.addLine(to: CGPoint(x: p1.x + q, y: p1.y - r))
+                    path.closeSubpath()
                 }
                 return
             }
@@ -250,6 +267,10 @@ enum StardustFX {
                         let tr = w.start + dur * clamp01((letter.x0 + 0.25 * (letter.x1 - letter.x0) - lead) / span)
                         let L = Attack.light(t - tr, tau: 0.03) * hz
                         if L > 0.01 { bodyLit[min(7, Int(L * 7 + 0.5))].addPath(letter.path.offsetBy(dx: ox, dy: oy)) }
+                        // The flare of a letter the voice has just reached (it used to come from
+                        // thousands of blurred grains; the letter shape gives the same light).
+                        let hot = L * exp(-max(t - tr, 0) / 0.3)
+                        if hot > 0.06 { bodyHot[min(7, Int(hot * 7 + 0.5))].addPath(letter.path.offsetBy(dx: ox, dy: oy)) }
                     }
                 }
 
@@ -293,11 +314,18 @@ enum StardustFX {
                             let y = oy + hy + wy + sin(blowAng) * blowR * 0.62 - b2 * fs * (0.6 + 1.8 * c) * motion + curl
                             return (CGPoint(x: x, y: y), f, bl)
                         }
-                        let (p1, f, bl) = place(t)
+                        // A settled grain (formed, breeze not started) sits on its sample: skip the
+                        // swirl and the shutter sample, which is most grains on most frames.
+                        let settled = t >= g0 + 0.46 && t <= blow0
+                        let (p1, f, bl) = settled ? (CGPoint(x: ox + hx, y: oy + hy), 1.0, 0.0) : place(t)
                         if bl >= 1 { continue }
-                        let vis = appear * (1 - bl) * (1 - bl) * (0.28 + 0.72 * smoothstep(-0.3, 0.4, f))
+                        // The outer satellite joins as the dust condenses and leaves early in the
+                        // breeze: the loose, out-of-focus cloud (the costly frames) carries two
+                        // grains per sample instead of three, and the formed letters keep all three.
+                        let thin = s < 2 ? 1.0 : smoothstep(0.2, 0.8, f) * (1 - smoothstep(0.2, 0.55, bl))
+                        let vis = appear * (1 - bl) * (1 - bl) * (0.28 + 0.72 * smoothstep(-0.3, 0.4, f)) * thin
                         guard vis > 0.01 else { continue }
-                        let p0 = place(t - shutter).0
+                        let p0 = settled && t - shutter >= g0 + 0.46 ? p1 : place(t - shutter).0
 
                         // Light: ignites on the frame the voice reaches this grain, flares, settles.
                         let tr = w.start + dur * clamp01((hx - lead) / span)
@@ -306,7 +334,7 @@ enum StardustFX {
                         let shimmer = 0.86 + 0.14 * sin(t * (1.5 + 2.4 * b) * motion + a * 40 + (hx + hy) * 0.018)
 
                         // Depth of field: loose or blown grains are off the focal plane.
-                        let coc = depth * ((1 - f) + bl * 1.4)
+                        let coc = min(depth * ((1 - f) + bl * 1.4), 3.2 * u)
                         let r0 = 0.62 * u * size * (0.72 + 0.22 * Double(depthBucket)) * (1 + 0.35 * heat)
                         let r = (r0 * r0 + coc * coc).squareRoot()
                         let focus = (r0 * r0 + 0.25) / (r * r + 0.25)
@@ -314,12 +342,16 @@ enum StardustFX {
 
                         if L < 0.985 {
                             let aU = (0.40 + 0.46 * mag) * vis * dim * shimmer * (1 - L)
-                            if aU > 0.02 { grain(&unlit[bucket(depthBucket, tb, level(aU))], p1, p0, r) }
+                            if aU > 0.02 { grain(&unlit[bucket(tb, level(aU * unlitDepthK[depthBucket]))], p1, p0, r) }
                         }
                         if L > 0.015 {
                             let aL = min(1, 0.88 + 0.24 * mag + 0.35 * heat) * vis * dim * L * shimmer
-                            if aL > 0.02 { grain(&lit[bucket(depthBucket, tb, level(aL))], p1, p0, r) }
-                            let bAmt = L * (0.28 + 0.38 * mag + 0.7 * heat) * vis * focus
+                            if aL > 0.02 { grain(&lit[bucket(tb, level(min(1, aL * litDepthK[depthBucket])))], p1, p0, r) }
+                            // Only grains still on their letters feed the bloom: blown grains are
+                            // fading, and letting them in would spread the blur over the screen.
+                            // Under a blur the three grains of a sample are one blob of light, so
+                            // only the core grain feeds the bloom, carrying the satellites' share.
+                            let bAmt = bl < 0.12 && s == 0 ? min(1, 1.7 * L * (0.28 + 0.38 * mag + 0.7 * heat) * vis * focus) : 0
                             if bAmt > 0.06 { grain(&bloom[min(7, Int(bAmt * 7 + 0.5))], p1, p0, r * 2.0) }
                             // A rare, bright grain throws a diffraction glint as it flares, or now and then.
                             if d < 0.035, size > 1.2, glints.count < 36 {
@@ -349,7 +381,8 @@ enum StardustFX {
                                 .init(color: RGBA(0.01, 0.015, 0.03, 0).color, location: 1),
                              ]), center: .zero, startRadius: 0, endRadius: 1))
             }
-            ctx.drawLayer { l in
+            do {
+                var l = ctx
                 l.blendMode = .plusLighter
                 for (c, width, vis) in wells where vis > 0.02 {
                     let R = max(width * 0.7, fs * 2.2)
@@ -364,16 +397,25 @@ enum StardustFX {
         }
 
         // Wide bloom: lit letters glow faintly as a whole, plus the lit grains: light, not a filter.
+        // Both blooms are clipped to the lyric block so the blur never covers the whole canvas.
         let anyLit = bloom.contains { !$0.isEmpty } || bodyLit.contains { !$0.isEmpty }
+        var bloomCtx = ctx
+        if let first = wells.first {
+            var r = CGRect(x: first.0.x - first.1 / 2, y: first.0.y, width: first.1, height: 0)
+            for (c, width, _) in wells { r = r.union(CGRect(x: c.x - width / 2, y: c.y, width: width, height: 0)) }
+            bloomCtx.clip(to: Path(r.insetBy(dx: -fs * 1.6, dy: -fs * 1.6)))
+        }
         if anyLit {
-            ctx.drawLayer { l in
+            bloomCtx.drawLayer { l in
                 l.blendMode = .plusLighter
                 l.addFilter(.blur(radius: fs * 0.3))
+                // At this radius the lit grains are indistinguishable from the lit letters they sit
+                // on, so the letters carry the whole wide glow (thousands fewer shapes to blur).
                 for (i, path) in bodyLit.enumerated() where !path.isEmpty {
-                    l.fill(path, with: .color(haloCol.alpha(0.36 * Double(i) / 7).color))
+                    l.fill(path, with: .color(haloCol.alpha(0.95 * Double(i) / 7).color))
                 }
-                for (i, path) in bloom.enumerated() where !path.isEmpty {
-                    l.fill(path, with: .color(haloCol.alpha(0.75 * Double(i) / 7).color))
+                for (i, path) in bodyHot.enumerated() where !path.isEmpty {
+                    l.fill(path, with: .color(haloCol.mix(white, 0.2).alpha(1.0 * Double(i) / 7).color))
                 }
             }
         }
@@ -387,24 +429,19 @@ enum StardustFX {
             let k = Double(i) / 7.0
             ctx.fill(path, with: .color(flare.mix(white, 0.52).alpha(0.68 * k * coreUnlitAlpha).color))
         }
-        // Far to near, so the depth planes read.
-        for depth in 0..<depths {
-            for k in 0..<temps {
-                for lv in 1..<levels where !unlit[bucket(depth, k, lv)].isEmpty {
-                    ctx.fill(unlit[bucket(depth, k, lv)], with: .color(unlitCol[k].alpha(Double(lv) / Double(levels - 1) * (0.68 + 0.16 * Double(depth))).color))
-                }
+        for k in 0..<temps {
+            for lv in 1..<levels where !unlit[bucket(k, lv)].isEmpty {
+                ctx.fill(unlit[bucket(k, lv)], with: .color(unlitCol[k].alpha(Double(lv) / Double(levels - 1)).color))
             }
         }
-        for depth in 0..<depths {
-            for k in 0..<temps {
-                for lv in 1..<levels where !lit[bucket(depth, k, lv)].isEmpty {
-                    ctx.fill(lit[bucket(depth, k, lv)], with: .color(litCol[k].alpha(Double(lv) / Double(levels - 1) * (0.82 + 0.14 * Double(depth))).color))
-                }
+        for k in 0..<temps {
+            for lv in 1..<levels where !lit[bucket(k, lv)].isEmpty {
+                ctx.fill(lit[bucket(k, lv)], with: .color(litCol[k].alpha(Double(lv) / Double(levels - 1)).color))
             }
         }
         if anyLit {
             // Tight bloom: the halo right around bright grains.
-            ctx.drawLayer { l in
+            bloomCtx.drawLayer { l in
                 l.blendMode = .plusLighter
                 l.addFilter(.blur(radius: max(1, fs * 0.05)))
                 for (i, path) in bloom.enumerated() where !path.isEmpty {
@@ -414,7 +451,8 @@ enum StardustFX {
         }
         // Glints: four thin, tapering diffraction spikes and a small halo, additive.
         if !glints.isEmpty {
-            ctx.drawLayer { l in
+            do {
+                var l = ctx
                 l.blendMode = .plusLighter
                 for (c, gi, s) in glints {
                     let k = min(gi, 1.3)
