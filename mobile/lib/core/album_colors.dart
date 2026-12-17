@@ -8,24 +8,28 @@ import 'oklab.dart';
 enum ColorMatch {
   trueMatch,
   vibrant,
-  trueNeutrals;
+  trueNeutrals,
+  manual;
 
   String get title => switch (this) {
         ColorMatch.trueMatch => 'True Match',
         ColorMatch.vibrant => 'Vibrant',
         ColorMatch.trueNeutrals => 'True Whites & Blacks',
+        ColorMatch.manual => 'Manual',
       };
 
   String get shortTitle => switch (this) {
         ColorMatch.trueMatch => 'True Match',
         ColorMatch.vibrant => 'Vibrant',
         ColorMatch.trueNeutrals => 'True B&W',
+        ColorMatch.manual => 'Manual',
       };
 
   String get detail => switch (this) {
         ColorMatch.trueMatch => "Faithful album colors like BeatBorder's True Match, lifted for readable lyrics.",
         ColorMatch.vibrant => "Vivid color boost like BeatBorder's Vibrant, lifted for readable lyrics.",
         ColorMatch.trueNeutrals => 'True Whites & Blacks: keeps album whites and blacks pure while preserving vivid colors.',
+        ColorMatch.manual => 'Use your own lyric, highlight and secondary colors in every style. They are remembered with this mode.',
       };
 }
 
@@ -59,6 +63,7 @@ class AlbumPalettes {
         ColorMatch.trueMatch => trueMatch,
         ColorMatch.vibrant => vibrant,
         ColorMatch.trueNeutrals => trueNeutrals,
+        ColorMatch.manual => vibrant,
       };
 }
 
@@ -275,6 +280,8 @@ class AlbumColors {
       ColorMatch.trueMatch => _shapeTrueMatch(picked, chromaticShare, dominantChromatic),
       ColorMatch.vibrant => _shapeVibrant(picked, chromatic, chromaticShare),
       ColorMatch.trueNeutrals => _shapeTrueNeutrals(picked, chromaticShare, dominantChromatic),
+      // Manual palettes are built by AppSettings from the chosen colors.
+      ColorMatch.manual => _shapeTrueMatch(picked, chromaticShare, dominantChromatic),
     };
   }
 

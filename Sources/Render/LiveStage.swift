@@ -227,9 +227,16 @@ final class LiveStage: ObservableObject {
     }
 
     /// The palette selected by the Colors panel, or nil when colours are manual. The live stage
-    /// and the main window previews both call this, so their colors match 1:1.
+    /// and the main window previews both call this, so their colors match 1:1. Manual Color match
+    /// builds a palette from the chosen colors and uses it in every style instead of album art.
     func palette(matchAlbum: Bool, match: ColorMatch) -> AlbumColors.Palette? {
-        guard matchAlbum, let albumPalettes else { return nil }
+        guard matchAlbum else { return nil }
+        if match == .manual {
+            return AlbumColors.manual(text: RGBA(settings.textColor),
+                                      highlight: RGBA(settings.highlightColor),
+                                      secondary: RGBA(settings.secondaryColor))
+        }
+        guard let albumPalettes else { return nil }
         return albumPalettes[match]
     }
 
@@ -253,6 +260,7 @@ final class LiveStage: ObservableObject {
         env.font = settings.font.choice
         env.sizeScale = settings.textScale
         env.colors = colors
+        env.renderScale = settings.resolution.scale(forLongEdge: max(canvas.width, canvas.height))
         env.surface = surface
         if !style.isMap { env.albumBackground = activeAlbumPalette?.background }
         if style == .messages { env.trackStartedAt = np.trackStartedAt }

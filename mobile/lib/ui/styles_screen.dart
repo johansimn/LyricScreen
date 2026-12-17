@@ -23,6 +23,7 @@ class _StylesScreenState extends State<StylesScreen> with SingleTickerProviderSt
   late final Ticker _ticker;
   StyleFamily? _filter;
   double _previewTime = 4.95;
+  Duration? _lastTick;
 
   @override
   void initState() {
@@ -52,16 +53,21 @@ class _StylesScreenState extends State<StylesScreen> with SingleTickerProviderSt
   void _syncTicker() {
     final animate = widget.settings.showPreviewAnimations && !widget.settings.reduceMotion;
     if (animate && !_ticker.isActive) {
+      _lastTick = null;
       _ticker.start();
     } else if (!animate && _ticker.isActive) {
       _ticker.stop();
+      _lastTick = null;
       if (_previewTime != 4.95) setState(() => _previewTime = 4.95);
     }
   }
 
   void _onTick(Duration elapsed) {
+    final interval = widget.settings.frameRateLimit.frameInterval;
+    if (interval != null && _lastTick != null && elapsed - _lastTick! < interval) return;
+    _lastTick = elapsed;
     final t = (4.95 + elapsed.inMicroseconds / 1000000.0) % StyleSample.length;
-    if ((t - _previewTime).abs() >= 0.04) {
+    if (t != _previewTime) {
       setState(() => _previewTime = t);
     }
   }

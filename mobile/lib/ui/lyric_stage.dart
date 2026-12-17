@@ -12,7 +12,7 @@ import 'styles/aurora_style.dart';
 import 'styles/cables_style.dart';
 import 'styles/constellation_style.dart';
 import 'styles/construction_style.dart';
-import 'styles/cooking_style.dart';
+import 'styles/slime_style.dart';
 import 'styles/darts_style.dart';
 import 'styles/dj_booth_style.dart';
 import 'styles/effect_stage.dart';
@@ -21,6 +21,8 @@ import 'styles/hyperspace_style.dart';
 import 'styles/ink_style.dart';
 import 'styles/matrix_style.dart';
 import 'styles/mosaic_style.dart';
+import 'styles/kintsugi_style.dart';
+import 'styles/stained_glass_style.dart';
 import 'styles/orbit_style.dart';
 import 'styles/origami_style.dart';
 import 'styles/stardust_style.dart';
@@ -50,13 +52,35 @@ class LyricStage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, constraints) {
-      final canvas = Size(constraints.maxWidth, constraints.maxHeight);
+      final outer = Size(constraints.maxWidth, constraints.maxHeight);
+      final media = MediaQuery.of(context);
+      final dpr = media.devicePixelRatio > 0 ? media.devicePixelRatio : 1.0;
+      // Resolution presets scale the live stage's internal canvas so it lays out at the chosen
+      // pixel target. Gallery previews stay at display resolution to keep the grid fast.
+      final factor = preview || !outer.width.isFinite || !outer.height.isFinite || outer.isEmpty
+          ? 1.0
+          : settings.resolution.layoutFactor(width: outer.width, height: outer.height, devicePixelRatio: dpr);
+      final canvas = factor == 1.0 ? outer : Size(outer.width * factor, outer.height * factor);
       final body = _buildBody(context, canvas);
-      return LyricBackdrop(
+      final stage = LyricBackdrop(
         style: style,
         album: albumBackground,
         showVignette: !preview || albumBackground != null,
         child: ClipRect(child: body),
+      );
+      if (factor == 1.0) return stage;
+      return ClipRect(
+        child: FittedBox(
+          fit: BoxFit.fill,
+          child: SizedBox(
+            width: canvas.width,
+            height: canvas.height,
+            child: MediaQuery(
+              data: media.copyWith(devicePixelRatio: dpr * factor),
+              child: stage,
+            ),
+          ),
+        ),
       );
     });
   }
@@ -204,14 +228,16 @@ class LyricStage extends StatelessWidget {
       StyleID.mosaic => MosaicStage(args: effectArgs),
       StyleID.djBooth => DJBoothStage(args: effectArgs),
       StyleID.darts => DartsStage(args: effectArgs),
-      StyleID.cooking => CookingStage(args: effectArgs),
+      StyleID.slime => SlimeStage(args: effectArgs),
+      StyleID.kintsugi => KintsugiStage(args: effectArgs),
+      StyleID.stainedGlass => StainedGlassStage(args: effectArgs),
     };
     final fullBleed = switch (style) {
       StyleID.web || StyleID.constellation || StyleID.aurora || StyleID.ink ||
       StyleID.matrix || StyleID.stardust || StyleID.orbit ||
       StyleID.construction || StyleID.cables || StyleID.hyperspace ||
       StyleID.flame || StyleID.origami || StyleID.mosaic ||
-      StyleID.djBooth || StyleID.darts || StyleID.cooking => true,
+      StyleID.djBooth || StyleID.darts || StyleID.slime || StyleID.kintsugi || StyleID.stainedGlass => true,
       _ => false,
     };
     if (fullBleed) return body;

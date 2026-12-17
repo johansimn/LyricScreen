@@ -35,22 +35,30 @@ void main() {
     addTearDown(settings.dispose);
     final palette = AlbumColors.fallback().vibrant;
 
-    Future<void> frame(double time, int line, {bool preview = false, bool reduceMotion = false}) async {
+    Future<void> frame(
+      double time,
+      int line, {
+      bool preview = false,
+      bool reduceMotion = false,
+      Size size = const Size(412, 760),
+      LyricColors? colors,
+      AlbumBackground? background,
+    }) async {
       settings.setReduceMotion(reduceMotion);
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: Center(
             child: SizedBox(
-              width: 412,
-              height: 760,
+              width: size.width,
+              height: size.height,
               child: MatrixStage(
                 args: EffectStageArgs(
                   lyrics: lyrics,
                   lineIndex: line,
                   time: time,
-                  colors: palette.lyrics,
-                  albumBackground: palette.background,
-                  canvas: const Size(412, 760),
+                  colors: colors ?? palette.lyrics,
+                  albumBackground: background ?? palette.background,
+                  canvas: size,
                   settings: settings,
                   preview: preview,
                 ),
@@ -73,5 +81,21 @@ void main() {
     await frame(8.2, 1);
     await frame(5.5, 1, preview: true);
     await frame(5.5, 1, reduceMotion: true);
+
+    // Responsive NRT departures board: compact, wide and card layouts plus rotating clock.
+    const warm = LyricColors(
+      text: RGBA(0.98, 0.96, 1.0),
+      highlight: RGBA(0.95, 0.34, 0.22),
+      secondary: RGBA(0.28, 0.55, 0.95, 0.7),
+    );
+    const warmBg = AlbumBackground(
+      shadow: RGBA(0.05, 0.03, 0.03),
+      surface: RGBA(0.30, 0.18, 0.13),
+      light: RGBA(0.55, 0.30, 0.22),
+    );
+    await frame(5.5, 1, size: const Size(1600, 900));
+    await frame(12.0, 1, size: const Size(2600, 1400), colors: warm, background: warmBg);
+    await frame(305.0, 1, size: const Size(1600, 900));
+    await frame(1820.0, 1, size: const Size(190, 260), preview: true);
   });
 }

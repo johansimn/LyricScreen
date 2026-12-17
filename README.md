@@ -1,20 +1,20 @@
 # LyricScreen
 
-Word-by-word lyrics for Spotify and Apple Music on your Mac. Show them on your lock screen or let a style take over the whole display. There are 38 styles and each word lights up as it's sung.
+Word-by-word lyrics for Spotify and Apple Music on your Mac. Show them on your lock screen or let a style take over the whole display. There are 40 styles and each word lights up as it's sung.
 
 I made LyricScreen because I wanted lyrics that feel like part of the song. It sits in your menu bar and stays out of the way until you hit play.
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![38 styles](https://img.shields.io/badge/styles-38-7c3aed?style=flat-square)](#the-38-styles) [![4K 60 fps](https://img.shields.io/badge/4K-60%20fps-0284c7?style=flat-square)](#watch-the-4k-clips) [![Android app](https://img.shields.io/badge/Android-app-16a34a?style=flat-square)](#android-and-desktop)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![40 styles](https://img.shields.io/badge/styles-40-7c3aed?style=flat-square)](#the-40-styles) [![4K 60 fps](https://img.shields.io/badge/4K-60%20fps-0284c7?style=flat-square)](#watch-the-4k-clips) [![Android app](https://img.shields.io/badge/Android-app-16a34a?style=flat-square)](#android-and-desktop)
 
-[![LyricScreen 38 styles wall in 4K](docs/media/4k/lyricscreen-38-styles-wall-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-38-Styles-Wall-4K.mp4)
+[![LyricScreen styles wall in 4K](docs/media/4k/lyricscreen-38-styles-wall-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-38-Styles-Wall-4K.mp4)
 
-Jump to: [4K clips](#watch-the-4k-clips) · [Download](#download) · [Android and desktop](#android-and-desktop) · [Using it](#using-it) · [Styles](#the-38-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
+Jump to: [4K clips](#watch-the-4k-clips) · [Download](#download) · [Android and desktop](#android-and-desktop) · [Using it](#using-it) · [Styles](#the-40-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
 
 ## Watch the 4K clips
 
 I rendered these from the real style engine at 3840 × 2160 and 60 fps. They're silent. Press play on any clip below. Each one is the full 4K 60 fps file so you can watch it right here without downloading it.
 
-### 38 Styles Wall — 4K 60 fps (18 s)
+### 38 Styles Wall (v1.1.23) — 4K 60 fps (18 s)
 
 Every style moving together.
 
@@ -24,13 +24,13 @@ https://github.com/user-attachments/assets/11e5140e-69b0-4071-a401-8496453b40dd
 
 ### Showpieces — 4K 60 fps (31 s)
 
-All nine Showpieces one after another.
+All nine original Showpieces one after another.
 
 https://github.com/user-attachments/assets/e402e872-a8f3-42df-8676-59f58ff70ea9
 
 [Download the 4K 60 fps MP4](../../releases/download/v1.1.23/LyricScreen-Showpieces-4K.mp4)
 
-### All 38 Styles — 4K 60 fps (58 s)
+### All 38 Styles (v1.1.23) — 4K 60 fps (58 s)
 
 Every style full screen with its name and a short note.
 
@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/48319bf4-4bdd-4404-9f36-95e42215ea62
 
 ### 4K stills
 
-Click any still to open the lossless PNG pack. All twelve images are 3840 × 2160.
+Click any still to open the lossless PNG pack. Every still here is 3840 × 2160.
 
 <table>
 <tr>
@@ -48,28 +48,36 @@ Click any still to open the lossless PNG pack. All twelve images are 3840 × 216
 <th width="50%">Darts</th>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-dj-booth-4k.jpg" alt="DJ Booth in 4K" width="380" height="214"></a></td>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-darts-4k.jpg" alt="Darts in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-dj-booth-4k.jpg" alt="DJ Booth in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-darts-4k.jpg" alt="Darts in 4K" width="380" height="214"></a></td>
 </tr>
 <tr>
-<td width="50%"><strong>Cooking</strong></td>
+<td width="50%"><strong>Slime</strong></td>
+<td width="50%"><strong>Kintsugi</strong></td>
+</tr>
+<tr>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-slime-4k.jpg" alt="Slime in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-kintsugi-4k.jpg" alt="Kintsugi in 4K" width="380" height="214"></a></td>
+</tr>
+<tr>
+<td width="50%"><strong>Stained Glass</strong></td>
 <td width="50%"><strong>Flame</strong></td>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-cooking-4k.jpg" alt="Cooking in 4K" width="380" height="214"></a></td>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-flame-4k.jpg" alt="Flame in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-stained-glass-4k.jpg" alt="Stained Glass in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-flame-4k.jpg" alt="Flame in 4K" width="380" height="214"></a></td>
 </tr>
 <tr>
 <td width="50%"><strong>Mosaic</strong></td>
 <td width="50%"><strong>Constellation</strong></td>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-mosaic-4k.jpg" alt="Mosaic in 4K" width="380" height="214"></a></td>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-constellation-4k.jpg" alt="Constellation in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-mosaic-4k.jpg" alt="Mosaic in 4K" width="380" height="214"></a></td>
+<td align="center" width="50%"><a href="../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-constellation-4k.jpg" alt="Constellation in 4K" width="380" height="214"></a></td>
 </tr>
 </table>
 
-[Download the lossless PNG pack](../../releases/download/v1.1.23/LyricScreen-4K-Screenshots.zip)
+[Download the lossless PNG pack](../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip)
 
 ## Download
 
@@ -80,7 +88,7 @@ Get **LyricScreen.zip** from the [latest release](../../releases/latest). It's f
 
 ## Android and desktop
 
-I also made a Flutter companion app in [`mobile/`](mobile/README.md). It has the same 38 styles in the same order. You can look up lyrics from LRCLIB and play a word-by-word demo without a Mac. It's a standalone player though. The Mac app is still the one with the lock screen overlay and the audio tap.
+I also made a Flutter companion app in [`mobile/`](mobile/README.md). It has the same 40 styles in the same order. You can look up lyrics from LRCLIB and play a word-by-word demo without a Mac. It's a standalone player though. The Mac app is still the one with the lock screen overlay and the audio tap.
 
 - **Android:** grab the [v1.1.23 APK](../../releases/download/v1.1.23/LyricScreen-Android.apk). You can also build it with `cd mobile && flutter build apk --release`.
 - **Windows and Linux:** GitHub Actions builds both on every push. You can grab the build artifacts from the [Actions page](../../actions/workflows/build.yml) or build them yourself with `flutter build windows --release` and `flutter build linux --release`.
@@ -99,7 +107,7 @@ See [`mobile/README.md`](mobile/README.md) for the rest.
 - **Use the whole screen:** turn this on in the Lock Screen panel if you want lyrics edge to edge instead of the strip between the clock and the password box.
 - **Missing or unsynced lyrics:** when LRCLIB has no timed lyrics LyricScreen can listen locally on your Mac and line the words up for you. Nothing gets uploaded. If LRCLIB has plain words it keeps those exact words and uses the audio only to time them.
 
-## The 38 styles
+## The 40 styles
 
 Every style previews with sample text while nothing's playing. That's how I pick one before a song starts.
 
@@ -109,11 +117,13 @@ Every style previews with sample text while nothing's playing. That's how I pick
 | Motion Scenes | Codestyle · Codestyle Visual · Branches · Web · Constellation · Typeset · Typeset Inverted |
 | Phone Screens | Messages · Money · Map · Japan 3D (Metal Osaka relief) · Notifications |
 | Visualizers | Aurora · Ink · Neon · Dot Matrix · Vinyl · Stardust · Prism · Rain · Orbit · Scope · Liquid Glass · Halo · Spatial |
-| Showpieces | Construction · Snakes · Hyperspace · Flame · Origami · Mosaic · DJ Booth · Darts · Cooking |
+| Showpieces | Construction · Snakes · Hyperspace · Flame · Origami · Mosaic · DJ Booth · Darts · Slime · Kintsugi · Stained Glass |
 
-Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons around the word being sung. Spatial lifts glass word tiles into focus. The Showpieces are full scenes like DJ Booth and Darts and Cooking. I'd show someone those first.
+Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons around the word being sung. Spatial lifts glass word tiles into focus. The Showpieces are full scenes like DJ Booth and Darts and Slime. Slime is glossy album-colored goo. Kintsugi is gold-repaired ceramic. Stained Glass is a backlit rose window. Constellation builds each word from star letters at the tip of real constellations. I'd show someone those first.
 
-Match the album cover in the window and the previews use the same colors and backdrop as live playback. You can change the size and the font and the colors along the top. Under **Color match** you'll find True Match and Vibrant and True Whites & Blacks (the same palette rules as BeatBorder). The player dots show what LyricScreen sees. That's also where you'll find the timing nudge and **Look again** for lyrics and **Ask for permission again**.
+Match the album cover in the window and the previews use the same colors and backdrop as live playback. You can change the size and the font and the colors along the top. Under **Color match** you'll find True Match and Vibrant and True Whites & Blacks and Manual (your own two colors) (the same palette rules as BeatBorder). The player dots show what LyricScreen sees. That's also where you'll find the timing nudge and **Look again** for lyrics and **Ask for permission again**.
+
+The **Performance** panel has frame rate presets from 30 fps to 480 fps or Infinite and resolution presets from 360p to 8K. **Check for Updates…** in the menu bar pulls new versions from GitHub.
 
 ![Kinetic Type Motion Scenes and Phone Screens styles in 4K](docs/media/4k/lyricscreen-family-kinetic-motion-phone-4k.jpg)
 
@@ -144,7 +154,7 @@ tools/render.sh visual /tmp/frames 5 9      # render style frames to PNGs
 tools/record4k.sh images /tmp/lyric-4k      # 4K wall + posters + stills + diagrams
 tools/record4k.sh wallvideo /tmp/wall.mp4 18 14 60          # 4K 60 fps wall clip
 tools/record4k.sh reel /tmp/reel.mp4 showpieces 3.0 14 60   # 4K 60 fps Showpieces clip
-tools/record4k.sh reel /tmp/reel.mp4 all 1.4 11 60          # 4K 60 fps 38-style clip
+tools/record4k.sh reel /tmp/reel.mp4 all 1.4 11 60          # 4K 60 fps 40-style clip
 tools/smooth.sh visual                      # smoothness probe
 tools/clocksim.sh                           # song clock simulator
 tools/gentest.sh                            # lyric alignment and timing checks

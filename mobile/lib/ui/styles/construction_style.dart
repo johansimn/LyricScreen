@@ -45,8 +45,24 @@ class ConstructionStage extends StatelessWidget {
   }
 }
 
+// Cached scene layout: the skyline, built-out site frames, cranes and particles are expensive
+// to compute, so repaint frames reuse the immutable plan instead of rebuilding it every tick.
+final Map<String, _ConstructionScene> _constructionScenes = <String, _ConstructionScene>{};
+
+_ConstructionScene _sceneFor(EffectStageArgs a) {
+  final reduce = a.settings.reduceMotion;
+  final key = '${identityHashCode(a.lyrics)}|${a.canvas.width.round()}x${a.canvas.height.round()}|'
+      '${a.settings.textScale.toStringAsFixed(2)}|${a.preview ? 1 : 0}|${reduce ? 1 : 0}';
+  final hit = _constructionScenes[key];
+  if (hit != null) return hit;
+  final scene = _ConstructionScene(a);
+  _constructionScenes[key] = scene;
+  if (_constructionScenes.length > 12) _constructionScenes.remove(_constructionScenes.keys.first);
+  return scene;
+}
+
 class _ConstructionPainter extends CustomPainter {
-  _ConstructionPainter(this.args) : _scene = _ConstructionScene(args);
+  _ConstructionPainter(this.args) : _scene = _sceneFor(args);
 
   final EffectStageArgs args;
   final _ConstructionScene _scene;
@@ -60,6 +76,7 @@ class _ConstructionPainter extends CustomPainter {
     final reduceMotion = args.settings.reduceMotion;
 
     _drawBackground(canvas, t, unit, W, H);
+    _drawSiteFrames(canvas, t, unit, reduceMotion);
     _drawCranes(canvas, t, unit, reduceMotion);
 
     final starts = _scene.lineStarts;
@@ -121,8 +138,8 @@ class _ConstructionPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    final horizon = H * 0.80;
-    final hazeRect = Rect.fromLTWH(0, horizon - H * 0.30, W, H * 0.48);
+    final horizon = _scene.horizon;
+    final hazeRect = Rect.fromLTWH(0, horizon - H * 0.32, W, H * 0.50);
     canvas.drawRect(
       hazeRect,
       Paint()
@@ -190,7 +207,7 @@ class _ConstructionPainter extends CustomPainter {
       final wh = math.max(1.2, (horizon - b.top) / math.max(1, b.rows) * 0.32);
       for (var r = 0; r < b.rows; r++) {
         for (var col = 0; col < b.columns; col++) {
-          if (_hash01(b.seed, r * 97 + col * 31 + 5) <= 0.66) continue;
+          if (_hash01(b.seed, r * 97 + col * 31 + 5) <= 0.56) continue;
           final wx = x0 + (col + 0.30) * b.width / math.max(1, b.columns);
           final wy =
               b.top + (r + 0.35) * (horizon - b.top) / math.max(1, b.rows);
@@ -221,6 +238,236 @@ class _ConstructionPainter extends CustomPainter {
           ],
         ).createShader(lower),
     );
+  }
+
+  void _drawSiteFrames(Canvas canvas, double t, double unit, bool reduceMotion) {
+    if (_scene.siteFrames.isEmpty) return;
+    final c = args.colors;
+    final u = math.max(unit, 0.55);
+    final warm = Color.lerp(const Color(0xFFFFB85C), c.highlight.color, 0.35)!;
+    final concrete = Color.lerp(const Color(0xFF0A0E14), c.secondary.color, 0.12)!;
+    final steel = Color.lerp(const Color(0xFF8CA6BD), c.secondary.color, 0.30)!;
+    final glass = Color.lerp(const Color(0xFF122231), c.secondary.color, 0.22)!;
+    final glassCool = Color.lerp(const Color(0xFF85C8FF), c.highlight.color, 0.24)!;
+    final horizon = _scene.horizon;
+    final guardRect = _scene.safeRect.inflate(6 * u);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final frame in _scene.siteFrames) {
+      final baseY = horizon + _scene.height * 0.032;
+      final x0 = frame.x - frame.width * 0.5;
+      final top = baseY - frame.height;
+      final w = frame.width;
+      final h = frame.height;
+      final capH = math.max(6 * u, h * 0.08);
+      final frameBox = Rect.fromLTRB(x0 - 4 * u, top - capH - 2 * u, x0 + w + 4 * u, baseY + 2 * u);
+      if (frameBox.inflate(8 * u).overlaps(guardRect)) continue;
+      final bay = w / math.max(1, frame.bays);
+      final floorH = h / math.max(1, frame.floors);
+      // Lower floors are built out with glass, cladding and lit windows; upper floors stay open
+      // steel and scaffold, so the site reads as a tall build well under way.
+      final builtRatio = 0.56 + 0.32 * _hash01(frame.seed, 911);
+      final builtFloors = math.max(2, math.min(frame.floors - 1, (frame.floors * builtRatio).floor()));
+      final openFloors = math.max(1, frame.floors - builtFloors);
+      final builtTop = top + openFloors * floorH;
+      final inset = w * 0.08;
+      // Dark unfinished concrete mass behind the open frame.
+      final mass = Rect.fromLTWH(x0 + inset, top + h * 0.12, w - inset * 2, h * 0.88);
+      canvas.drawRect(mass, Paint()..color = _alpha(concrete, 0.74));
+      final builtRect = Rect.fromLTWH(
+        x0 + inset * 0.55,
+        builtTop,
+        w - inset * 1.1,
+        math.max(1.0, baseY - builtTop),
+      );
+      if (builtRect.width > 1 && builtRect.height > 1) {
+        canvas.drawRect(
+          builtRect,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                _alpha(glass, 0.86),
+                _alpha(Color.lerp(glass, c.highlight.color, 0.10)!, 0.66),
+                _alpha(concrete, 0.90),
+              ],
+            ).createShader(builtRect),
+        );
+        final closeWindows = Path();
+        final warmWindows = Path();
+        final coolWindows = Path();
+        final mullions = Path();
+        final wCols = math.max(4, frame.bays * 2);
+        final wRows = builtFloors * 2;
+        final cellW = builtRect.width / wCols;
+        final cellH = builtRect.height / math.max(1, wRows);
+        for (var col = 0; col <= wCols; col++) {
+          final mx = builtRect.left + col * cellW;
+          mullions
+            ..moveTo(mx, builtRect.top)
+            ..lineTo(mx, builtRect.bottom);
+        }
+        for (var r = 0; r < wRows; r++) {
+          for (var col = 0; col < wCols; col++) {
+            final hsh = _hash01(frame.seed, r * 131 + col * 17 + 3);
+            if (hsh <= 0.46) continue;
+            final wr = Rect.fromLTWH(
+              builtRect.left + (col + 0.22) * cellW,
+              builtRect.top + (r + 0.22) * cellH,
+              math.max(1.1, cellW * 0.56),
+              math.max(1.1, cellH * 0.46),
+            );
+            if (hsh > 0.78) {
+              closeWindows.addRect(wr);
+            } else if (hsh > 0.62) {
+              warmWindows.addRect(wr);
+            } else {
+              coolWindows.addRect(wr);
+            }
+          }
+        }
+        canvas.drawPath(closeWindows, Paint()..color = _alpha(warm, 0.24));
+        canvas.drawPath(warmWindows, Paint()..color = _alpha(warm, 0.64));
+        canvas.drawPath(coolWindows, Paint()..color = _alpha(glassCool, 0.46));
+        stroke
+          ..color = _alpha(steel, 0.12)
+          ..strokeWidth = 0.55;
+        canvas.drawPath(mullions, stroke);
+      }
+      final slabs = Path();
+      final columns = Path();
+      final braces = Path();
+      final netting = Path();
+      for (var b = 0; b <= frame.bays; b++) {
+        final cx = x0 + b * bay;
+        columns
+          ..moveTo(cx, top)
+          ..lineTo(cx, baseY);
+      }
+      final netCols = frame.bays * 2;
+      for (var col = 0; col <= netCols; col++) {
+        final nx = x0 + w * col / math.max(1, netCols);
+        netting
+          ..moveTo(nx, top)
+          ..lineTo(nx, builtTop);
+      }
+      for (var f = 0; f < openFloors; f++) {
+        final ny = top + f * floorH + floorH * 0.5;
+        netting
+          ..moveTo(x0, ny)
+          ..lineTo(x0 + w, ny);
+      }
+      for (var f = 0; f <= frame.floors; f++) {
+        final yy = top + f * floorH;
+        slabs
+          ..moveTo(x0, yy)
+          ..lineTo(x0 + w, yy);
+      }
+      for (var f = 0; f < frame.floors; f++) {
+        for (var b = 0; b < frame.bays; b++) {
+          final threshold = f < openFloors ? 0.48 : 0.68;
+          if (_hash01(frame.seed, f * 37 + b * 11 + 5) <= threshold) continue;
+          final bx0 = x0 + b * bay;
+          final by0 = top + f * floorH;
+          braces
+            ..moveTo(bx0, by0)
+            ..lineTo(bx0 + bay, by0 + floorH)
+            ..moveTo(bx0 + bay, by0)
+            ..lineTo(bx0, by0 + floorH);
+        }
+      }
+      stroke
+        ..color = _alpha(steel, 0.22)
+        ..strokeWidth = 0.85;
+      canvas.drawPath(slabs, stroke);
+      stroke
+        ..color = _alpha(steel, 0.18)
+        ..strokeWidth = 0.8;
+      canvas.drawPath(columns, stroke);
+      stroke
+        ..color = _alpha(warm, 0.15)
+        ..strokeWidth = 0.65;
+      canvas.drawPath(braces, stroke);
+      stroke
+        ..color = _alpha(steel, 0.15)
+        ..strokeWidth = 0.55;
+      canvas.drawPath(netting, stroke);
+      // Scaffold cage outlines at the top of each unfinished frame.
+      final scaffold = Path()
+        ..addRect(Rect.fromLTWH(x0 - 2 * u, top - capH, w + 4 * u, capH));
+      final scafBays = math.max(2, frame.bays + 1);
+      for (var b = 0; b <= scafBays; b++) {
+        final cx = x0 - 2 * u + (w + 4 * u) * b / scafBays;
+        scaffold
+          ..moveTo(cx, top - capH)
+          ..lineTo(cx, top);
+      }
+      stroke
+        ..color = _alpha(steel, 0.24)
+        ..strokeWidth = 0.7;
+      canvas.drawPath(scaffold, stroke);
+      // Rooftop plant, mast and red aircraft beacon.
+      final roofH = math.max(4 * u, h * 0.035);
+      final roofBox = Rect.fromLTWH(x0 + w * 0.34, top - capH - roofH, w * 0.28, roofH);
+      canvas.drawRect(
+        roofBox,
+        Paint()..color = _alpha(Color.lerp(concrete, steel, 0.32)!, 0.90),
+      );
+      final mastX = x0 + w * 0.62;
+      final mastTopY = roofBox.top - h * 0.11;
+      stroke
+        ..color = _alpha(steel, 0.55)
+        ..strokeWidth = math.max(0.7, 1.0 * u);
+      canvas.drawLine(Offset(mastX, roofBox.top), Offset(mastX, mastTopY), stroke);
+      final beaconP = Offset(mastX, mastTopY);
+      final blink = reduceMotion
+          ? 0.55
+          : 0.25 + 0.75 * math.pow(math.max(0.0, math.sin(t * 2.2 + (frame.seed % 13))), 5).toDouble();
+      final beaconR = math.max(1.2, 2.2 * u);
+      canvas.drawCircle(
+        beaconP,
+        beaconR * 3.8,
+        Paint()
+          ..shader = RadialGradient(colors: [
+            _alpha(const Color(0xFFFF4D3A), 0.42 * blink),
+            _alpha(const Color(0xFFFF4D3A), 0.0),
+          ]).createShader(Rect.fromCircle(center: beaconP, radius: beaconR * 3.8)),
+      );
+      canvas.drawCircle(
+        beaconP,
+        beaconR,
+        Paint()..color = _alpha(const Color(0xFFFF5E3D), 0.45 + 0.55 * blink),
+      );
+      // Work lights hang from the upper floors, pulsing gently.
+      for (var k = 0; k < 3; k++) {
+        final seed = k * 53 + 9;
+        final lx = x0 + w * (0.20 + 0.60 * _hash01(frame.seed, seed));
+        final ly = top + h * (0.14 + 0.34 * _hash01(frame.seed, seed + 1));
+        final pulse = reduceMotion
+            ? 0.6
+            : 0.55 + 0.45 * math.sin(t * (0.9 + 0.5 * k) + (frame.seed % 7));
+        final r = math.max(1.0, 1.35 * u);
+        final glowR = math.max(5 * u, 10 * u);
+        final center = Offset(lx, ly);
+        canvas.drawCircle(
+          center,
+          glowR,
+          Paint()
+            ..shader = RadialGradient(colors: [
+              _alpha(warm, 0.22 * pulse),
+              _alpha(warm, 0.0),
+            ]).createShader(Rect.fromCircle(center: center, radius: glowR)),
+        );
+        canvas.drawCircle(
+          center,
+          r,
+          Paint()..color = _alpha(Color.lerp(warm, const Color(0xFFFFFFFF), 0.45)!, 0.45 + 0.5 * pulse),
+        );
+      }
+    }
   }
 
   void _drawCranes(Canvas canvas, double t, double unit, bool reduceMotion) {
@@ -747,6 +994,7 @@ class _ConstructionScene {
     final H = args.canvas.height;
     width = W;
     height = H;
+    horizon = H * 0.82;
     unit = math.max(math.min(math.min(W / 720, H / 700), 1.35), 0.24);
     final baseCell = math.max(
       7.5,
@@ -892,25 +1140,94 @@ class _ConstructionScene {
     }
     lineStarts = lines.map((l) => l.enter).toList()..sort();
 
-    // Distant skyline.
-    final horizon = H * 0.86;
-    final ambientCount = preview ? 9 : 15;
+    // Protected lyric box: background site frames are kept outside it so they never cover words.
+    var minX = double.infinity, maxX = -double.infinity;
+    var minY = double.infinity, maxY = -double.infinity;
+    for (final line in lines) {
+      for (final w in line.words) {
+        minX = math.min(minX, w.x - w.cell * 0.85);
+        maxX = math.max(maxX, w.x + w.cols * w.cell + w.cell * 0.85);
+        minY = math.min(minY, w.gridTop - w.cell * 2.65);
+        maxY = math.max(maxY, w.baseline + w.cell * 0.95);
+      }
+    }
+    if (!minX.isFinite) {
+      minX = W * 0.28;
+      maxX = W * 0.72;
+      minY = H * 0.30;
+      maxY = H * 0.66;
+    }
+    safeRect = Rect.fromLTRB(
+      math.max(4.0, minX - 10 * unit),
+      math.max(4.0, minY - 8 * unit - 34 * unit),
+      math.min(W - 4.0, maxX + 10 * unit),
+      math.min(H - 4.0, maxY + 8 * unit),
+    );
+    final safeGuard = safeRect.inflate(8 * unit);
+
+    // Distant skyline: many more, taller towers for a full built-out city.
+    final ambientCount = preview ? 20 : 44;
     final randSeedBase = _hashInt(0x534B59, 0);
     for (var i = 0; i < ambientCount; i++) {
       final seed = _hashInt(randSeedBase, i * 19 + 3);
-      final x = W * (i + _lerp(-0.32, 0.32, _hash01(seed, 1))) / ambientCount;
-      final widthB = W / ambientCount * _lerp(0.62, 1.16, _hash01(seed, 2));
+      final x = W * (i + _lerp(-0.36, 0.36, _hash01(seed, 1))) / ambientCount;
+      final widthB = W / ambientCount * _lerp(0.66, 1.36, _hash01(seed, 2));
       final hB =
-          (preview ? 52.0 : 82.0) * unit * _lerp(0.34, 1.0, _hash01(seed, 4));
+          (preview ? 88.0 : 144.0) * unit * _lerp(0.34, 1.12, _hash01(seed, 4));
       ambient.add(
         _AmbientTower(
           x: x - widthB * 0.5,
           width: widthB,
           top: horizon - hB,
-          columns: math.max(2, (widthB / (13 * unit)).floor()),
-          rows: math.max(2, (hB / (17 * unit)).floor()),
+          columns: math.max(3, (widthB / (11 * unit)).floor()),
+          rows: math.max(3, (hB / (14 * unit)).floor()),
           seed: seed,
           beacon: i % 4 == 0,
+        ),
+      );
+    }
+
+    // Midground built-out concrete and glass frames packed into side lanes, never over lyrics.
+    final siteWanted = preview ? 4 : 10;
+    final lanesPerSide = math.max(1, (siteWanted + 1) ~/ 2);
+    for (var i = 0; i < siteWanted; i++) {
+      final onLeft = i.isEven;
+      final lane = i ~/ 2;
+      final zoneX0 = onLeft ? W * 0.010 : safeGuard.right + 6 * unit;
+      final zoneX1 = onLeft ? safeGuard.left - 6 * unit : W * 0.990;
+      final zoneW = zoneX1 - zoneX0;
+      if (zoneW <= 22 * unit) continue;
+      final laneW = zoneW / lanesPerSide;
+      final seed = _hashInt(0x53495445, (i + 1) * 29);
+      final width = math.min(
+        laneW * 0.86,
+        math.max(22 * unit, W * _lerp(0.052, 0.095, _hash01(seed, 1))),
+      );
+      if (width < 16 * unit) continue;
+      final jitter = _lerp(-0.14, 0.14, _hash01(seed, 2));
+      final laneCenter = zoneX0 + (lane + 0.5 + jitter) / lanesPerSide * zoneW;
+      final cx = math.min(math.max(laneCenter, zoneX0 + width * 0.5), zoneX1 - width * 0.5);
+      final height = H * _lerp(0.18, 0.33, _hash01(seed, 3));
+      final baseY = horizon + H * 0.032;
+      final frameRect = Rect.fromLTRB(
+        cx - width * 0.5 - 2 * unit,
+        baseY - height - math.max(6 * unit, height * 0.08),
+        cx + width * 0.5 + 2 * unit,
+        baseY,
+      );
+      if (frameRect.inflate(8 * unit).overlaps(safeGuard) ||
+          frameRect.left < 0 ||
+          frameRect.right > W) {
+        continue;
+      }
+      siteFrames.add(
+        _SiteFrame(
+          x: cx,
+          width: width,
+          height: height,
+          floors: math.max(5, (height / (22 * unit)).floor()),
+          bays: math.max(3, (width / (20 * unit)).floor()),
+          seed: seed,
         ),
       );
     }
@@ -938,9 +1255,32 @@ class _ConstructionScene {
         hookDrop: math.min(H * 0.21, 98 * unit),
       ),
     );
+    // Extra far-side cranes fill out the skyline and echo the Mac scene's five-crane site.
+    cranes.add(
+      _CraneSpec(
+        baseX: W * 0.032,
+        baseY: craneBaseY,
+        mastHeight: math.min(H * 0.34, 190 * unit),
+        jib: math.min(W * 0.13, 168 * unit),
+        direction: 1,
+        phase: 5.1,
+        hookDrop: math.min(H * 0.10, 64 * unit),
+      ),
+    );
+    cranes.add(
+      _CraneSpec(
+        baseX: W * 0.968,
+        baseY: craneBaseY,
+        mastHeight: math.min(H * 0.30, 166 * unit),
+        jib: math.min(W * 0.12, 150 * unit),
+        direction: -1,
+        phase: 1.3,
+        hookDrop: math.min(H * 0.09, 52 * unit),
+      ),
+    );
 
     if (!args.settings.reduceMotion) {
-      final speckCount = preview ? 12 : 36;
+      final speckCount = preview ? 22 : 76;
       final r = _hashInt(0x53504543, 0);
       for (var i = 0; i < speckCount; i++) {
         final seed = _hashInt(r, i * 23 + 7);
@@ -962,9 +1302,12 @@ class _ConstructionScene {
   late final double width;
   late final double height;
   late final double unit;
+  late final double horizon;
+  late final Rect safeRect;
   final lines = <_LinePlan>[];
   late final List<double> lineStarts;
   final ambient = <_AmbientTower>[];
+  final siteFrames = <_SiteFrame>[];
   final cranes = <_CraneSpec>[];
   final specks = <_Speck>[];
 
@@ -1035,6 +1378,23 @@ class _LinePlan {
   final double enter;
   final double exit;
   final List<_WordPlan> words;
+}
+
+class _SiteFrame {
+  const _SiteFrame({
+    required this.x,
+    required this.width,
+    required this.height,
+    required this.floors,
+    required this.bays,
+    required this.seed,
+  });
+  final double x;
+  final double width;
+  final double height;
+  final int floors;
+  final int bays;
+  final int seed;
 }
 
 class _AmbientTower {

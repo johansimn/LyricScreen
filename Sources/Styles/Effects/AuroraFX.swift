@@ -12,6 +12,12 @@ private struct AuroraSkyKey: Hashable {
     let lowerR: Int
     let lowerG: Int
     let lowerB: Int
+    let upperR: Int
+    let upperG: Int
+    let upperB: Int
+    let hotR: Int
+    let hotG: Int
+    let hotB: Int
     let nightR: Int
     let nightG: Int
     let nightB: Int
@@ -39,13 +45,14 @@ private enum AuroraSkyCache {
     }
 }
 
-/// Northern lights, after long-exposure photographs. Each curtain is a folded sheet seen from below:
-/// rays are spaced evenly along the sheet, so where it folds towards you they bunch and the light
-/// piles up, the way real curtains brighten in their folds. Every ray has the sharp, hot lower
-/// border, the falloff up its length and the shift from the album's hue (the oxygen-green band of a
-/// real aurora) to a magenta-red crown. Rays thicken and dim on their own slow pulses; each sung word
-/// swells the curtain above it. A few crisp stars sit in a dark sky; the line is set beneath, each
-/// word filling with light as it is sung.
+/// Northern lights, after long-exposure photographs, coloured entirely by the current album or manual
+/// Color match palette. Each curtain is a folded sheet seen from below: rays are spaced evenly along
+/// the sheet, so where it folds towards you they bunch and the light piles up, the way real curtains
+/// brighten in their folds. Every ray has the sharp, hot lower border, the falloff up its length and
+/// a shift from the primary album colour to a companion colour taken from the album's secondary or
+/// background tones. Rays thicken and dim on their own slow pulses; each sung word swells the curtain
+/// above it. A few crisp stars sit in an album-tinted night sky; the line is set beneath, each word
+/// filling with light as it is sung.
 enum AuroraFX {
     static let options = EffectBuilder.Options(baseSize: 52, wrap: 0.72, lineSpacing: 1.3)
     static func spans(_ d: EffectLayoutDraft) -> [EffectSpan] {
@@ -57,14 +64,14 @@ enum AuroraFX {
         let top = Double(env.topInset)
         let sky = H - top
         let tm = env.reduceMotion ? 0 : t          // scenery clock (still under Reduce Motion)
-        let pal = AuroraPalette(env.colors.highlight)
+        let pal = AuroraPalette(colors: env.colors, background: env.albumBackground)
         // Keep the scene alive on battery, but spend the saved time on more rays and ice.
         let detail = env.reduceMotion ? 0.52 : (env.lowPower ? 0.74 : 1.0)
         let beatEnergy = EffectTiming.energy(p, at: t, decay: 0.72)
         let surge = 1 + 0.62 * min(beatEnergy, 1.7)
 
         // Static night sky and stars cached once per track/canvas so 120 Hz frames only draw curtains and lyrics.
-        let night = (env.albumBackground?.shadow ?? RGBA(0.02, 0.03, 0.07)).mix(RGBA(0.005, 0.01, 0.025), 0.72)
+        let night = pal.night
         let skyKey = AuroraSkyKey(
             fullScreen: env.surface == .fullScreen,
             width: Int(W.rounded()), height: Int(H.rounded()), top: Int(top.rounded()),
@@ -72,6 +79,12 @@ enum AuroraFX {
             lowerR: Int((pal.lower.r * 255).rounded()),
             lowerG: Int((pal.lower.g * 255).rounded()),
             lowerB: Int((pal.lower.b * 255).rounded()),
+            upperR: Int((pal.upper.r * 255).rounded()),
+            upperG: Int((pal.upper.g * 255).rounded()),
+            upperB: Int((pal.upper.b * 255).rounded()),
+            hotR: Int((pal.hot.r * 255).rounded()),
+            hotG: Int((pal.hot.g * 255).rounded()),
+            hotB: Int((pal.hot.b * 255).rounded()),
             nightR: Int((night.r * 255).rounded()),
             nightG: Int((night.g * 255).rounded()),
             nightB: Int((night.b * 255).rounded())
@@ -80,19 +93,20 @@ enum AuroraFX {
             ctx.draw(Image(decorative: plate, scale: 1), in: CGRect(x: 0, y: 0, width: W, height: H))
         } else {
             if env.surface == .fullScreen {
-                let horizon = night.mix(pal.lower, 0.05)
+                let horizon = night.mix(pal.lower, 0.12)
+                let midSky = night.mix(pal.upper, 0.10)
                 ctx.fill(Path(CGRect(x: 0, y: 0, width: W, height: H)),
-                         with: .linearGradient(Gradient(stops: [.init(color: night.alpha(0.86).color, location: 0),
-                                                                .init(color: night.alpha(0.74).color, location: 0.45),
-                                                                .init(color: horizon.alpha(0.6).color, location: 0.78),
-                                                                .init(color: night.alpha(0.72).color, location: 1)]),
+                         with: .linearGradient(Gradient(stops: [.init(color: night.alpha(0.88).color, location: 0),
+                                                                .init(color: midSky.alpha(0.78).color, location: 0.45),
+                                                                .init(color: horizon.alpha(0.66).color, location: 0.78),
+                                                                .init(color: night.alpha(0.74).color, location: 1)]),
                                                startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: H)))
             }
-            drawStars(p, top: top, sky: sky, ctx: &ctx)
+            drawStars(p, top: top, sky: sky, pal: pal, ctx: &ctx)
         }
 
         drawHorizonHaze(p, top: top, sky: sky, t: tm, pal: pal, detail: detail, energy: beatEnergy, ctx: &ctx)
-        drawTwinkles(p, top: top, sky: sky, t: tm, detail: detail, energy: beatEnergy, ctx: &ctx)
+        drawTwinkles(p, top: top, sky: sky, t: tm, detail: detail, energy: beatEnergy, pal: pal, ctx: &ctx)
 
         // Sung words swell the curtain above them; the swell spreads out along it and fades.
         var pulses: [(x: Double, a: Double, sigma: Double)] = []
@@ -184,7 +198,7 @@ enum AuroraFX {
             l.addFilter(.blur(radius: 26 * u))
             l.fill(Path(ellipseIn: CGRect(x: W * 0.10, y: cy - p.lineHeight * 1.05,
                                           width: W * 0.80, height: p.lineHeight * 2.10)),
-                    with: .color(RGBA(0.005, 0.010, 0.028, 0.34).color))
+                    with: .color(pal.night.mix(RGBA(0, 0, 0), 0.35).alpha(0.34).color))
         }
         ctx.drawLayer { l in
             l.blendMode = .plusLighter
@@ -260,8 +274,8 @@ enum AuroraFX {
             let band = Path(CGRect(x: -W * 0.1, y: y, width: W * 1.2, height: sky * 0.24))
             l.fill(band, with: .linearGradient(Gradient(stops: [
                 .init(color: pal.lower.alpha(0.0).color, location: 0),
-                .init(color: pal.lower.alpha(min(1, 0.10 * surge * detail)).color, location: 0.42),
-                .init(color: pal.upper.alpha(min(1, 0.045 * surge * detail)).color, location: 0.72),
+                .init(color: pal.lower.alpha(min(1, 0.14 * surge * detail)).color, location: 0.42),
+                .init(color: pal.upper.alpha(min(1, 0.07 * surge * detail)).color, location: 0.72),
                 .init(color: pal.lower.alpha(0.0).color, location: 1),
             ]), startPoint: CGPoint(x: 0, y: y), endPoint: CGPoint(x: 0, y: y + sky * 0.24)))
         }
@@ -277,7 +291,7 @@ enum AuroraFX {
 
     /// A handful of brighter stars that breathe, layered over the cached static sky plate.
     private static func drawTwinkles(_ p: EffectLayout, top: Double, sky: Double, t: Double,
-                                     detail: Double, energy: Double, ctx: inout GraphicsContext) {
+                                     detail: Double, energy: Double, pal: AuroraPalette, ctx: inout GraphicsContext) {
         let W = p.W, u = p.unit
         let count = Int(Double(p.W > 900 ? 26 : 16) * detail)
         guard count > 0 else { return }
@@ -291,7 +305,9 @@ enum AuroraFX {
                 let tw = pow(max(0, sin(phase)), 7)
                 guard tw > 0.015 else { continue }
                 let r = (0.55 + 1.15 * c * c) * u
-                let col = (b < 0.55 ? RGBA(0.82, 0.90, 1) : RGBA(1, 0.92, 0.82)).alpha(min(1, 0.55 * tw * detail * (1 + 0.45 * min(energy, 1.5))))
+                let cool = RGBA(0.82, 0.90, 1).mix(pal.hot, 0.32)
+                let warm = RGBA(1, 0.92, 0.82).mix(pal.upper, 0.30)
+                let col = (b < 0.55 ? cool : warm).alpha(min(1, 0.55 * tw * detail * (1 + 0.45 * min(energy, 1.5))))
                 l.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(col.color))
                 // A tiny four-point glint on the brightest stars.
                 if tw > 0.55 {
@@ -325,7 +341,7 @@ enum AuroraFX {
                 if y < top { y += sky }
                 let r = (foreground ? 0.75 : 0.45) * (0.55 + 1.5 * c * c) * u
                 let alpha = (foreground ? 0.26 : 0.14) * (0.45 + 0.55 * a) * detail
-                let col = RGBA(0.78, 0.90, 1.0).mix(pal.lower, 0.22).alpha(alpha)
+                let col = RGBA(0.78, 0.90, 1.0).mix(pal.lower, 0.34).alpha(alpha)
                 l.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(col.color))
                 if foreground, c > 0.72 {
                     // A few close crystals get a soft halo, like out-of-focus snow.
@@ -352,12 +368,13 @@ enum AuroraFX {
         cg.scaleBy(x: CGFloat(pxW) / W, y: -CGFloat(pxH) / H)
 
         if fullScreen {
-            let horizon = night.mix(pal.lower, 0.05)
+            let horizon = night.mix(pal.lower, 0.12)
+            let midSky = night.mix(pal.upper, 0.10)
             let colors: [CGColor] = [
-                CGColor(srgbRed: night.r, green: night.g, blue: night.b, alpha: 0.86),
+                CGColor(srgbRed: night.r, green: night.g, blue: night.b, alpha: 0.88),
+                CGColor(srgbRed: midSky.r, green: midSky.g, blue: midSky.b, alpha: 0.78),
+                CGColor(srgbRed: horizon.r, green: horizon.g, blue: horizon.b, alpha: 0.66),
                 CGColor(srgbRed: night.r, green: night.g, blue: night.b, alpha: 0.74),
-                CGColor(srgbRed: horizon.r, green: horizon.g, blue: horizon.b, alpha: 0.6),
-                CGColor(srgbRed: night.r, green: night.g, blue: night.b, alpha: 0.72),
             ]
             let locs: [CGFloat] = [0, 0.45, 0.78, 1]
             if let grad = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locs) {
@@ -377,7 +394,9 @@ enum AuroraFX {
             let r = max(0.45, (0.5 + 1.25 * mag) * u)
             let x = a * W
             if mag > 0.55 && c > 0.4 {
-                let col = (tint < 0.5 ? RGBA(0.82, 0.88, 1) : RGBA(1, 0.93, 0.82)).alpha(fade)
+                let cool = RGBA(0.82, 0.88, 1).mix(pal.hot, 0.34)
+                let warm = RGBA(1, 0.93, 0.82).mix(pal.upper, 0.32)
+                let col = (tint < 0.5 ? cool : warm).alpha(fade)
                 let halo = r * 3.2
                 let clear = CGColor(srgbRed: col.r, green: col.g, blue: col.b, alpha: 0)
                 let peak = CGColor(srgbRed: col.r, green: col.g, blue: col.b, alpha: 0.22 * fade)
@@ -400,7 +419,7 @@ enum AuroraFX {
         return cg.makeImage()
     }
 
-    private static func drawStars(_ p: EffectLayout, top: Double, sky: Double, ctx: inout GraphicsContext) {
+    private static func drawStars(_ p: EffectLayout, top: Double, sky: Double, pal: AuroraPalette, ctx: inout GraphicsContext) {
         let W = p.W, u = p.unit
         // Magnitudes: most stars faint, a handful bright. Fixed in the sky (no twinkle).
         var faint = [Path](repeating: Path(), count: 4)
@@ -415,7 +434,9 @@ enum AuroraFX {
             let r = max(0.45, (0.5 + 1.25 * mag) * u)
             let x = a * W
             if mag > 0.55 && c > 0.4 {
-                let col = tint < 0.5 ? RGBA(0.82, 0.88, 1) : RGBA(1, 0.93, 0.82)
+                let cool = RGBA(0.82, 0.88, 1).mix(pal.hot, 0.34)
+                let warm = RGBA(1, 0.93, 0.82).mix(pal.upper, 0.32)
+                let col = tint < 0.5 ? cool : warm
                 bright.append((CGPoint(x: x, y: y), r, col.alpha(fade)))
             } else {
                 let lv = min(3, Int((mag * 0.6 + c * 0.4) * 4 * fade))
@@ -597,50 +618,117 @@ enum AuroraFX {
 /// The aurora's colours from the album's highlight. The album hue plays the bright lower band (the
 /// role of the 557.7 nm oxygen green); the crown leans towards magenta-red (the 630 nm oxygen red),
 /// interpolated around the hue wheel at full saturation so the transition never turns muddy.
+/// Aurora colours built from the active Color match palette: the album highlight is the primary
+/// curtain, and the strongest distinct tone from the lyric secondary, album light or album surface
+/// becomes the companion curtain. No fixed rainbow is mixed in, so an album's own colours fill the
+/// sky, curtains, hems, bloom and ice. Neutral artwork stays a soft silver aurora.
 private struct AuroraPalette {
     let lower: RGBA
     let hot: RGBA
     let upper: RGBA
     let fringe: RGBA
     let glow: RGBA
+    let night: RGBA
     let seg: [RGBA]
     let segSets: [[RGBA]]
     let hemColors: [RGBA]
     let fringeColors: [RGBA]
     let gain: Double
 
-    init(_ highlight: RGBA) {
-        var (h, s, _) = hsvOf(highlight)
-        if s < 0.14 { h = 0.39 }                       // a grey album gets the classic green
-        let sat = min(max(s, 0.68), 0.9)
-        lower = RGBA.hsv(h, sat, 1)
-        // The crown: magenta-red, pulled a little towards the album hue.
-        let crownHue = wrap(0.935 + min(max(0.22 * hueDelta(0.935, h), -0.1), 0.05))
-        upper = RGBA.hsv(crownHue, 0.8, 0.95)
-        hot = lower.mix(RGBA(1, 1, 1), 0.42)
-        let mid = RGBA.hsv(hueLerp(h, crownHue, 0.42), sat * 0.95, 0.97)
-        seg = [hot, lower, lower.mix(mid, 0.6), mid.mix(upper, 0.55)]
-        fringe = RGBA.hsv(wrap(crownHue - 0.08), 0.7, 0.9)
-        glow = lower.mix(RGBA(1, 1, 1), 0.25)
-        // A full multi-colour aurora: every curtain carries its own part of the spectrum, and
-        // the main sheet runs green/teal at the hem through cyan and violet to magenta at the crown.
-        let green = RGBA.hsv(0.37, 0.84, 1.0).mix(highlight, 0.10)
-        let teal = RGBA.hsv(0.46, 0.80, 1.0)
-        let cyan = RGBA.hsv(0.53, 0.74, 1.0)
-        let blue = RGBA.hsv(0.63, 0.80, 1.0)
-        let violet = RGBA.hsv(0.74, 0.78, 1.0)
-        let magenta = RGBA.hsv(0.87, 0.80, 1.0)
-        let pink = RGBA.hsv(0.95, 0.68, 1.0)
-        let whiteHot = RGBA(1, 0.98, 1.0).mix(hot, 0.18)
-        segSets = [
-            [whiteHot, blue.mix(violet, 0.45), violet, magenta.mix(pink, 0.35)],
-            [whiteHot, teal.mix(cyan, 0.45), cyan.mix(violet, 0.30), pink.mix(magenta, 0.40)],
-            [whiteHot, green.mix(lower, 0.45), cyan.mix(violet, 0.32), magenta.mix(upper, 0.25)]
+    init(colors: LyricColors, background: AlbumBackground?) {
+        let highlight = RGBA(colors.highlight.r, colors.highlight.g, colors.highlight.b, 1)
+        let secondary = RGBA(colors.secondary.r, colors.secondary.g, colors.secondary.b, 1)
+        let bgLight = background.map { RGBA($0.light.r, $0.light.g, $0.light.b, 1) }
+        let bgSurface = background.map { RGBA($0.surface.r, $0.surface.g, $0.surface.b, 1) }
+        let shadow = background.map { RGBA($0.shadow.r, $0.shadow.g, $0.shadow.b, 1) } ?? RGBA(0.02, 0.03, 0.07)
+
+        let hsvH = hsvOf(highlight)
+        let hsvS = hsvOf(secondary)
+        let bgHsv = [bgLight, bgSurface].compactMap { $0 }.map { hsvOf($0) }
+        var primaryHue = hsvH.0
+        var primarySat = hsvH.1
+        if primarySat < 0.12 {
+            if let pick = bgHsv.first(where: { $0.1 >= 0.12 }) {
+                primaryHue = pick.0
+                primarySat = pick.1
+            } else if hsvS.1 >= 0.12 {
+                primaryHue = hsvS.0
+                primarySat = hsvS.1
+            } else {
+                primaryHue = 0.58
+                primarySat = 0.12
+            }
+        }
+        let colorful = primarySat >= 0.22 || hsvS.1 >= 0.22 || bgHsv.contains(where: { $0.1 >= 0.22 })
+        let lowerSat = colorful ? min(max(primarySat, 0.62), 0.94) : 0.12
+
+        // Prefer the album's own secondary or background colour for the companion curtain.
+        var companionHue: Double?
+        var companionBaseSat = 0.0
+        var bestScore = -1.0
+        var candidates: [(Double, Double, Double)] = [hsvS]
+        candidates.append(contentsOf: bgHsv)
+        for candidate in candidates {
+            let h = candidate.0, s = candidate.1, v = candidate.2
+            let diff = abs(hueDelta(primaryHue, h))
+            let score = s * (0.55 + 0.75 * diff) + 0.10 * v + (diff > 0.04 ? 0.08 : 0)
+            if s >= 0.10 && score > bestScore {
+                bestScore = score
+                companionHue = h
+                companionBaseSat = s
+            }
+        }
+        if companionHue == nil {
+            let shift = primaryHue < 0.5 ? 0.14 : -0.14
+            companionHue = hueLerp(primaryHue, wrap(primaryHue + shift), 1.0)
+            companionBaseSat = colorful ? max(primarySat * 0.82, 0.58) : 0.08
+        }
+        let cHue = companionHue ?? wrap(primaryHue + 0.14)
+        let companionSat = colorful ? min(max(companionBaseSat, 0.58), 0.90) : 0.10
+
+        let lowerC = RGBA.hsv(primaryHue, lowerSat, 1.0)
+        let upperC = RGBA.hsv(cHue, companionSat, 0.95)
+        let hotC = lowerC.mix(RGBA(1, 1, 1), 0.42)
+        let fringeC = RGBA.hsv(cHue, min(max(companionSat * 0.95, 0.42), 0.90), 0.92)
+        let glowC = lowerC.mix(upperC, 0.30).mix(RGBA(1, 1, 1), 0.22)
+
+        let mid = RGBA.hsv(hueLerp(primaryHue, cHue, 0.50), (lowerSat + companionSat) * 0.5, 0.97)
+        let whiteHot = RGBA(1, 0.98, 1.0).mix(hotC, 0.20)
+        let segC = [hotC, lowerC, lowerC.mix(mid, 0.55), mid.mix(upperC, 0.58)]
+
+        // Three curtains cut from the same album colours: companion, blend and main sheet.
+        let sets = [
+            [whiteHot, upperC.mix(lowerC, 0.35), RGBA.hsv(cHue, min(companionSat + 0.06, 1), 0.82), upperC.mix(whiteHot, 0.25)],
+            [whiteHot, lowerC.mix(RGBA(1, 1, 1), 0.08), lowerC.mix(upperC, 0.42), upperC.mix(lowerC, 0.25)],
+            segC,
         ]
-        hemColors = [violet.mix(whiteHot, 0.30), cyan.mix(pink, 0.35), green.mix(teal, 0.45).mix(whiteHot, 0.25)]
-        fringeColors = [magenta, pink, magenta.mix(pink, 0.45)]
-        // Equal perceived brightness whatever the hue (yellow is bright, blue is dim).
-        gain = min(max(pow(0.62 / max(lower.luminance, 0.12), 0.5), 0.8), 1.5)
+        let hems = [
+            upperC.mix(whiteHot, 0.25),
+            lowerC.mix(upperC, 0.45),
+            lowerC.mix(whiteHot, 0.20),
+        ]
+        let fringes = [
+            upperC,
+            upperC.mix(lowerC, 0.35),
+            upperC.mix(whiteHot, 0.18),
+        ]
+
+        let base = shadow.mix(RGBA(0.004, 0.006, 0.012), 0.55)
+        let tint = RGBA.hsv(cHue, 0.55, 0.10)
+        var sky = base.mix(tint, 0.42)
+        if sky.luminance > 0.10 { sky = sky.mix(RGBA(0.004, 0.006, 0.012), 0.55) }
+
+        lower = lowerC
+        hot = hotC
+        upper = upperC
+        fringe = fringeC
+        glow = glowC
+        night = sky
+        seg = segC
+        segSets = sets
+        hemColors = hems
+        fringeColors = fringes
+        gain = min(max(pow(0.62 / max(lowerC.luminance, 0.12), 0.5), 0.8), 1.5)
     }
 }
 

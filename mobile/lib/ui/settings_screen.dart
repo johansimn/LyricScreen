@@ -7,6 +7,7 @@ import '../core/style_catalog.dart';
 import '../state/lyric_controller.dart';
 import 'album_cover.dart';
 import 'color_utils.dart';
+import 'update_sheet.dart';
 
 const _colorPresets = [
   '#FFFFFF',
@@ -50,6 +51,7 @@ class SettingsScreen extends StatelessWidget {
               _paletteCard(),
               _typographyCard(colors),
               _motionCard(),
+              const UpdateSection(),
               _limitsCard(colors),
             ],
           ),
@@ -85,7 +87,7 @@ class SettingsScreen extends StatelessWidget {
   Widget _colorsCard(LyricColors colors) {
     return _card(
       title: 'Colors',
-      subtitle: 'Album colors or your own palette. All modes use the same readability floor as the Mac app.',
+      subtitle: 'Album colors or your own Manual palette. All modes use the same readability floor as the Mac app.',
       accent: colors.highlight.color,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -135,8 +137,13 @@ class SettingsScreen extends StatelessWidget {
           Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
           const SizedBox(height: 12),
           Text(
-            settings.matchAlbum ? 'Custom colors (used when album matching is off)' : 'Custom colors',
+            settings.usesManualColors ? 'Manual colors (active)' : 'Manual colors',
             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Used when Color match is Manual or album matching is off.',
+            style: TextStyle(fontSize: 11, color: Colors.white54),
           ),
           const SizedBox(height: 10),
           _swatchRow('settings-text', 'Lyric text', settings.textColorHex, settings.setTextColorHex),
@@ -215,8 +222,8 @@ class SettingsScreen extends StatelessWidget {
   Widget _paletteCard() {
     final fixture = controller.coverFixture;
     return _card(
-      title: 'Current album palette',
-      subtitle: 'Tap a column to switch Color match. This is the same cover used on the live stage.',
+      title: 'Current palette',
+      subtitle: 'Tap a column to switch Color match. Manual uses your own colors on the live stage.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -239,7 +246,7 @@ class SettingsScreen extends StatelessWidget {
           Row(
             children: [
               for (final match in ColorMatch.values) ...[
-                if (match != ColorMatch.values.first) const SizedBox(width: 8),
+                if (match != ColorMatch.values.first) const SizedBox(width: 6),
                 Expanded(child: _paletteTile(match)),
               ],
             ],
@@ -250,7 +257,7 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Widget _paletteTile(ColorMatch match) {
-    final palette = controller.palettes[match];
+    final palette = match == ColorMatch.manual ? settings.manualPalette : controller.palettes[match];
     final selected = settings.matchAlbum && settings.colorMatch == match;
     final colors = palette.lyrics;
     final bg = palette.background;
@@ -387,8 +394,8 @@ class SettingsScreen extends StatelessWidget {
 
   Widget _motionCard() {
     return _card(
-      title: 'Motion & feedback',
-      subtitle: 'Quality sets the frame-rate target. Reduce motion stops the gallery previews and calms transitions.',
+      title: 'Motion & performance',
+      subtitle: 'Quality sets effect detail. Frame rate caps delivery; Infinite follows the display refresh. Resolution sets the live stage target.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -412,7 +419,45 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(settings.quality.detail, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+          const SizedBox(height: 12),
+          Text('Frame rate', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.85))),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final rate in FrameRateLimit.values)
+                ChoiceChip(
+                  key: Key('settings-fps-${rate.storageKey}'),
+                  label: Text(rate.title, style: const TextStyle(fontSize: 11)),
+                  selected: settings.frameRateLimit == rate,
+                  onSelected: (_) => settings.setFrameRateLimit(rate),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
           const SizedBox(height: 4),
+          Text(settings.frameRateLimit.detail, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+          const SizedBox(height: 12),
+          Text('Resolution', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.85))),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final res in RenderResolution.values)
+                ChoiceChip(
+                  key: Key('settings-resolution-${res.name}'),
+                  label: Text(res.title, style: const TextStyle(fontSize: 11)),
+                  selected: settings.resolution == res,
+                  onSelected: (_) => settings.setResolution(res),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(settings.resolution.detail, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+          const SizedBox(height: 8),
           SwitchListTile.adaptive(
             key: const Key('settings-reduce-motion'),
             contentPadding: EdgeInsets.zero,
@@ -453,9 +498,9 @@ class SettingsScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: const [
-          _NoteRow(icon: Icons.check_circle_outline_rounded, text: 'Works on its own: built-in demo songs, a precise playback clock, all 38 lyric styles, LRCLIB search and timed lyrics, offline cache, album-color palettes and settings.'),
+          _NoteRow(icon: Icons.check_circle_outline_rounded, text: 'Works on its own: built-in demo songs, a precise playback clock, all 40 lyric styles, LRCLIB search and timed lyrics, offline cache, album-color palettes and settings.'),
           _NoteRow(icon: Icons.info_outline_rounded, text: 'On iOS, apps cannot draw over other apps or capture Spotify or Apple Music audio. On Android, Windows and Linux, a system-wide overlay and player sync are not enabled in this build.'),
-          _NoteRow(icon: Icons.palette_outlined, text: 'Colors use the same OKLab True Match / Vibrant / True Whites & Blacks hues and 4.5:1 readability floor as LyricScreen on Mac.'),
+          _NoteRow(icon: Icons.palette_outlined, text: 'Colors use the same OKLab True Match / Vibrant / True Whites & Blacks hues and 4.5:1 readability floor as LyricScreen on Mac, plus a remembered Manual palette.'),
         ],
       ),
     );

@@ -99,6 +99,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         menu.addItem(submenu("Display", displays))
         menu.addItem(.separator())
+        menu.addItem(action("Check for Updates…") { Updater.shared.checkForUpdates() })
+        menu.addItem(toggle("Automatically Check for Updates", Updater.shared.autoCheckEnabled) {
+            Updater.shared.autoCheckEnabled.toggle()
+        })
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit LyricScreen", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 

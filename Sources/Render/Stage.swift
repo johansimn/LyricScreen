@@ -29,7 +29,9 @@ enum PreparedStage: Sendable {
     case mosaic(MosaicStyle.Prepared)
     case djBooth(DJBoothStyle.Prepared)
     case darts(DartsStyle.Prepared)
-    case cooking(CookingStyle.Prepared)
+    case slime(SlimeStyle.Prepared)
+    case kintsugi(KintsugiStyle.Prepared)
+    case stainedGlass(StainedGlassStyle.Prepared)
     case liveCaptions(LiveCaptions)
     case empty
 
@@ -62,7 +64,9 @@ enum PreparedStage: Sendable {
         case .mosaic: return .mosaic(MosaicStyle().prepare(tl, env: env))
         case .djBooth: return .djBooth(DJBoothStyle().prepare(tl, env: env))
         case .darts: return .darts(DartsStyle().prepare(tl, env: env))
-        case .cooking: return .cooking(CookingStyle().prepare(tl, env: env))
+        case .slime: return .slime(SlimeStyle().prepare(tl, env: env))
+        case .kintsugi: return .kintsugi(KintsugiStyle().prepare(tl, env: env))
+        case .stainedGlass: return .stainedGlass(StainedGlassStyle().prepare(tl, env: env))
         }
     }
 
@@ -103,7 +107,9 @@ enum PreparedStage: Sendable {
         case .mosaic(let p): return MosaicStyle().demand(p, at: t, env: env)
         case .djBooth(let p): return DJBoothStyle().demand(p, at: t, env: env)
         case .darts(let p): return DartsStyle().demand(p, at: t, env: env)
-        case .cooking(let p): return CookingStyle().demand(p, at: t, env: env)
+        case .slime(let p): return SlimeStyle().demand(p, at: t, env: env)
+        case .kintsugi(let p): return KintsugiStyle().demand(p, at: t, env: env)
+        case .stainedGlass(let p): return StainedGlassStyle().demand(p, at: t, env: env)
         case .liveCaptions: return .idle(until: nil)
         case .empty: return .idle(until: nil)
         }
@@ -308,8 +314,12 @@ private final class StageLayerNSView: NSView {
         if scale != lastScale { renderNow(atCaptionTime: CACurrentMediaTime()) }
     }
 
-    private func currentScale() -> CGFloat {
+    private func backingScale() -> CGFloat {
         max(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0, 1.0)
+    }
+
+    private func currentScale() -> CGFloat {
+        env.renderScale > 0 ? env.renderScale : backingScale()
     }
 
     private func renderNow(atCaptionTime captionTime: Double) {
@@ -323,9 +333,10 @@ private final class StageLayerNSView: NSView {
             layer?.contents = nil
             return
         }
-        let scale = currentScale()
+        let backing = backingScale()
+        let scale = env.renderScale > 0 ? env.renderScale : backing
         lastScale = scale
-        if layer?.contentsScale != scale { layer?.contentsScale = scale }
+        if layer?.contentsScale != backing { layer?.contentsScale = backing }
 
         autoreleasepool {
             let content = StageRenderContent(stage: stage, env: env, t: t, captionTime: captionTime)
@@ -419,7 +430,9 @@ struct StageFrame: View {
         case .mosaic(let p): MosaicStyle().view(p, at: t, env: env)
         case .djBooth(let p): DJBoothStyle().view(p, at: t, env: env)
         case .darts(let p): DartsStyle().view(p, at: t, env: env)
-        case .cooking(let p): CookingStyle().view(p, at: t, env: env)
+        case .slime(let p): SlimeStyle().view(p, at: t, env: env)
+        case .kintsugi(let p): KintsugiStyle().view(p, at: t, env: env)
+        case .stainedGlass(let p): StainedGlassStyle().view(p, at: t, env: env)
         case .liveCaptions(let captions): LiveCaptionClockView(captions: captions, env: env)
         case .empty: Color.clear
         }

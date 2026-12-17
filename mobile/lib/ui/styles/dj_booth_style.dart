@@ -48,7 +48,7 @@ class _DJBoothPainter extends CustomPainter {
     final bg = args.albumBackground;
     final reduce = args.settings.reduceMotion;
     final motion = reduce ? 0.22 : 1.0;
-    final quality = args.preview ? 0.68 : (reduce ? 0.55 : 1.0);
+    final quality = args.preview ? 0.82 : (reduce ? 0.55 : 1.0);
     final fontFamily = args.settings.font.family;
 
     final beats = _t * (bpm / 60.0);
@@ -86,12 +86,12 @@ class _DJBoothPainter extends CustomPainter {
             (move == 1 ? math.sin(beatPhase * 0.5) * 0.045 : 0));
 
     // Palette: album-tinted deep club wall with hot pink, violet and cyan club lights.
-    final bgTop = mixColor(const Color(0xFF080512), bg?.shadow.color ?? const Color(0xFF12081E), 0.40);
-    final bgMid = mixColor(const Color(0xFF1B1030), bg?.surface.color ?? const Color(0xFF291247), 0.36);
-    final bgBottom = mixColor(const Color(0xFF050309), bg?.shadow.color ?? const Color(0xFF000000), 0.45);
-    final hot = mixColor(const Color(0xFFFF4FD8), c.highlight.color, 0.35);
-    final violet = mixColor(const Color(0xFF8B5CF6), c.secondary.color, 0.28);
-    final cyan = mixColor(const Color(0xFF36E7FF), c.text.color, 0.18);
+    final bgTop = mixColor(const Color(0xFF080512), bg?.shadow.color ?? const Color(0xFF12081E), 0.52);
+    final bgMid = mixColor(const Color(0xFF1B1030), bg?.surface.color ?? const Color(0xFF291247), 0.52);
+    final bgBottom = mixColor(const Color(0xFF050309), bg?.shadow.color ?? const Color(0xFF000000), 0.55);
+    final hot = mixColor(const Color(0xFFFF4FD8), c.highlight.color, 0.68);
+    final violet = mixColor(const Color(0xFF8B5CF6), c.secondary.color, 0.56);
+    final cyan = mixColor(const Color(0xFF36E7FF), mixColor(c.secondary.color, c.text.color, 0.30), 0.48);
     final gold = const Color(0xFFFFD166);
     final rect = Rect.fromLTWH(0, 0, w, h);
 
@@ -131,9 +131,9 @@ class _DJBoothPainter extends CustomPainter {
     _drawSpeaker(canvas, Offset(w * 0.09, deskTop - h * 0.12), w * 0.14, h * 0.25, beat, k, hot, violet);
     _drawSpeaker(canvas, Offset(w * 0.91, deskTop - h * 0.12), w * 0.14, h * 0.25, beat, k, cyan, violet);
 
-    // Crowd rows behind the desk on the lower floor.
-    final crowd = _buildCrowd(w, h, quality);
-    _drawCrowd(canvas, crowd, size, beatPhase, hit, motion, violet, hot, cyan, 0.0);
+    // Crowd: five dense rows behind the desk, plus a larger foreground row after the booth.
+    final crowd = _crowdFor(w, h, quality, args.preview);
+    _drawCrowd(canvas, crowd, size, beatPhase, hit, energy, motion, 0.0);
 
     // DJ body, head and headphones.
     final cx = w * 0.5 + bodySway;
@@ -154,7 +154,7 @@ class _DJBoothPainter extends CustomPainter {
     _drawArms(canvas, cx, headY, headR, deskTop, w, h, dropLift, beat, move, groove, motion, hot, violet, cyan);
 
     // Foreground crowd jumps in front of the desk.
-    _drawCrowd(canvas, crowd, size, beatPhase, hit, motion, violet, hot, cyan, 1.0);
+    _drawCrowd(canvas, crowd, size, beatPhase, hit, energy, motion, 1.0);
 
     // Lens confetti.
     _drawConfetti(canvas, size, motion, quality, hot, cyan, gold, violet);
@@ -163,39 +163,8 @@ class _DJBoothPainter extends CustomPainter {
     _drawScreen(canvas, screenRect, beat, hit, hot, violet, cyan, fontFamily, intensity);
   }
 
-  List<_CrowdPerson> _buildCrowd(double w, double h, double quality) {
-    final seed = 1337;
-    final rows = <_CrowdPerson>[];
-    const divis = [61.0, 69.0, 78.0];
-    const baseRows = [0.575, 0.655, 0.735];
-    const heightRows = [0.19, 0.205, 0.22];
-    for (var row = 0; row < 3; row++) {
-      final divisor = math.max(28.0, divis[row] * math.max(math.min(w / 1512, h / 560), 0.55));
-      var n = math.max(5, (w / divisor * quality).round());
-      if (args.preview && rows.length >= 24) break;
-      for (var i = 0; i < n; i++) {
-        final slot = i + (hashUnit(row * 31 + i, 1, 2, seed) - 0.5) * 0.58;
-        final x = (slot + 0.5) / n * w;
-        final ph = hashUnit(i, row, 5, seed);
-        final height = h * heightRows[row] * (0.92 + 0.16 * ph);
-        final baseY = h * baseRows[row] + (hashUnit(i, row, 6, seed) - 0.5) * h * 0.022;
-        rows.add(_CrowdPerson(
-          x: x,
-          baseY: baseY,
-          height: height,
-          width: height * (0.36 + 0.08 * hashUnit(i, row, 7, seed)),
-          phase: (hashUnit(i, row, 8, seed) - 0.5) * 0.56,
-          amp: height * (0.065 + 0.07 * hashUnit(i, row, 9, seed)),
-          arms: hashUnit(i, row, 10, seed) < 0.60 ? (hashUnit(i, row, 11, seed) < 0.52 ? 2 : 1) : 0,
-          armPhase: hashUnit(i, row, 12, seed) * math.pi * 2,
-          row: row,
-          hat: hashUnit(i, row, 13, seed) < 0.22,
-          tint: hashUnit(i, row, 14, seed),
-        ));
-      }
-    }
-    return rows;
-  }
+  List<_CrowdPerson> _crowdFor(double w, double h, double quality, bool preview) =>
+      _crowdFromCache(w, h, quality, preview);
 
   void _drawBeams(Canvas canvas, Size size, double beat, double motion, Color hot, Color violet, Color cyan,
       double intensity, double quality) {
@@ -328,63 +297,107 @@ class _DJBoothPainter extends CustomPainter {
   }
 
   void _drawCrowd(Canvas canvas, List<_CrowdPerson> people, Size size, double beatPhase, double hit,
-      double motion, Color violet, Color hot, Color cyan, double foreground) {
+      double energy, double motion, double foreground) {
+    final c = args.colors;
+    final bg = args.albumBackground;
+    final crowdPalette = _crowdPaletteFor(
+      bg?.shadow.color ?? const Color(0xFF0A0714),
+      bg?.surface.color ?? const Color(0xFF17102E),
+      bg?.light.color ?? const Color(0xFF9B8CAC),
+      c.highlight.color,
+      c.secondary.color,
+    );
+    final rows = crowdPalette.rows;
+    final tints = crowdPalette.tints;
+    final crowdLight = crowdPalette.light;
+    final drive = math.min(energy, 1.6);
+    final jumpScale = (0.88 + 1.72 * drive) * (0.86 + 0.56 * hit);
     for (final p in people) {
-      final isFront = p.row == 2;
+      // Rows 0..4 fill the floor behind the booth; row 5 is the foreground silhouette row.
+      final isFront = p.row >= 5;
       if ((foreground > 0.5) != isFront) continue;
-      final jump = motion * (0.35 + 0.65 * (0.5 + 0.5 * math.sin(beatPhase + p.phase))) * p.amp * (0.55 + 0.75 * hit);
-      final x = p.x;
+      final jumpWave = math.pow(0.5 + 0.5 * math.sin(beatPhase + p.phase), 2.0).toDouble();
+      final bounce = math.pow(0.5 + 0.5 * math.sin(beatPhase * 2 + p.phase * 0.7), 3.0).toDouble();
+      final jump = motion * (jumpWave + 0.22 * bounce * math.min(drive, 1.3)) * p.amp * jumpScale;
+      final sway = motion * math.sin(beatPhase * 0.5 + p.phase * 1.8) * p.lean * (1.05 + 1.05 * drive);
+      final sideStep = motion * math.sin(beatPhase + p.phase * 2.3) * p.width * 0.14 * math.min(drive, 1.3);
+      final x = p.x + sway + sideStep;
       final baseY = p.baseY;
       final headY = baseY - p.height * 0.72 - jump;
-      final bodyW = p.width;
+      final bodyW = p.width * (1.0 + 0.05 * hit + 0.035 * drive);
+      final row = p.row.clamp(0, rows.length - 1).toInt();
+      final rowK = 0.50 + 0.50 * row / math.max(1, rows.length - 1);
+      final tintCol = tints[((p.tint * (tints.length - 1)).round() + row) % tints.length];
+      final rimColor = mixColor(tintCol, crowdLight, 0.28);
+      final tintMix = (0.34 + 0.26 * (1 - p.tint)) * (0.60 + 0.40 * rowK);
       final dark = mixColor(
-        const Color(0xFF0A0714),
-        [violet, hot, cyan][p.row % 3],
-        0.08 + 0.10 * p.tint,
+        mixColor(rows[row], tintCol, tintMix),
+        crowdLight,
+        0.05 * drive + 0.10 * hit * rowK,
       );
-      final rim = withA([violet, hot, cyan][p.row % 3], 0.30 + 0.24 * hit);
-      // Raised arms.
+      final rim = withA(rimColor, (0.18 + 0.42 * hit + 0.28 * drive) * rowK);
+      final armColor = mixColor(dark, rimColor, 0.16 + 0.26 * hit * rowK + 0.10 * drive);
+      // Raised arms: both arms pump higher than the head, echoing the beat with the crowd.
       if (p.arms > 0) {
-        final wave = math.sin(beatPhase + p.armPhase) * p.height * 0.06 * motion;
         for (var arm = 0; arm < p.arms; arm++) {
           final side = p.arms == 2 ? (arm == 0 ? -1.0 : 1.0) : (p.armPhase > 3.14 ? 1.0 : -1.0);
-          final shoulder = Offset(x + side * bodyW * 0.34, headY + p.height * 0.20);
-          final hand = Offset(
-            x + side * bodyW * (0.55 + 0.25 * hit) + wave,
-            headY - p.height * (0.18 + 0.16 * hit),
-          );
+          final shoulder = Offset(x + side * bodyW * 0.43, headY + p.height * 0.19);
+          final pump = math.pow(0.5 + 0.5 * math.sin(beatPhase + p.phase + arm * 0.5 + 0.4), 1.6).toDouble();
+          final reach = p.height *
+              ((0.16 + 0.44 * pump * (0.55 + 1.10 * drive)) * (0.72 + 0.28 * motion) +
+                  (p.arms == 2 ? 0.05 : 0));
+          final wave = math.sin(beatPhase * 0.5 + p.armPhase + arm * 1.4) *
+              p.width *
+              0.32 *
+              p.armSway *
+              motion *
+              (0.85 + 0.70 * drive);
+          final hand = Offset(x + side * bodyW * 0.68 + wave, headY - reach - (p.light ? p.height * 0.05 : 0) - jump * 0.16);
           canvas.drawLine(
             shoulder,
             hand,
             Paint()
-              ..color = dark
-              ..strokeWidth = math.max(2.4, p.height * 0.085)
+              ..color = armColor
+              ..strokeWidth = math.max(2.6, p.height * 0.074)
               ..strokeCap = StrokeCap.round,
           );
-          canvas.drawCircle(hand, math.max(1.8, p.height * 0.052), Paint()..color = dark);
+          canvas.drawCircle(hand, math.max(2.0, p.height * 0.052), Paint()..color = armColor);
+          if (p.light) {
+            final flare = (0.66 + 0.34 * pump) * (0.78 + 0.72 * drive);
+            final glowCol = mixColor(tintCol, crowdLight, 0.40);
+            canvas.drawCircle(
+              hand,
+              math.max(6.0, p.height * 0.16 * (0.65 + 0.60 * pump + 0.30 * drive)),
+              Paint()
+                ..blendMode = BlendMode.plus
+                ..color = withA(glowCol, 0.32 * flare),
+            );
+            canvas.drawCircle(hand, math.max(2.0, p.height * 0.062), Paint()..color = withA(const Color(0xFFFFFBEF), 0.96));
+            canvas.drawCircle(hand, math.max(1.0, p.height * 0.028), Paint()..color = withA(mixColor(tintCol, Colors.white, 0.50), 0.95));
+          }
         }
       } else {
-        // Swaying elbows at the sides.
-        final sway = math.sin(beatPhase + p.armPhase) * p.height * 0.035 * motion;
+        // Swaying elbows at the sides, pumping with the beat.
+        final wave = math.sin(beatPhase + p.armPhase) * p.height * 0.085 * motion * (0.85 + 0.55 * drive);
         for (final side in [-1.0, 1.0]) {
           final shoulder = Offset(x + side * bodyW * 0.38, headY + p.height * 0.20);
-          final hand = Offset(x + side * bodyW * 0.52 + sway, headY + p.height * 0.52);
+          final hand = Offset(x + side * (bodyW * (0.56 + 0.18 * hit + 0.06 * drive)) + wave, headY + p.height * (0.26 + 0.07 * math.sin(beatPhase + p.armPhase + side)));
           canvas.drawLine(
             shoulder,
             hand,
             Paint()
-              ..color = dark
-              ..strokeWidth = math.max(2.2, p.height * 0.08)
+              ..color = armColor
+              ..strokeWidth = math.max(2.4, p.height * 0.072)
               ..strokeCap = StrokeCap.round,
           );
         }
       }
-      // Torso silhouette.
+      // Torso silhouette, wider and leaning with the jump.
       final torso = Path()
-        ..moveTo(x - bodyW * 0.42, baseY)
-        ..quadraticBezierTo(x - bodyW * 0.46, headY + p.height * 0.26, x - bodyW * 0.28, headY + p.height * 0.17)
-        ..quadraticBezierTo(x, headY + p.height * 0.07, x + bodyW * 0.28, headY + p.height * 0.17)
-        ..quadraticBezierTo(x + bodyW * 0.46, headY + p.height * 0.26, x + bodyW * 0.42, baseY)
+        ..moveTo(x - bodyW * 0.46, baseY)
+        ..quadraticBezierTo(x - bodyW * 0.50, headY + p.height * 0.26, x - bodyW * 0.30, headY + p.height * 0.17)
+        ..quadraticBezierTo(x, headY + p.height * 0.06, x + bodyW * 0.30, headY + p.height * 0.17)
+        ..quadraticBezierTo(x + bodyW * 0.50, headY + p.height * 0.26, x + bodyW * 0.46, baseY)
         ..close();
       canvas.drawPath(torso, Paint()..color = dark);
       canvas.drawPath(
@@ -392,33 +405,40 @@ class _DJBoothPainter extends CustomPainter {
         Paint()
           ..color = rim
           ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(1.0, p.height * 0.014),
+          ..strokeWidth = math.max(1.2, p.height * 0.020),
       );
       // Head and optional hat.
-      final headR = p.height * 0.105;
-      final headRect = Offset(x, headY);
-      canvas.drawCircle(headRect, headR, Paint()..color = dark);
+      final headR = p.height * 0.145;
+      final headCenter = Offset(x + math.sin(beatPhase * 0.5 + p.phase) * headR * 0.10, headY);
+      canvas.drawCircle(headCenter, headR, Paint()..color = dark);
       canvas.drawArc(
-        Rect.fromCircle(center: headRect, radius: headR),
+        Rect.fromCircle(center: headCenter, radius: headR),
         -math.pi * 0.95,
         math.pi * 0.9,
         false,
         Paint()
           ..color = rim
           ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(1.0, headR * 0.16),
+          ..strokeWidth = math.max(1.2, headR * 0.20),
       );
       if (p.hat) {
         canvas.drawOval(
-          Rect.fromCenter(center: Offset(x, headY - headR * 0.55), width: headR * 2.4, height: headR * 0.55),
+          Rect.fromCenter(center: Offset(headCenter.dx, headY - headR * 0.55), width: headR * 2.4, height: headR * 0.55),
           Paint()..color = dark,
         );
       }
-      // Small bouncing phone lights.
-      if (p.tint > 0.82) {
-        final glow = Offset(x + bodyW * 0.35, headY - p.height * 0.04);
-        canvas.drawCircle(glow, math.max(1.8, headR * 0.34), Paint()..color = withA(const Color(0xFFE8F7FF), 0.86));
-        canvas.drawCircle(glow, math.max(4.0, headR * 1.2), Paint()..blendMode = BlendMode.plus..color = withA(cyan, 0.15));
+      // Small bouncing phone lights for the row behind the booth.
+      if (p.light && p.arms == 0) {
+        final glow = Offset(x + bodyW * 0.38, headY - p.height * (0.04 + 0.06 * jumpWave));
+        final flare = (0.66 + 0.34 * bounce) * (0.78 + 0.72 * drive);
+        canvas.drawCircle(glow, math.max(2.2, headR * 0.38), Paint()..color = withA(const Color(0xFFFFFBEF), 0.95));
+        canvas.drawCircle(
+          glow,
+          math.max(5.0, headR * 1.5),
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..color = withA(mixColor(tintCol, crowdLight, 0.40), 0.24 * flare),
+        );
       }
     }
   }
@@ -951,6 +971,103 @@ class _DJBoothPainter extends CustomPainter {
       oldDelegate.args.canvas != args.canvas;
 }
 
+class _CrowdPalette {
+  const _CrowdPalette({required this.rows, required this.tints, required this.light});
+  final List<Color> rows;
+  final List<Color> tints;
+  final Color light;
+}
+
+// Album-matched crowd palette cache: computed once per color-match/album background, so the
+// per-frame crowd draw does no color mixing or list allocation for the six depth rows.
+final Map<int, _CrowdPalette> _crowdPaletteCache = <int, _CrowdPalette>{};
+
+_CrowdPalette _crowdPaletteFor(Color shadow, Color surface, Color albumLight, Color accent, Color second) {
+  final key = Object.hash(shadow, surface, albumLight, accent, second);
+  final hit = _crowdPaletteCache[key];
+  if (hit != null) return hit;
+  final deep = mixColor(mixColor(shadow, const Color(0xFF0D0818), 0.35), accent, 0.10);
+  // Six album-matched depth rows. Shadow and surface keep the silhouettes dark; highlight,
+  // secondary and the album light carry the shirt tones and rims, so the crowd changes with
+  // the album or manual color match instead of staying fixed magenta/cyan.
+  final rows = [
+    mixColor(mixColor(shadow, surface, 0.30), mixColor(mixColor(albumLight, accent, 0.50), second, 0.25), 0.46),
+    mixColor(mixColor(shadow, surface, 0.38), mixColor(accent, second, 0.35), 0.42),
+    mixColor(mixColor(shadow, surface, 0.42), mixColor(mixColor(accent, second, 0.40), albumLight, 0.18), 0.42),
+    mixColor(mixColor(shadow, surface, 0.26), mixColor(accent, second, 0.45), 0.38),
+    mixColor(mixColor(shadow, second, 0.32), accent, 0.18),
+    mixColor(deep, mixColor(accent, second, 0.40), 0.20),
+  ];
+  final tints = [
+    accent,
+    second,
+    mixColor(albumLight, const Color(0xFFFFFFFF), 0.18),
+    mixColor(accent, second, 0.45),
+    mixColor(second, albumLight, 0.35),
+    mixColor(accent, albumLight, 0.38),
+  ];
+  final palette = _CrowdPalette(
+    rows: rows,
+    tints: tints,
+    light: mixColor(albumLight, const Color(0xFFFFFFFF), 0.22),
+  );
+  _crowdPaletteCache[key] = palette;
+  if (_crowdPaletteCache.length > 16) _crowdPaletteCache.remove(_crowdPaletteCache.keys.first);
+  return palette;
+}
+
+// Precomputed crowd layout cache. Repaint frames reuse the same immutable pose list so a dense
+// six-row crowd costs no heap allocation per frame.
+final Map<String, List<_CrowdPerson>> _crowdCache = <String, List<_CrowdPerson>>{};
+
+List<_CrowdPerson> _crowdFromCache(double w, double h, double quality, bool preview) {
+  final key = '${w.toStringAsFixed(1)}x${h.toStringAsFixed(1)}|${quality.toStringAsFixed(2)}|${preview ? 1 : 0}';
+  final hit = _crowdCache[key];
+  if (hit != null) return hit;
+  final built = _buildCrowdList(w, h, quality, preview);
+  _crowdCache[key] = built;
+  if (_crowdCache.length > 12) _crowdCache.remove(_crowdCache.keys.first);
+  return built;
+}
+
+List<_CrowdPerson> _buildCrowdList(double w, double h, double quality, bool preview) {
+  const seed = 1337;
+  final rows = <_CrowdPerson>[];
+  const divis = [34.0, 39.0, 44.0, 50.0, 56.0, 63.0];
+  const baseRows = [0.48, 0.54, 0.60, 0.67, 0.75, 0.86];
+  const heightRows = [0.215, 0.235, 0.255, 0.275, 0.295, 0.315];
+  const previewCap = 120;
+  for (var row = 0; row < 6; row++) {
+    final divisor = math.max(20.0, divis[row] * math.max(math.min(w / 1512, h / 560), 0.55));
+    final n = math.max(5, (w / divisor * quality).round());
+    for (var i = 0; i < n; i++) {
+      if (preview && rows.length >= previewCap) break;
+      final slot = i + (hashUnit(row * 31 + i, 1, 2, seed) - 0.5) * 0.84;
+      final x = (slot + 0.5) / n * w;
+      final ph = hashUnit(i, row, 5, seed);
+      final height = h * heightRows[row] * (0.92 + 0.16 * ph);
+      final baseY = h * baseRows[row] + (hashUnit(i, row, 6, seed) - 0.5) * h * 0.032;
+      rows.add(_CrowdPerson(
+        x: x,
+        baseY: baseY,
+        height: height,
+        width: height * (0.42 + 0.10 * hashUnit(i, row, 7, seed)),
+        phase: (hashUnit(i, row, 8, seed) - 0.5) * 0.68,
+        amp: height * (0.14 + 0.11 * hashUnit(i, row, 9, seed)),
+        lean: height * (0.04 + 0.075 * hashUnit(i, row, 15, seed)),
+        arms: hashUnit(i, row, 10, seed) < 0.86 ? (hashUnit(i, row, 11, seed) < 0.66 ? 2 : 1) : 0,
+        armPhase: hashUnit(i, row, 12, seed) * math.pi * 2,
+        armSway: 0.55 + 0.80 * hashUnit(i, row, 16, seed),
+        row: row,
+        hat: hashUnit(i, row, 13, seed) < 0.28,
+        light: hashUnit(i, row, 17, seed) < 0.24,
+        tint: hashUnit(i, row, 14, seed),
+      ));
+    }
+  }
+  return rows;
+}
+
 class _CrowdPerson {
   const _CrowdPerson({
     required this.x,
@@ -959,10 +1076,13 @@ class _CrowdPerson {
     required this.width,
     required this.phase,
     required this.amp,
+    required this.lean,
     required this.arms,
     required this.armPhase,
+    required this.armSway,
     required this.row,
     required this.hat,
+    required this.light,
     required this.tint,
   });
 
@@ -972,9 +1092,12 @@ class _CrowdPerson {
   final double width;
   final double phase;
   final double amp;
+  final double lean;
   final int arms;
   final double armPhase;
+  final double armSway;
   final int row;
   final bool hat;
+  final bool light;
   final double tint;
 }

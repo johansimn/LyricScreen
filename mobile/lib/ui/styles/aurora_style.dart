@@ -2,13 +2,16 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/album_colors.dart';
 import '../../core/models.dart';
 import '../color_utils.dart';
 import 'effect_stage.dart';
 
-/// Northern lights: three folded, ray-textured curtains of light drift behind the lyric line,
-/// with a cached-looking star field, horizon haze, snow motes and album-coloured bloom. Every sung
-/// word sends a ripple up the curtain above it while the text wipes on with a hot luminous rim.
+/// Northern lights coloured by the active album or manual Color match palette. Three folded,
+/// ray-textured curtains derive their primary and companion tones from the lyric highlight,
+/// secondary and album background, with an album-tinted night sky, horizon haze, snow motes and
+/// bloom. Every sung word sends a ripple up the curtain above it while the text wipes on with a
+/// hot luminous rim.
 class AuroraStage extends StatelessWidget {
   const AuroraStage({super.key, required this.args});
 
@@ -46,7 +49,7 @@ class _AuroraPainter extends CustomPainter {
     final h = size.height;
     if (w <= 1 || h <= 1) return;
 
-    final palette = _AuroraPalette(args.colors.highlight.color);
+    final palette = _AuroraPalette(args.colors, args.albumBackground);
     final reduce = args.settings.reduceMotion;
     final detail = reduce ? 0.52 : (args.preview ? 0.62 : 1.0);
     final sceneT = reduce ? 0.0 : args.time;
@@ -71,7 +74,7 @@ class _AuroraPainter extends CustomPainter {
       for (final spec in specs)
         _buildCurtain(spec, size, sceneT, seed, unit, pulses, palette, energy, detail),
     ];
-    _paintCurtains(canvas, specs, built, palette, unit);
+    _paintCurtains(canvas, specs, built, palette, unit, energy);
 
     _paintVeil(canvas, size, palette, energy, unit);
     _paintIce(canvas, size, sceneT, detail, seed, palette, unit, foreground: false);
@@ -194,25 +197,20 @@ class _AuroraPainter extends CustomPainter {
   // MARK: Sky and atmosphere
 
   void _paintSky(Canvas canvas, Size size, _AuroraPalette palette) {
-    final shadow = args.albumBackground?.shadow.color ?? const Color(0xFF05050A);
-    final night = Color.lerp(shadow, const Color(0xFF020308), 0.72)!;
-    final horizon = Color.lerp(night, palette.lower, 0.05)!;
+    final night = palette.night;
+    final midSky = _mixc(night, palette.upper, 0.10);
+    final horizon = _mixc(night, palette.lower, 0.12);
     final rect = Offset.zero & size;
     final paint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [
-          night,
-          Color.lerp(night, const Color(0xFF090512), 0.35)!,
-          horizon,
-          night,
-        ],
+        colors: [night, midSky, horizon, night],
         stops: const [0.0, 0.45, 0.78, 1.0],
       ).createShader(rect);
     canvas.drawRect(rect, paint);
 
-    // A faint cool patch near the upper centre gives the sky some depth before the curtains.
+    // A faint album-tinted patch near the upper centre gives the sky depth before the curtains.
     canvas.drawRect(
       rect,
       Paint()
@@ -220,7 +218,7 @@ class _AuroraPainter extends CustomPainter {
         ..shader = RadialGradient(
           center: const Alignment(-0.15, -0.55),
           radius: 0.9,
-          colors: [_alpha(palette.upper, 0.055), _alpha(palette.upper, 0)],
+          colors: [_alpha(palette.upper, 0.065), _alpha(palette.upper, 0)],
         ).createShader(rect),
     );
   }
@@ -242,7 +240,9 @@ class _AuroraPainter extends CustomPainter {
       final r = math.max(0.5, (0.5 + 1.25 * mag) * unit);
       final x = a * w;
       if (mag > 0.55 && c > 0.4) {
-        final col = _alpha(tint < 0.5 ? const Color(0xFFD1E0FF) : const Color(0xFFFFEDD1), fade);
+        final cool = _mixc(const Color(0xFFD1E0FF), palette.hot, 0.34);
+        final warm = _mixc(const Color(0xFFFFEDD1), palette.upper, 0.32);
+        final col = _alpha(tint < 0.5 ? cool : warm, fade);
         final halo = r * 3.4;
         final rect = Rect.fromCircle(center: Offset(x, y), radius: halo);
         canvas.drawRect(
@@ -275,7 +275,9 @@ class _AuroraPainter extends CustomPainter {
       final tw = math.pow(math.max(0.0, math.sin(phase)), 7).toDouble();
       if (tw <= 0.015) continue;
       final r = (0.6 + 1.15 * c * c) * unit;
-      final col = _alpha(b < 0.55 ? const Color(0xFFD1E6FF) : const Color(0xFFFFEBD1), 0.58 * tw * detail);
+      final cool = _mixc(const Color(0xFFD1E6FF), palette.hot, 0.32);
+      final warm = _mixc(const Color(0xFFFFEBD1), palette.upper, 0.30);
+      final col = _alpha(b < 0.55 ? cool : warm, 0.58 * tw * detail);
       canvas.drawCircle(Offset(x, y), r, Paint()..blendMode = BlendMode.plus..color = col);
       if (tw > 0.55) {
         final arm = r * 4.2;
@@ -315,8 +317,8 @@ class _AuroraPainter extends CustomPainter {
           end: Alignment.bottomCenter,
           colors: [
             _alpha(palette.lower, 0),
-            _alpha(palette.lower, 0.10 * detail),
-            _alpha(palette.upper, 0.045 * detail),
+            _alpha(palette.lower, 0.14 * detail),
+            _alpha(palette.upper, 0.07 * detail),
             _alpha(palette.lower, 0),
           ],
           stops: const [0.0, 0.42, 0.72, 1.0],
@@ -347,7 +349,9 @@ class _AuroraPainter extends CustomPainter {
       final tw = math.pow(math.max(0.0, math.sin(phase)), 7).toDouble();
       if (tw <= 0.015) continue;
       final r = (0.55 + 1.15 * c * c) * unit;
-      final col = _alpha(b < 0.55 ? const Color(0xFFD1E6FF) : const Color(0xFFFFEBD1), 0.55 * tw * detail);
+      final cool = _mixc(const Color(0xFFD1E6FF), palette.hot, 0.32);
+      final warm = _mixc(const Color(0xFFFFEBD1), palette.upper, 0.30);
+      final col = _alpha(b < 0.55 ? cool : warm, 0.55 * tw * detail);
       canvas.drawCircle(Offset(x, y), r, Paint()..blendMode = BlendMode.plus..color = col);
       if (tw > 0.55) {
         final arm = r * 4.2;
@@ -366,6 +370,14 @@ class _AuroraPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     final cy = h * 0.62;
+    // A soft dark pocket behind the lyric block keeps sung and unsung words legible over bright curtains.
+    final pocket = Rect.fromLTWH(w * 0.10, cy - h * 0.12, w * 0.80, h * 0.24);
+    canvas.drawOval(
+      pocket,
+      Paint()
+        ..color = _alpha(_mixc(palette.night, Colors.black, 0.35), 0.34)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 26 * unit),
+    );
     final rect = Rect.fromLTWH(w * 0.08, cy - h * 0.14, w * 0.84, h * 0.28);
     canvas.drawOval(
       rect,
@@ -376,8 +388,10 @@ class _AuroraPainter extends CustomPainter {
           colors: [
             _alpha(palette.glow, 0.12 + 0.05 * energy),
             _alpha(palette.lower, 0.05),
+            _alpha(palette.upper, 0.02),
             _alpha(palette.glow, 0),
           ],
+          stops: const [0.0, 0.45, 0.72, 1.0],
         ).createShader(rect),
     );
   }
@@ -558,7 +572,9 @@ class _AuroraPainter extends CustomPainter {
     List<_BuiltCurtain> built,
     _AuroraPalette palette,
     double unit,
+    double energy,
   ) {
+    final surge = 1 + 0.55 * energy.clamp(0.0, 1.7).toDouble();
     // Pass 1: wide diffuse bloom from the sheets and hot hems.
     final glow = Paint()
       ..blendMode = BlendMode.plus
@@ -567,11 +583,14 @@ class _AuroraPainter extends CustomPainter {
     for (var i = 0; i < specs.length; i++) {
       final c = specs[i];
       final b = built[i];
-      final gain = (c.gain * palette.gain).clamp(0.0, 1.0);
-      glow.color = _alpha(palette.hot, 0.65 * gain);
+      final gain = c.gain * palette.gain;
+      final cols = palette.segSets[i % palette.segSets.length];
+      final hem = palette.hemColors[i % palette.hemColors.length];
+      glow.color = _alpha(hem, (0.65 * surge * gain).clamp(0.0, 1.0));
       canvas.drawPath(b.hem, glow);
       for (var k = 0; k < b.sheets.length; k++) {
-        glow.color = _alpha(palette.seg[math.min(k + 1, 3)], _sheetAlpha[k] * gain);
+        final idx = math.min(k + 1, cols.length - 1);
+        glow.color = _alpha(cols[idx], (_sheetAlpha[k] * surge * gain).clamp(0.0, 1.0));
         canvas.drawPath(b.sheets[k], glow);
       }
     }
@@ -583,16 +602,19 @@ class _AuroraPainter extends CustomPainter {
     for (var i = 0; i < specs.length; i++) {
       final c = specs[i];
       final b = built[i];
-      final gain = (c.gain * palette.gain).clamp(0.0, 1.0);
+      final gain = c.gain * palette.gain;
+      final cols = palette.segSets[i % palette.segSets.length];
+      final hem = palette.hemColors[i % palette.hemColors.length];
+      final fringe = palette.fringeColors[i % palette.fringeColors.length];
       for (var seg = 0; seg < _segCount; seg++) {
         for (var lv = 0; lv < _segLevels; lv++) {
-          fill.color = _alpha(palette.seg[seg], _segAlpha[seg] * _segLevel[lv] * gain);
+          fill.color = _alpha(cols[seg], (_segAlpha[seg] * _segLevel[lv] * surge * gain).clamp(0.0, 1.0));
           canvas.drawPath(b.rays[seg * _segLevels + lv], fill);
         }
       }
-      fill.color = _alpha(palette.fringe, 0.20 * gain);
+      fill.color = _alpha(fringe, (0.24 * surge * gain).clamp(0.0, 1.0));
       canvas.drawPath(b.fringe, fill);
-      fill.color = _alpha(palette.hot, 0.70 * gain);
+      fill.color = _alpha(hem, (0.72 * surge * gain).clamp(0.0, 1.0));
       canvas.drawPath(b.hem, fill);
 
       final filament = Paint()
@@ -600,7 +622,7 @@ class _AuroraPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = math.max(0.55, 0.8 * unit)
         ..strokeCap = StrokeCap.round
-        ..color = _alpha(palette.hot, 0.12 * gain);
+        ..color = _alpha(cols[0], (0.15 * surge * gain).clamp(0.0, 1.0));
       canvas.drawPath(b.filaments, filament);
     }
   }
@@ -636,7 +658,7 @@ class _AuroraPainter extends CustomPainter {
       if (y < 0) y += h;
       final r = (foreground ? 0.75 : 0.45) * (0.55 + 1.5 * c * c) * unit;
       final alpha = (foreground ? 0.26 : 0.14) * (0.45 + 0.55 * a) * detail;
-      final col = _alpha(Color.lerp(const Color(0xFFC7E6FF), palette.lower, 0.22)!, alpha);
+      final col = _alpha(_mixc(const Color(0xFFC7E6FF), palette.lower, 0.34), alpha);
       canvas.drawCircle(Offset(x, y), r, Paint()..blendMode = BlendMode.plus..color = col);
       if (foreground && c > 0.72) {
         final halo = r * 4.5;
@@ -829,27 +851,117 @@ class _BuiltCurtain {
   final Path filaments;
 }
 
+/// Aurora colors built from the active Color match palette: the album highlight is the primary
+/// curtain, and the strongest distinct tone from the lyric secondary, album light or album surface
+/// becomes the companion curtain. No fixed rainbow is mixed in, so an album's own colors fill the
+/// sky, curtains, hems, bloom and ice. Neutral artwork stays a soft silver aurora.
 class _AuroraPalette {
-  _AuroraPalette(Color highlight) {
-    final hsv = HSVColor.fromColor(highlight);
-    var hue = hsv.hue / 360.0;
-    if (hsv.saturation < 0.14) hue = 0.39; // a grey album gets the classic green
-    final sat = hsv.saturation.clamp(0.68, 0.9).toDouble();
-    lower = _hsv(hue, sat, 1);
-    final crownHue = _wrap(0.935 + (_hueDelta(0.935, hue) * 0.22).clamp(-0.10, 0.05));
-    upper = _hsv(crownHue, 0.8, 0.95);
-    hot = Color.lerp(lower, Colors.white, 0.38)!;
-    final mid = _hsv(_hueLerp(hue, crownHue, 0.42), sat * 0.95, 0.97);
-    seg = [
-      hot,
-      lower,
-      Color.lerp(lower, mid, 0.60)!,
-      Color.lerp(mid, upper, 0.55)!,
+  _AuroraPalette(LyricColors colors, AlbumBackground? background) {
+    final highlight = _opaque(colors.highlight.color);
+    final secondary = _opaque(colors.secondary.color);
+    final bgLight = background == null ? null : _opaque(background.light.color);
+    final bgSurface = background == null ? null : _opaque(background.surface.color);
+    final shadow = background == null ? const Color(0xFF050812) : _opaque(background.shadow.color);
+
+    final hsvH = _colorHsv(highlight);
+    final hsvS = _colorHsv(secondary);
+    final bgHsv = <({double h, double s, double v})>[
+      if (bgLight != null) _colorHsv(bgLight),
+      if (bgSurface != null) _colorHsv(bgSurface),
     ];
-    fringe = _hsv(_wrap(crownHue - 0.08), 0.7, 0.9);
-    glow = Color.lerp(lower, Colors.white, 0.25)!;
-    final luminance = lower.computeLuminance();
-    gain = math.pow(0.62 / math.max(luminance, 0.12), 0.5).toDouble().clamp(0.8, 1.5);
+    var primaryHue = hsvH.h;
+    var primarySat = hsvH.s;
+    if (primarySat < 0.12) {
+      ({double h, double s, double v})? pick;
+      for (final cand in bgHsv) {
+        if (cand.s >= 0.12) {
+          pick = cand;
+          break;
+        }
+      }
+      if (pick != null) {
+        primaryHue = pick.h;
+        primarySat = pick.s;
+      } else if (hsvS.s >= 0.12) {
+        primaryHue = hsvS.h;
+        primarySat = hsvS.s;
+      } else {
+        primaryHue = 0.58;
+        primarySat = 0.12;
+      }
+    }
+    final colorful = primarySat >= 0.22 || hsvS.s >= 0.22 || bgHsv.any((c) => c.s >= 0.22);
+    final lowerSat = colorful ? primarySat.clamp(0.62, 0.94).toDouble() : 0.12;
+
+    // Prefer the album's own secondary or background color for the companion curtain.
+    double? companionHue;
+    var companionBaseSat = 0.0;
+    var bestScore = -1.0;
+    final candidates = <({double h, double s, double v})>[hsvS, ...bgHsv];
+    for (final cand in candidates) {
+      final diff = _hueDelta(primaryHue, cand.h).abs();
+      final score = cand.s * (0.55 + 0.75 * diff) + 0.10 * cand.v + (diff > 0.04 ? 0.08 : 0);
+      if (cand.s >= 0.10 && score > bestScore) {
+        bestScore = score;
+        companionHue = cand.h;
+        companionBaseSat = cand.s;
+      }
+    }
+    if (companionHue == null) {
+      final shift = primaryHue < 0.5 ? 0.14 : -0.14;
+      companionHue = _hueLerp(primaryHue, _wrap(primaryHue + shift), 1.0);
+      companionBaseSat = colorful ? math.max(primarySat * 0.82, 0.58) : 0.08;
+    }
+    final cHue = companionHue;
+    final companionSat = colorful ? companionBaseSat.clamp(0.58, 0.90).toDouble() : 0.10;
+
+    lower = _hsv(primaryHue, lowerSat, 1.0);
+    upper = _hsv(cHue, companionSat, 0.95);
+    hot = _mixc(lower, Colors.white, 0.42);
+    fringe = _hsv(cHue, (companionSat * 0.95).clamp(0.42, 0.90).toDouble(), 0.92);
+    glow = _mixc(_mixc(lower, upper, 0.30), Colors.white, 0.22);
+
+    final mid = _hsv(
+      _hueLerp(primaryHue, cHue, 0.50),
+      ((lowerSat + companionSat) * 0.5).clamp(0.0, 1.0).toDouble(),
+      0.97,
+    );
+    final whiteHot = _mixc(const Color(0xFFFFFDFF), hot, 0.20);
+    seg = [hot, lower, _mixc(lower, mid, 0.55), _mixc(mid, upper, 0.58)];
+
+    // Three curtains cut from the same album colors: companion, blend and main sheet.
+    segSets = [
+      [
+        whiteHot,
+        _mixc(upper, lower, 0.35),
+        _hsv(cHue, math.min(companionSat + 0.06, 1.0), 0.82),
+        _mixc(upper, whiteHot, 0.25),
+      ],
+      [
+        whiteHot,
+        _mixc(lower, Colors.white, 0.08),
+        _mixc(lower, upper, 0.42),
+        _mixc(upper, lower, 0.25),
+      ],
+      seg,
+    ];
+    hemColors = [
+      _mixc(upper, whiteHot, 0.25),
+      _mixc(lower, upper, 0.45),
+      _mixc(lower, whiteHot, 0.20),
+    ];
+    fringeColors = [
+      upper,
+      _mixc(upper, lower, 0.35),
+      _mixc(upper, whiteHot, 0.18),
+    ];
+
+    final base = _mixc(shadow, const Color(0xFF010203), 0.55);
+    final tint = _hsv(cHue, 0.55, 0.10);
+    var sky = _mixc(base, tint, 0.42);
+    if (sky.computeLuminance() > 0.10) sky = _mixc(sky, const Color(0xFF010203), 0.55);
+    night = sky;
+    gain = math.pow(0.62 / math.max(lower.computeLuminance(), 0.12), 0.5).toDouble().clamp(0.8, 1.5);
   }
 
   late final Color lower;
@@ -857,7 +969,11 @@ class _AuroraPalette {
   late final Color upper;
   late final Color fringe;
   late final Color glow;
+  late final Color night;
   late final List<Color> seg;
+  late final List<List<Color>> segSets;
+  late final List<Color> hemColors;
+  late final List<Color> fringeColors;
   late final double gain;
 
   static Color _hsv(double h, double s, double v) => HSVColor.fromAHSV(
@@ -867,6 +983,15 @@ class _AuroraPalette {
         v.clamp(0.0, 1.0),
       ).toColor();
 }
+
+({double h, double s, double v}) _colorHsv(Color c) {
+  final hsv = HSVColor.fromColor(c);
+  return (h: hsv.hue / 360.0, s: hsv.saturation, v: hsv.value);
+}
+
+Color _opaque(Color c) => c.withValues(alpha: 1.0);
+
+Color _mixc(Color a, Color b, double t) => Color.lerp(a, b, t.clamp(0.0, 1.0))!;
 
 // MARK: Deterministic helpers
 

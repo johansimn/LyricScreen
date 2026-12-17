@@ -3,7 +3,7 @@ import AVFoundation
 import Foundation
 import SwiftUI
 
-// Offline 4K renderer for LyricScreen media: stills, a 38-style wall, and style reels.
+// Offline 4K renderer for LyricScreen media: stills, a 40-style wall, and style reels.
 // Usage:
 //   record4k wall <out.png>
 //   record4k stills <outdir>
@@ -36,7 +36,9 @@ struct Wallpaper: View {
 
 func heroTime(_ id: StyleID) -> Double {
     switch id {
-    case .cooking: return 22.0
+    case .slime: return 5.4
+    case .kintsugi: return 5.2
+    case .stainedGlass: return 5.6
     case .darts: return 5.15
     case .djBooth: return 5.8
     case .flame: return 5.6
@@ -373,7 +375,7 @@ struct WallView: View {
                     .font(.system(size: 78, weight: .heavy))
                     .foregroundStyle(.white)
                 Spacer()
-                Text("38 styles  ·  4K wall")
+                Text("40 styles  ·  4K wall")
                     .font(.system(size: 31, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.72))
             }
@@ -387,7 +389,7 @@ struct WallView: View {
                                 let entry = tiles[idx]
                                 WallTile(entry: entry, time: time, size: tileSize, brand: nil)
                             } else if idx == tiles.count {
-                                WallTile(entry: tiles[0], time: time, size: tileSize, brand: BrandTile(big: "38", lines: ["styles", "5 families", "word by word"]))
+                                WallTile(entry: tiles[0], time: time, size: tileSize, brand: BrandTile(big: "40", lines: ["styles", "5 families", "word by word"]))
                             } else {
                                 WallTile(entry: tiles[0], time: time, size: tileSize, brand: BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.23", "Mac · phone · desktop"]))
                             }
@@ -442,7 +444,7 @@ func posterSpecs() -> [PosterSpec] {
         PosterSpec(
             filename: "lyricscreen-family-kinetic-motion-phone-4k",
             title: "Kinetic Type · Motion Scenes · Phone Screens",
-            subtitle: "16 of 38 styles · every preview drawn by the real style engine",
+            subtitle: "16 of 40 styles · every preview drawn by the real style engine",
             ids: kinetic,
             columns: 4,
             tile: CGSize(width: 760, height: 428),
@@ -451,12 +453,12 @@ func posterSpecs() -> [PosterSpec] {
         PosterSpec(
             filename: "lyricscreen-family-visualizers-4k",
             title: "Visualizers",
-            subtitle: "13 of 38 styles · light, glass and audio-reactive type",
+            subtitle: "13 of 40 styles · light, glass and audio-reactive type",
             ids: visuals,
             columns: 4,
             tile: CGSize(width: 760, height: 428),
             brandTiles: [
-                BrandTile(big: "38", lines: ["styles", "5 families", "60 fps"]),
+                BrandTile(big: "40", lines: ["styles", "5 families", "60 fps"]),
                 BrandTile(big: "13", lines: ["visualizers", "glass · light", "audio reactive"]),
                 BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.23", "Mac · phone · desktop"]),
             ]
@@ -464,7 +466,7 @@ func posterSpecs() -> [PosterSpec] {
         PosterSpec(
             filename: "lyricscreen-family-showpieces-4k",
             title: "Showpieces",
-            subtitle: "9 of 38 styles · full scenes that move with every word",
+            subtitle: "11 of 40 styles · full scenes that move with every word",
             ids: shows,
             columns: 3,
             tile: CGSize(width: 1000, height: 562),
@@ -713,7 +715,7 @@ struct HowItWorksView: View {
                 Text("How LyricScreen Works")
                     .font(.system(size: 140, weight: .heavy))
                     .foregroundStyle(.white)
-                Text("Audio-synced word-by-word lyrics · 38 styles · up to 120 fps on Mac")
+                Text("Audio-synced word-by-word lyrics · 40 styles · up to 120 fps on Mac")
                     .font(.system(size: 50, weight: .medium))
                     .foregroundStyle(.white.opacity(0.72))
             }
@@ -732,7 +734,7 @@ struct HowItWorksView: View {
                 }
                 .frame(height: 640)
                 HStack(alignment: .top, spacing: 30) {
-                    DiagramCard(title: "3. Pure f(t) Engine", tag: "38 STYLES · 5 FAMILIES", accent: pink, bullets: [
+                    DiagramCard(title: "3. Pure f(t) Engine", tag: "40 STYLES · 5 FAMILIES", accent: pink, bullets: [
                         DiagramBullet(title: "Stateless layout", text: "CoreText + SettledSteps off-main."),
                         DiagramBullet(title: "Album art palette", text: "Cover colors drive text and backdrops."),
                         DiagramBullet(title: "120 Hz + idle sleep", text: "ProMotion pacing and CPU sleep."),
@@ -746,7 +748,7 @@ struct HowItWorksView: View {
                 .frame(height: 640)
             }
             HStack(spacing: 16) {
-                Text("Kinetic Type (4) · Motion Scenes (7) · Phone Screens (5) · Visualizers (13) · Showpieces (9)")
+                Text("Kinetic Type (4) · Motion Scenes (7) · Phone Screens (5) · Visualizers (13) · Showpieces (11)")
                     .font(.system(size: 42, weight: .bold))
                     .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(1)
@@ -861,17 +863,17 @@ final class VideoWriter {
     let perStyle = Int((secondsPerStyle * Double(fps)).rounded())
     let introCard = renderImage(TitleCardView(
         eyebrow: "LYRICSCREEN 1.1.23",
-        title: badge == "SHOWPIECES" ? "Nine Showpieces" : "\(ids.count) Styles",
-        subtitle: badge == "SHOWPIECES" ? "Construction, Snakes, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts and Cooking." : "Word-by-word lyrics for Spotify and Apple Music, in 4K.",
+        title: badge == "SHOWPIECES" ? "Eleven Showpieces" : "\(ids.count) Styles",
+        subtitle: badge == "SHOWPIECES" ? "Construction, Snakes, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass." : "Word-by-word lyrics for Spotify and Apple Music, in 4K.",
         footer: "3840 × 2160  ·  \(fps) fps  ·  Style preview",
-        mark: badge == "SHOWPIECES" ? "09" : "\(ids.count)"
+        mark: badge == "SHOWPIECES" ? "11" : "\(ids.count)"
     ))!
     let outroCard = renderImage(TitleCardView(
         eyebrow: "LYRICSCREEN 1.1.23",
         title: "LyricScreen",
-        subtitle: "38 styles for Mac, Android, Windows and Linux.\nFree on GitHub.",
+        subtitle: "40 styles for Mac, Android, Windows and Linux.\nFree on GitHub.",
         footer: "github.com/johansimn/LyricScreen",
-        mark: "38"
+        mark: "40"
     ))!
     for _ in 0..<introFrames { try writer.append(introCard) }
     for (i, entry) in entries.enumerated() {
@@ -920,7 +922,9 @@ final class VideoWriter {
     let picks: [(StyleID, String)] = [
         (.djBooth, "lyricscreen-dj-booth-4k"),
         (.darts, "lyricscreen-darts-4k"),
-        (.cooking, "lyricscreen-cooking-4k"),
+        (.slime, "lyricscreen-slime-4k"),
+        (.kintsugi, "lyricscreen-kintsugi-4k"),
+        (.stainedGlass, "lyricscreen-stained-glass-4k"),
         (.flame, "lyricscreen-flame-4k"),
         (.mosaic, "lyricscreen-mosaic-4k"),
         (.constellation, "lyricscreen-constellation-4k"),
@@ -1017,24 +1021,24 @@ MainActor.assumeIsolated {
             let ids: [StyleID]
             let badge: String
             if args[3] == "showpieces" {
-                ids = [.construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .cooking]
+                ids = [.construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .kintsugi, .stainedGlass]
                 badge = "SHOWPIECES"
             } else {
                 ids = StyleID.allCases
-                badge = "38 STYLES"
+                badge = "40 STYLES"
             }
             let seconds = args.count > 4 ? Double(args[4]) ?? 2.2 : 2.2
             let mbps = args.count > 5 ? Int(args[5]) ?? 14 : 14
             if args.count > 6, let f = Int32(args[6]), f > 0 { fps = f }
             try makeReel(path: args[2], ids: ids, badge: badge, secondsPerStyle: seconds, bitrateMbps: mbps)
         case "bench":
-            let ids: [StyleID] = [.darts, .djBooth, .cooking, .flame, .constellation]
+            let ids: [StyleID] = [.darts, .djBooth, .slime, .flame, .constellation]
             for id in ids {
                 let entry = makeEntry(id, canvas: CGSize(width: CGFloat(vw), height: CGFloat(vh)))
                 let t0 = Date()
                 var ok = 0
                 for f in 0..<8 {
-                    let view = ReelFrameView(entry: entry, time: heroTime(id) + Double(f) / Double(fps), index: 0, total: 38, badge: "BENCH", overlayOpacity: 1)
+                    let view = ReelFrameView(entry: entry, time: heroTime(id) + Double(f) / Double(fps), index: 0, total: 40, badge: "BENCH", overlayOpacity: 1)
                     if renderImage(view) != nil { ok += 1 }
                 }
                 print(String(format: "%@ %.1f ms/frame (%d/8)", id.rawValue, Date().timeIntervalSince(t0) / 8 * 1000, ok))

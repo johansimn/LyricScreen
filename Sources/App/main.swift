@@ -42,6 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         source.setEventHandler { NSApp.terminate(nil) }
         source.resume()
         sigterm = source
+
+        // Silent, once-a-day update check from GitHub Releases when automatic checks are on.
+        Updater.shared.autoCheckIfDue()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

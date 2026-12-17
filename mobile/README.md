@@ -1,8 +1,8 @@
 # LyricScreen Mobile & Desktop
 
 A standalone Flutter app for **Android**, **iOS**, **Windows** and **Linux**: word-by-word lyrics,
-all 38 LyricScreen styles, LRCLIB timed-lyrics search, album-colour palettes, quality modes, and a
-precise demo playback clock.
+all 40 LyricScreen styles, LRCLIB timed-lyrics search, album-colour palettes, manual colour
+matching, frame-rate and resolution presets, a GitHub updater and a precise demo playback clock.
 
 This is the cross-platform companion to the macOS LyricScreen app. It runs on its own: no backend,
 account or API key is needed. Built-in demo tracks work offline; LRCLIB search needs a network
@@ -12,16 +12,19 @@ connection.
 
 - **Word-by-word lyrics.** Each word lights as the song clock reaches it. Line-timed lyrics get
   local word timing from syllables, punctuation and local pace; plain lyrics stay as a readable page.
-- **All 38 styles** in the same order, families, titles, descriptions and signature backdrops as
+- **All 40 styles** in the same order, families, titles, descriptions and signature backdrops as
   the Mac version: Kinetic Type, Motion Scenes, Phone Screens, Visualizers and Showpieces, with a
-  filterable gallery and live previews. The nine Showpieces are Construction, Snakes, Hyperspace,
-  Flame, Origami, Mosaic, DJ Booth, Darts and Cooking; Constellation, Web, Dot Matrix, Stardust, Ink,
-  Aurora and Orbit also use dedicated upper-tier renderers.
-- **DJ Booth, Darts and Cooking** match the Mac Showpieces: DJ Booth puts the lyrics on a backlit
-  booth screen above a live DJ, decks, speakers, lasers and a jumping crowd; Darts prints each line
-  along the barrel of a giant steel-tip dart that arcs into a 20-sector dartboard with score pops
-  and stuck-dart markers; Cooking follows a five-stage steak dinner (season, sear, slice, plate,
-  serve) with a stage HUD and a dark caption plate.
+  filterable gallery and live previews. The eleven Showpieces are Construction, Snakes, Hyperspace,
+  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass; Constellation, Web,
+  Dot Matrix, Stardust, Ink, Aurora and Orbit also use dedicated upper-tier renderers.
+- **DJ Booth, Darts, Slime, Kintsugi and Stained Glass** match the Mac Showpieces: DJ Booth puts
+  the lyrics on a backlit booth screen above a live DJ, decks, speakers, lasers and a big
+  album-coloured jumping crowd; Darts prints each line along the barrel of a giant steel-tip dart;
+  Slime oozes glossy album-coloured goo and bubbles around wet lyric letters; Kintsugi cracks a
+  ceramic plate with molten gold as words pop in; Stained Glass lights a backlit rose window shard
+  by shard.
+- **Performance and updates.** Frame-rate presets from 30 fps to 480 fps or Infinite, resolution
+  presets from 360p to 8K, and a built-in GitHub updater.
 - **LRCLIB search.** Search by song or artist, see word/line/text timing badges, and tap a result to
   load it on the live stage. Results are cached on disk for replay.
 - **Demo tracks.** Four built-in songs with generated cover art and palettes, so the app is useful
@@ -53,8 +56,8 @@ iOS versions are standalone lyric players and LRCLIB browsers.
 ## Status
 
 - **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (86 tests,
-  including a chaos pass over all 38 styles),
-  including all 38 styles, the three new Showpiece stages at preview and phone sizes, and reduce
+  including a chaos pass over all 40 styles),
+  including all 40 styles, the new Showpiece stages at preview and phone sizes, and reduce
   motion.
 - **Android:** release APK is built from this tree and attached to the GitHub release.
 - **Windows and Linux:** desktop runner projects are included and customised with the LyricScreen
@@ -92,19 +95,19 @@ flutter build linux --release        # Linux (run on Linux with GTK 3 dev packag
 - `test/lrc_test.dart` — LRC, enhanced word tags, offsets and LRCLIB Lyricsfile parsing.
 - `test/lrclib_test.dart` — record matching, search, cache, retries and offline fallback.
 - `test/playback_clock_test.dart` — jitter, drift confirmation, slewing, seeks and frame guard.
-- `test/style_catalog_test.dart` — all 38 styles, five families, blurbs and backdrops.
-- `test/effects/` — dedicated widget tests for the 16 rebuilt effects: Construction, Cables,
-  Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts, Cooking, Constellation, Web, Dot Matrix,
-  Stardust, Ink, Aurora and Orbit.
+- `test/style_catalog_test.dart` — all 40 styles, five families, blurbs and backdrops.
+- `test/effects/` — dedicated widget tests for the effects: Construction, Cables, Hyperspace,
+  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi, Stained Glass, Constellation, Web,
+  Dot Matrix, Stardust, Ink, Aurora and Orbit.
 - `test/widget_test.dart` — live stage, style gallery, settings, quality persistence, search flow,
-  error/retry, all 38 styles render, and settings persistence.
+  error/retry, all 40 styles render, and settings persistence.
 
 ## Structure
 
 ```
 lib/core/       models, LRC/LRCLIB parsing, word timing, playback clock, OKLab palettes, settings
 lib/state/      LyricController: demo player, search results, palette and clock
-lib/ui/         app shell, live stage, 38 style renderers, gallery, search, settings
+lib/ui/         app shell, live stage, 40 style renderers, gallery, search, settings
 test/           unit and widget tests
 android/ ios/ windows/ linux/   Flutter platform projects
 ```

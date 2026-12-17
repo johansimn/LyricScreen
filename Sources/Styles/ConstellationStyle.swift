@@ -1,18 +1,47 @@
 import SwiftUI
 import AppKit
 
-/// Constellation: a living star atlas behind clean, readable lyrics.
+/// Constellation turns every lyric line into a living star chart. Each word is built from a
+/// connected constellation of bright star nodes: before the word is sung its stars drift as a
+/// loose cluster; on the sung beat they converge into crisp 5x7 constellation letters, links
+/// draw between neighbouring stars, the word pops up LARGER with a springy overshoot and a nova
+/// flare, and the finished figure drifts away as the next line condenses out of the sky.
 ///
-/// The scene cycles through real constellations — the twelve zodiac figures plus Orion, Ursa
-/// Major, Cassiopeia, Cygnus and Lyra — drawn as recognizable stick figures with true-feeling
-/// star magnitudes, glowing halos, cross flares, twinkle and animated line work. Each figure
-/// holds for a few seconds, then crossfades into the next one while its edges trace in.
-///
-/// Lyrics are ordinary typography laid out with `EffectBuilder` (no star letters): each word
-/// wipes from pale star-blue to warm white as it is sung, with a soft aura behind the active
-/// line. The night-sky plates (Milky Way dust, galaxy arms, nebula, parallax stars and shooting
-/// stars) are unchanged. Everything is a pure function of song time; geometry is built once.
+/// Above every lyric line, a recognizable real constellation (Orion, Ursa Major, Cassiopeia,
+/// Leo, Scorpius, Cygnus, Lyra and more) cycles across the night sky. A bright star-thread runs
+/// from the constellation's terminal star down to the lyric words, so each line is born at the
+/// end of its constellation. The scene behind the words is a layered night sky: parallax star
+/// fields, a pre-rendered nebula and Milky Way dust plate, astrolabe rings and shooting stars.
+/// Everything is a pure function of song time; geometry is built once in prepare().
 struct ConstellationStyle: LyricStyle {
+    struct Node: Sendable {
+        let base: CGPoint
+        let seed: Double
+        let degree: Int
+        let isJunction: Bool
+    }
+    struct Edge: Sendable {
+        let a: Int
+        let b: Int
+        let delay: Double
+    }
+    struct WordFigure: Sendable {
+        let word: LyricWord
+        let center: CGPoint
+        let cell: Double
+        let cols: Int
+        let rows: Int
+        let nodes: [Node]
+        let edges: [Edge]
+        let width: Double
+        let height: Double
+    }
+    struct Figure: Sendable {
+        let start: Double
+        let end: Double
+        let words: [WordFigure]
+        let drift: CGVector
+    }
     struct SkyStar: Sendable {
         let x: Double
         let y: Double
@@ -22,7 +51,6 @@ struct ConstellationStyle: LyricStyle {
         let tint: Double
         let glint: Bool
     }
-
     struct Meteor: Sendable {
         let time: Double
         let start: CGPoint
@@ -31,9 +59,9 @@ struct ConstellationStyle: LyricStyle {
     }
 
     struct ConstellationStar: Sendable {
-        let x: Double          // normalized, right positive
-        let y: Double          // normalized, down positive
-        let mag: Double        // 0 = brightest, 1 = faintest
+        let x: Double
+        let y: Double
+        let mag: Double
     }
 
     struct ConstellationEdge: Sendable {
@@ -44,7 +72,7 @@ struct ConstellationStyle: LyricStyle {
     struct Constellation: Sendable {
         let name: String
         let subtitle: String
-        let hue: Double        // accent hue for the line work and halo
+        let hue: Double
         let stars: [ConstellationStar]
         let edges: [ConstellationEdge]
 
@@ -57,28 +85,6 @@ struct ConstellationStyle: LyricStyle {
         }
     }
 
-    struct Prepared: Sendable {
-        let layout: EffectLayout
-        let stars: [SkyStar]
-        let dustPlate: CGImage?
-        let galaxyPlate: CGImage?
-        let nebula: CGImage?
-        let meteors: [Meteor]
-        let unit: Double
-        let schedule: PhoneKit.Schedule
-        let firstEvent: Double?
-        let lastEvent: Double
-    }
-
-    static let appearLead = 0.55
-    static let exitTail = 0.7
-    static let cyclePeriod = 7.2
-
-    // MARK: - Real constellation catalog
-
-    /// 17 recognizable star figures: all 12 zodiac constellations plus five famous northern and
-    /// equatorial figures. Coordinates are a normalized sky chart (x right, y down, roughly
-    /// -1...1) so the shapes stay intact at any canvas size.
     static let catalog: [Constellation] = {
         func s(_ x: Double, _ y: Double, _ mag: Double) -> ConstellationStar {
             ConstellationStar(x: x, y: y, mag: mag)
@@ -212,7 +218,26 @@ struct ConstellationStyle: LyricStyle {
         ]
     }()
 
-    // MARK: - Preparation
+    struct Prepared: Sendable {
+        let figures: [Figure]
+        let stars: [SkyStar]
+        let dustPlate: CGImage?
+        let galaxyPlate: CGImage?
+        let nebula: CGImage?
+        let meteors: [Meteor]
+        let unit: Double
+        let starts: [Double]
+        let schedule: PhoneKit.Schedule
+        let rests: [(from: Double, to: Double)]
+    }
+
+    static let appearLead = 0.5
+    static let flare = 0.62
+    static let leave = 0.9
+    static let flareFloor = exp(-5.2 * flare)
+    static let cyclePeriod = 8.5
+
+    // MARK: Preparation
 
     func prepare(_ tl: LyricsTimeline, env: StyleEnvironment) -> Prepared {
         let W = Double(env.canvas.width), H = Double(env.canvas.height)
@@ -223,7 +248,7 @@ struct ConstellationStyle: LyricStyle {
         // Depth-layered background stars. The close layer drifts faster when the camera breathes.
         let starCount = (immersive ? 210 : 118) + (env.lowPower ? -26 : 0)
         var stars: [SkyStar] = []
-        stars.reserveCapacity(max(0, starCount))
+        stars.reserveCapacity(starCount)
         for _ in 0..<max(0, starCount) {
             let depth = sky.unit()
             let brightness = pow(sky.unit(), 1.7)
@@ -247,7 +272,7 @@ struct ConstellationStyle: LyricStyle {
         var meteors: [Meteor] = []
         if !env.reduceMotion {
             var next = sky.range(2.2, 4.6)
-            let horizon = min(max(tl.duration, 1), 3600)
+            let horizon = min(tl.duration, 3600)
             while next < horizon {
                 meteors.append(Meteor(
                     time: next,
@@ -259,439 +284,255 @@ struct ConstellationStyle: LyricStyle {
             }
         }
 
-        // Clean lyric typography, wrapped and measured once. No star-letter geometry any more.
-        let baseSize: Double = (immersive ? 48 : 40) * Double(env.maxContentScale > 1.2 ? 0.92 : 1.0)
-        let layout = EffectBuilder.build(
-            .aurora, tl, env: env,
-            options: .init(baseSize: baseSize, wrap: 0.76, lineSpacing: 1.18),
-            spans: { _ in [] }
-        )
-
+        var figures: [Figure] = []
         var spans: [(Double, Double, Float)] = []
-        if let first = layout.lines.first, let last = layout.lines.last {
-            let start = first.start - Self.appearLead - 0.2
-            let end = max(last.end + Self.exitTail + 0.5, last.words.last?.end ?? last.end)
-            // The constellations cycle continuously, so keep a low ambient frame rate while the
-            // song is live, then speed up around sung words and line hand-offs for the wipe.
-            spans.append((start, end, env.reduceMotion ? 20 : (env.lowPower ? 24 : 30)))
-            for line in layout.lines {
-                spans.append((line.start - Self.appearLead, line.start + 0.35, 60))
-                spans.append((line.end - 0.12, line.end + Self.exitTail, 60))
-                for w in line.words {
-                    spans.append((w.start - 0.22, w.start + 0.78, 120))
-                    spans.append((w.start - 0.05, w.end + 0.28, 60))
-                }
+        var rests: [(from: Double, to: Double)] = []
+        for (li, line) in tl.lines.enumerated() {
+            var rng = SeededRandom(env.seed, UInt64(100 + li))
+            let words = Self.timedWords(for: line)
+            guard !words.isEmpty else { continue }
+            let laidOut = Self.layoutLine(words, canvas: env.canvas, unit: unit, env: env)
+            let lastEnd = words.last?.end ?? line.start
+            var end = max(line.end, lastEnd + 0.34)
+            if li + 1 == tl.lines.count, tl.duration > lastEnd {
+                end = max((words.last?.start ?? line.start) + 0.3, min(end, tl.duration - Self.leave - 0.05))
             }
+            figures.append(Figure(
+                start: line.start,
+                end: end,
+                words: laidOut,
+                drift: CGVector(dx: rng.range(-24, 24) * unit, dy: (li % 2 == 0 ? -34 : 34) * unit)
+            ))
+        }
+
+        var previousEnd = -Double.infinity
+        for f in figures {
+            spans.append((f.start - Self.appearLead, f.start + 0.32, 60))
+            for w in f.words {
+                spans.append((w.word.start - 0.22, w.word.start + 0.78, 120))
+                spans.append((w.word.start - 0.05, w.word.end + 0.28, 60))
+            }
+            spans.append((f.end - 0.06, f.end + Self.leave, 60))
+            let restFrom = previousEnd == -.infinity ? 0 : previousEnd + Self.leave
+            if f.start - Self.appearLead - restFrom > 1.0 {
+                rests.append((restFrom, f.start - Self.appearLead))
+                spans.append((restFrom, f.start - Self.appearLead, 24))
+            }
+            previousEnd = f.end
+        }
+        if let last = figures.last {
+            rests.append((last.end + Self.leave, .infinity))
+            spans.append((last.end + Self.leave, max(last.end + Self.leave + 1, tl.duration + 2), 24))
         }
         for m in meteors { spans.append((m.time, m.time + 1.2, 60)) }
-        if spans.isEmpty {
-            spans.append((0, max(tl.duration, 0.1), env.reduceMotion ? 20 : 24))
+        if !env.reduceMotion { spans.append((0, max(tl.duration, 0.1), immersive ? 30 : 24)) }
+        // Rest windows should not be starved of their own gentle breathing animation.
+        for r in rests where r.to.isFinite {
+            spans.append((r.from, r.to, 24))
         }
 
         return Prepared(
-            layout: layout,
+            figures: figures,
             stars: stars,
             dustPlate: dust,
             galaxyPlate: galaxy,
             nebula: nebula,
             meteors: meteors,
             unit: unit,
+            starts: figures.map { $0.start - Self.appearLead },
             schedule: PhoneKit.Schedule(spans),
-            firstEvent: layout.lines.first.map { $0.start - Self.appearLead },
-            lastEvent: layout.lines.last.map { max($0.end, $0.words.last?.end ?? $0.end) } ?? 0
+            rests: rests
         )
     }
 
-    // MARK: - View & demand
-
-    @MainActor
-    func view(_ p: Prepared, at t: Double, env: StyleEnvironment) -> some View {
-        ZStack {
-            if let nebula = p.nebula {
-                Image(decorative: nebula, scale: 1).resizable().interpolation(.high).opacity(0.92)
-            }
-            Canvas { ctx, _ in
-                drawSky(p, t: t, env: env, ctx: &ctx)
-                drawCatalog(p, t: t, env: env, ctx: &ctx)
-                drawLyrics(p, t: t, env: env, ctx: &ctx)
-            }
-        }
-        .clipped()
-    }
-
-    func demand(_ p: Prepared, at t: Double, env: StyleEnvironment) -> FrameDemand {
-        p.schedule.demand(at: t)
-    }
-
-    // MARK: - Sky
-
-    private func drawSky(_ p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
-        let W = Double(env.canvas.width), H = Double(env.canvas.height)
-        let u = p.unit
-        let ice = RGBA(0.62, 0.85, 1.0)
-        let rose = RGBA(1.0, 0.60, 0.82).mix(env.colors.highlight, 0.25)
-        let white = RGBA(0.94, 0.98, 1.0)
-        let reduce = env.reduceMotion
-        let shift = reduce ? 0 : min(t, 3600)
-
-        // Deep-space vignette and a faint blue-hot core behind the star atlas.
-        let core = CGPoint(x: W * 0.5, y: H * 0.46)
-        let coreR = min(W, H) * 0.46
-        ctx.fill(Path(ellipseIn: CGRect(x: core.x - coreR, y: core.y - coreR, width: coreR * 2, height: coreR * 2)),
-                 with: .radialGradient(Gradient(colors: [rose.alpha(0.075).color, ice.alpha(0.03).color, .clear]),
-                                       center: core, startRadius: 0, endRadius: coreR))
-
-        if let galaxy = p.galaxyPlate {
-            let gx = reduce ? 0 : 3.2 * sin(shift * 0.06 + 2.1) * u
-            let gy = reduce ? 0 : 2.2 * cos(shift * 0.05 + 1.4) * u
-            ctx.draw(Image(decorative: galaxy, scale: 1), in: CGRect(x: gx, y: gy, width: W, height: H))
-        }
-        if let dust = p.dustPlate {
-            let dx = reduce ? 0 : 2.1 * sin(shift * 0.075) * u
-            let dy = reduce ? 0 : 1.4 * cos(shift * 0.063) * u
-            ctx.draw(Image(decorative: dust, scale: 1), in: CGRect(x: dx, y: dy, width: W, height: H))
-        }
-
-        // Subtle astrolabe rings: an old star-chart instrument behind the catalogue.
-        if !env.lowPower {
-            ctx.drawLayer { layer in
-                layer.translateBy(x: core.x, y: core.y)
-                layer.rotate(by: .radians(reduce ? -0.18 : -0.18 + 0.018 * sin(shift * 0.07)))
-                let r1 = min(W, H) * 0.33
-                let r2 = min(W, H) * 0.44
-                layer.stroke(Path(ellipseIn: CGRect(x: -r1, y: -r1 * 0.78, width: r1 * 2, height: r1 * 1.56)),
-                             with: .color(ice.alpha(0.105).color),
-                             style: StrokeStyle(lineWidth: max(0.6, u * 0.65), dash: [u * 1.2, u * 7.5]))
-                layer.stroke(Path(ellipseIn: CGRect(x: -r2, y: -r2 * 0.94, width: r2 * 2, height: r2 * 1.88)),
-                             with: .color(rose.alpha(0.075).color),
-                             style: StrokeStyle(lineWidth: max(0.5, u * 0.55), dash: [u * 0.7, u * 11.0]))
-                for k in 0..<12 {
-                    let a = Double(k) * .pi / 6
-                    let inner = r1 * 0.99, outer = r1 * (k % 3 == 0 ? 1.055 : 1.025)
-                    var tick = Path()
-                    tick.move(to: CGPoint(x: cos(a) * inner, y: sin(a) * inner * 0.78))
-                    tick.addLine(to: CGPoint(x: cos(a) * outer, y: sin(a) * outer * 0.78))
-                    layer.stroke(tick, with: .color(ice.alpha(k % 3 == 0 ? 0.24 : 0.12).color),
-                                 lineWidth: max(0.6, u * 0.7))
-                }
-            }
-        }
-
-        // Parallax star fields: close layers drift faster and twinkle independently.
-        ctx.drawLayer { layer in
-            layer.blendMode = .plusLighter
-            for star in p.stars {
-                let driftX = reduce ? 0 : sin(shift * 0.045 + star.depth * 2.2) * (2.5 + 6.5 * star.depth) * u
-                let driftY = reduce ? 0 : cos(shift * 0.038 + star.depth * 1.7) * (1.5 + 4.0 * star.depth) * u
-                let x = (star.x + driftX).truncatingRemainder(dividingBy: max(W, 1))
-                let y = (star.y + driftY).truncatingRemainder(dividingBy: max(H, 1))
-                let px = x < 0 ? x + W : x
-                let py = y < 0 ? y + H : y
-                let tw = reduce ? 0.68 : 0.55 + 0.45 * pow(max(0, sin(shift * (0.72 + 1.1 * star.tint) + star.phase)), 2.3)
-                let tint = ice.mix(rose, star.tint)
-                let alpha = (0.34 + 0.56 * (1 - star.depth)) * tw
-                let r = star.r * (0.8 + 0.35 * tw)
-                layer.fill(Path(ellipseIn: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2)),
-                           with: .color(white.mix(tint, 0.34).alpha(alpha).color))
-                if star.glint || (star.depth < 0.24 && r > 0.75) {
-                    let glow = r * (4.2 + 2.6 * tw)
-                    layer.fill(Path(ellipseIn: CGRect(x: px - glow, y: py - glow, width: glow * 2, height: glow * 2)),
-                               with: .radialGradient(Gradient(colors: [tint.alpha(0.34 * tw).color, .clear]),
-                                                     center: CGPoint(x: px, y: py), startRadius: 0, endRadius: glow))
-                }
-                if star.glint, tw > 0.62 {
-                    let arm = r * (4.0 + 2.2 * tw)
-                    var cross = Path()
-                    cross.move(to: CGPoint(x: px - arm, y: py)); cross.addLine(to: CGPoint(x: px + arm, y: py))
-                    cross.move(to: CGPoint(x: px, y: py - arm)); cross.addLine(to: CGPoint(x: px, y: py + arm))
-                    layer.stroke(cross, with: .color(tint.alpha(0.30 * tw).color),
-                                 style: StrokeStyle(lineWidth: max(0.45, r * 0.35), lineCap: .round))
-                }
-            }
-        }
-
-        // Shooting stars, each with a bright head and a soft split tail.
-        for meteor in p.meteors where meteor.time <= t && t < meteor.time + 1.2 {
-            let age = clamp01((t - meteor.time) / 1.2)
-            let head = CGPoint(x: meteor.start.x + meteor.drift.x * age,
-                               y: meteor.start.y + meteor.drift.y * age)
-            let tail = CGPoint(x: meteor.start.x + meteor.drift.x * max(0, age - 0.34),
-                               y: meteor.start.y + meteor.drift.y * max(0, age - 0.34))
-            let fade = sin(.pi * age)
-            var path = Path()
-            path.move(to: tail)
-            path.addLine(to: head)
-            ctx.stroke(path,
-                       with: .linearGradient(Gradient(colors: [.clear, ice.alpha(0.72 * fade).color, white.alpha(0.95 * fade).color]),
-                                             startPoint: tail, endPoint: head),
-                       style: StrokeStyle(lineWidth: max(1.2, 2.0 * u * meteor.weight), lineCap: .round))
-            let glowR = max(3, 10 * u * meteor.weight)
-            ctx.fill(Path(ellipseIn: CGRect(x: head.x - glowR, y: head.y - glowR, width: glowR * 2, height: glowR * 2)),
-                     with: .radialGradient(Gradient(colors: [white.alpha(0.86 * fade).color, ice.alpha(0.2 * fade).color, .clear]),
-                                           center: head, startRadius: 0, endRadius: glowR))
+    private static func timedWords(for line: LyricLine) -> [LyricWord] {
+        if !line.words.isEmpty { return line.words }
+        let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+        let parts = text.split(separator: " ").map(String.init)
+        let span = max(line.end - line.start, 0.4)
+        let step = span / Double(max(parts.count, 1))
+        return parts.enumerated().map { i, part in
+            LyricWord(text: part, start: line.start + step * Double(i), end: line.start + step * Double(i + 1))
         }
     }
 
-    // MARK: - Cycling real constellations
-
-    private func drawCatalog(_ p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
-        let W = Double(env.canvas.width), H = Double(env.canvas.height)
-        let top = Double(env.topInset)
-        let availH = max(H - top, 1)
-        let u = p.unit
-        let count = Self.catalog.count
-        guard count > 0 else { return }
-
-        let period = Self.cyclePeriod
-        let raw = max(t, 0) / period
-        let index = ((Int(floor(raw)) % count) + count) % count
-        let local = (raw - floor(raw)) * period
-        let previousIndex = ((index - 1) % count + count) % count
-        let cross = smoothstep(0.0, 1.15, local)
-        let energy = env.reduceMotion ? 0.0 : min(1.4, EffectTiming.energy(p.layout, at: t, decay: 0.45))
-
-        // The atlas sits in the upper-middle of the band; the lyric block sits below it.
-        let center = CGPoint(x: W * 0.5, y: top + availH * (env.surface == .fullScreen ? 0.42 : 0.43))
-        let radius = min(W * (env.surface == .fullScreen ? 0.41 : 0.40), availH * (env.surface == .fullScreen ? 0.55 : 0.53))
-        let baseRot = -0.22 + 0.04 * sin(t * 0.05)
-
-        // Departing figure fades while the incoming one traces in on top.
-        if cross < 0.999 {
-            drawConstellation(Self.catalog[previousIndex], index: previousIndex, center: center, radius: radius,
-                              rotation: baseRot - 0.04 - cross * 0.035, alpha: (1 - cross) * 0.85,
-                              edgeProgress: 1, t: t, energy: energy, unit: u, env: env, ctx: &ctx)
-        }
-        let edgeDraw = smoothstep(0.10, 2.4, local)
-        drawConstellation(Self.catalog[index], index: index, center: center, radius: radius,
-                          rotation: baseRot + (1 - cross) * 0.05, alpha: cross,
-                          edgeProgress: edgeDraw, t: t, energy: energy, unit: u, env: env, ctx: &ctx)
-
-        // Atlas label: name, meaning, and position in the cycle.
-        let labelAlpha = 0.82 * cross
-        if labelAlpha > 0.01 {
-            let labelY = top + max(20 * u, 14) + 10 * u
-            let accent = env.colors.highlight.mix(RGBA(0.62, 0.85, 1.0), 0.48)
-            let nameFont = LabelKit.font(size: max(10.5, 13.2 * u), weight: .semibold, design: .monospaced)
-            let subFont = LabelKit.font(size: max(8, 9.2 * u), weight: .medium, design: .monospaced)
-            LabelKit.draw(&ctx, "\(Self.catalog[index].name)  ·  \(Self.catalog[index].subtitle)",
-                          font: nameFont, tracking: 2.2 * u,
-                          color: RGBA(0.88, 0.94, 1.0, labelAlpha),
-                          at: CGPoint(x: W * 0.5, y: labelY), anchor: .center)
-            LabelKit.draw(&ctx, String(format: "%02d / %02d", index + 1, count),
-                          font: subFont, tracking: 1.6 * u,
-                          color: accent.alpha(labelAlpha * 0.80),
-                          at: CGPoint(x: W * 0.5, y: labelY + 17 * u), anchor: .center)
-            // Small cycle pips: the current constellation is a bright star, the rest are dots.
-            let pipGap = max(7, 9.0 * u)
-            let totalW = Double(count - 1) * pipGap
-            let pipY = labelY + 31 * u
-            for i in 0..<count {
-                let px = W * 0.5 - totalW * 0.5 + Double(i) * pipGap
-                let on = i == index
-                let r = on ? max(1.4, 1.8 * u) : max(0.7, 0.95 * u)
-                let rect = CGRect(x: px - r, y: pipY - r, width: r * 2, height: r * 2)
-                ctx.fill(Path(ellipseIn: rect),
-                         with: .color((on ? accent : RGBA(0.65, 0.76, 0.92)).alpha(labelAlpha * (on ? 0.95 : 0.34)).color))
-            }
+    /// Shared 5×7 constellation alphabet. The bits are row-ordered, most significant bit on the left.
+    private static func glyph(_ ch: Character) -> [UInt8] {
+        switch ch {
+        case "A": return [0b01110,0b10001,0b10001,0b11111,0b10001,0b10001,0b10001]
+        case "B": return [0b11110,0b10001,0b10001,0b11110,0b10001,0b10001,0b11110]
+        case "C": return [0b01110,0b10001,0b10000,0b10000,0b10000,0b10001,0b01110]
+        case "D": return [0b11110,0b10001,0b10001,0b10001,0b10001,0b10001,0b11110]
+        case "E": return [0b11111,0b10000,0b10000,0b11110,0b10000,0b10000,0b11111]
+        case "F": return [0b11111,0b10000,0b10000,0b11110,0b10000,0b10000,0b10000]
+        case "G": return [0b01110,0b10001,0b10000,0b10111,0b10001,0b10001,0b01111]
+        case "H": return [0b10001,0b10001,0b10001,0b11111,0b10001,0b10001,0b10001]
+        case "I": return [0b11111,0b00100,0b00100,0b00100,0b00100,0b00100,0b11111]
+        case "J": return [0b00111,0b00010,0b00010,0b00010,0b10010,0b10010,0b01100]
+        case "K": return [0b10001,0b10010,0b10100,0b11000,0b10100,0b10010,0b10001]
+        case "L": return [0b10000,0b10000,0b10000,0b10000,0b10000,0b10000,0b11111]
+        case "M": return [0b10001,0b11011,0b10101,0b10101,0b10001,0b10001,0b10001]
+        case "N": return [0b10001,0b11001,0b10101,0b10011,0b10001,0b10001,0b10001]
+        case "O": return [0b01110,0b10001,0b10001,0b10001,0b10001,0b10001,0b01110]
+        case "P": return [0b11110,0b10001,0b10001,0b11110,0b10000,0b10000,0b10000]
+        case "Q": return [0b01110,0b10001,0b10001,0b10001,0b10101,0b10010,0b01101]
+        case "R": return [0b11110,0b10001,0b10001,0b11110,0b10100,0b10010,0b10001]
+        case "S": return [0b01111,0b10000,0b10000,0b01110,0b00001,0b00001,0b11110]
+        case "T": return [0b11111,0b00100,0b00100,0b00100,0b00100,0b00100,0b00100]
+        case "U": return [0b10001,0b10001,0b10001,0b10001,0b10001,0b10001,0b01110]
+        case "V": return [0b10001,0b10001,0b10001,0b10001,0b10001,0b01010,0b00100]
+        case "W": return [0b10001,0b10001,0b10001,0b10101,0b10101,0b11011,0b10001]
+        case "X": return [0b10001,0b10001,0b01010,0b00100,0b01010,0b10001,0b10001]
+        case "Y": return [0b10001,0b10001,0b01010,0b00100,0b00100,0b00100,0b00100]
+        case "Z": return [0b11111,0b00001,0b00010,0b00100,0b01000,0b10000,0b11111]
+        case "0": return [0b01110,0b10001,0b10011,0b10101,0b11001,0b10001,0b01110]
+        case "1": return [0b00100,0b01100,0b00100,0b00100,0b00100,0b00100,0b01110]
+        case "2": return [0b01110,0b10001,0b00001,0b00010,0b00100,0b01000,0b11111]
+        case "3": return [0b11110,0b00001,0b00001,0b01110,0b00001,0b00001,0b11110]
+        case "4": return [0b00010,0b00110,0b01010,0b10010,0b11111,0b00010,0b00010]
+        case "5": return [0b11111,0b10000,0b11110,0b00001,0b00001,0b10001,0b01110]
+        case "6": return [0b00110,0b01000,0b10000,0b11110,0b10001,0b10001,0b01110]
+        case "7": return [0b11111,0b00001,0b00010,0b00100,0b01000,0b01000,0b01000]
+        case "8": return [0b01110,0b10001,0b10001,0b01110,0b10001,0b10001,0b01110]
+        case "9": return [0b01110,0b10001,0b10001,0b01111,0b00001,0b00010,0b01100]
+        case "'", "’": return [0b00100,0b00100,0b01000,0b00000,0b00000,0b00000,0b00000]
+        case "-", "–", "—": return [0b00000,0b00000,0b00000,0b11111,0b00000,0b00000,0b00000]
+        case ".", "·": return [0b00000,0b00000,0b00000,0b00000,0b00000,0b00110,0b00110]
+        case ",": return [0b00000,0b00000,0b00000,0b00000,0b00110,0b00110,0b01100]
+        case "!": return [0b00100,0b00100,0b00100,0b00100,0b00100,0b00000,0b00100]
+        case "?": return [0b01110,0b10001,0b00001,0b00010,0b00100,0b00000,0b00100]
+        case ":": return [0b00000,0b00110,0b00110,0b00000,0b00110,0b00110,0b00000]
+        case ";": return [0b00000,0b00110,0b00110,0b00000,0b00110,0b00110,0b01100]
+        case "&": return [0b01100,0b10010,0b10100,0b01000,0b10101,0b10010,0b01101]
+        case "+": return [0b00000,0b00100,0b00100,0b11111,0b00100,0b00100,0b00000]
+        case "/": return [0b00001,0b00010,0b00010,0b00100,0b01000,0b01000,0b10000]
+        case "(", "[", "{": return [0b00010,0b00100,0b01000,0b01000,0b01000,0b00100,0b00010]
+        case ")", "]", "}": return [0b01000,0b00100,0b00010,0b00010,0b00010,0b00100,0b01000]
+        default: return [0b11111,0b10001,0b10001,0b10001,0b10001,0b10001,0b11111]
         }
     }
 
-    private func drawConstellation(_ c: Constellation, index: Int, center: CGPoint, radius: Double,
-                                   rotation: Double, alpha: Double, edgeProgress: Double, t: Double,
-                                   energy: Double, unit u: Double, env: StyleEnvironment,
-                                   ctx: inout GraphicsContext) {
-        guard alpha > 0.004, c.stars.count > 1 else { return }
-        let reduce = env.reduceMotion
-        let cr = cos(rotation), sr = sin(rotation)
-        let ySquash = 0.60
-        let accentBase = RGBA.hsv(c.hue, 0.52, 1.0).mix(env.colors.highlight, 0.28)
-        let ice = RGBA(0.62, 0.86, 1.0)
-        let rose = RGBA(1.0, 0.64, 0.84)
-        let white = RGBA(0.96, 0.98, 1.0)
-        // Faint extra field stars around the stick figure give the chart depth and complexity.
-        let fieldCount = env.lowPower ? 18 : 36
-        var fieldFaint = Path()
-        var fieldMid = Path()
-        for i in 0..<fieldCount {
-            let (a, b, d) = hash3(i, index + 1, 617, 0xC0FFEE)
-            let ang = a * 2 * .pi
-            let dist = (0.28 + 0.95 * sqrt(b)) * radius
-            let fx = center.x + cos(ang) * dist
-            let fy = center.y + sin(ang) * dist * ySquash * 0.88
-            let r = (0.42 + 1.15 * d * d) * max(u, 0.55)
-            let rect = CGRect(x: fx - r, y: fy - r, width: r * 2, height: r * 2)
-            if d > 0.66 { fieldMid.addEllipse(in: rect) } else { fieldFaint.addEllipse(in: rect) }
-        }
-        ctx.fill(fieldFaint, with: .color(ice.alpha(0.18 * alpha).color))
-        ctx.fill(fieldMid, with: .color(accentBase.mix(white, 0.35).alpha(0.32 * alpha).color))
+    private static func layoutLine(_ words: [LyricWord], canvas: CGSize, unit: Double, env: StyleEnvironment) -> [WordFigure] {
+        let W = Double(canvas.width), H = Double(canvas.height)
+        let maxW = W * 0.86
+        let maxH = H * 0.40
+        let chars = words.map { Array($0.text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) }
+        let widths = chars.map { max(0, $0.count * 6 - 1) }
+        let longest = max(widths.max() ?? 1, 1)
+        let baseCell = min(W / 32.0, H / 21.0) * max(0.75, Double(env.sizeScale))
+        var cell = max(2.0, min(baseCell, maxW / Double(longest)))
 
-        // Normalized chart coordinate -> canvas point.
-        func point(_ i: Int) -> CGPoint {
-            let s = c.stars[i]
-            let x = s.x * radius
-            let y = s.y * radius * ySquash
-            return CGPoint(x: center.x + x * cr - y * sr, y: center.y + x * sr + y * cr)
-        }
-        let points = c.stars.indices.map(point)
-
-        // Star links: progressive line drawing with a soft additive glow.
-        let edgeCount = max(c.edges.count, 1)
-        var activeEdges: [(CGPoint, CGPoint, CGFloat)] = []
-        activeEdges.reserveCapacity(c.edges.count)
-        for (ei, e) in c.edges.enumerated() {
-            guard e.a < points.count, e.b < points.count else { continue }
-            let delay = 0.12 + Double(ei) / Double(edgeCount) * 1.35
-            let q = clamp01((edgeProgress * 2.4 - delay) / 0.72)
-            guard q > 0.01 else { continue }
-            let eased = Ease.outCubic(q)
-            let a = points[e.a], b = points[e.b]
-            let tip = CGPoint(x: a.x + (b.x - a.x) * eased, y: a.y + (b.y - a.y) * eased)
-            activeEdges.append((a, tip, eased))
-        }
-        if !activeEdges.isEmpty {
-            ctx.drawLayer { glow in
-                glow.blendMode = .plusLighter
-                glow.addFilter(.blur(radius: max(2.2, 4.2 * u)))
-                for (a, b, q) in activeEdges {
-                    var path = Path(); path.move(to: a); path.addLine(to: b)
-                    glow.stroke(path, with: .color(accentBase.alpha(min(1, 0.30 * alpha * (0.78 + 0.22 * q) * (1 + 0.28 * energy))).color),
-                                style: StrokeStyle(lineWidth: max(1.7, 2.9 * u), lineCap: .round))
+        var placements: [(wordIndex: Int, row: Int, startCol: Int)] = []
+        var rowCount = 1
+        var rowWidths: [Int] = []
+        while cell >= 2.0 {
+            placements.removeAll(keepingCapacity: true)
+            rowWidths.removeAll(keepingCapacity: true)
+            let maxCols = max(1, Int(maxW / cell))
+            var row = 0
+            var col = 0
+            var widest = 0
+            for (i, wCols) in widths.enumerated() {
+                if col > 0 && col + 2 + wCols > maxCols {
+                    rowWidths.append(widest)
+                    row += 1
+                    col = 0
+                    widest = 0
                 }
+                if col > 0 { col += 2 }
+                placements.append((i, row, col))
+                col += wCols
+                widest = max(widest, col)
             }
-            for (a, b, q) in activeEdges {
-                var path = Path(); path.move(to: a); path.addLine(to: b)
-                ctx.stroke(path, with: .linearGradient(
-                    Gradient(colors: [ice.alpha(0.70 * alpha).color,
-                                      accentBase.mix(white, 0.22).alpha(min(1, (0.94 + 0.10 * energy) * alpha * q)).color]),
-                    startPoint: a, endPoint: b),
-                           style: StrokeStyle(lineWidth: max(0.78, 1.45 * u), lineCap: .round))
-                if q < 0.999, !reduce {
-                    let r = max(1.4, 2.8 * u) * sin(q * .pi)
-                    ctx.fill(Path(ellipseIn: CGRect(x: b.x - r, y: b.y - r, width: r * 2, height: r * 2)),
-                             with: .color(white.alpha(0.90 * alpha).color))
-                }
-            }
+            rowWidths.append(widest)
+            rowCount = row + 1
+            let totalH = Double(rowCount) * 8.0 * cell - cell
+            let totalW = Double(rowWidths.max() ?? 1) * cell
+            if rowCount <= 3, totalH <= maxH, totalW <= maxW + 0.5 { break }
+            cell *= 0.92
         }
 
-        // Stars: real magnitude drives size, halo and cross flare. Brighter stars sparkle with
-        // the current lyric energy so the atlas stays alive while words are sung.
-        for (si, star) in c.stars.enumerated() {
-            let pt = points[si]
-            let bright = pow(1 - min(max(star.mag, 0), 1), 1.55)
-            let seed = Double(si) * 1.618 + Double(index) * 2.37
-            let tw = reduce ? 0.86 : 0.78 + 0.22 * sin(t * (1.2 + 0.9 * bright) + seed * 5.1)
-            let lit = smoothstep(0.12 + Double(si) / Double(max(c.stars.count, 1)) * 0.75, 1.2, edgeProgress * 2.4)
-            let appear = 0.28 + 0.72 * lit
-            let r = (0.95 + 4.3 * bright) * max(u, 0.72) * (0.78 + 0.34 * tw) * (0.80 + 0.22 * appear)
-            let tint = ice.mix(rose, bright > 0.55 ? 0.24 : 0.10).mix(accentBase, 0.32)
-            let a = alpha * appear * (0.72 + 0.28 * bright) * (1 + 0.16 * energy)
-            let haloR = r * (4.4 + 3.6 * bright + 1.8 * energy)
-            ctx.fill(Path(ellipseIn: CGRect(x: pt.x - haloR, y: pt.y - haloR, width: haloR * 2, height: haloR * 2)),
-                     with: .radialGradient(Gradient(colors: [tint.alpha(0.34 * a).color,
-                                                             accentBase.alpha(0.12 * a).color, .clear]),
-                                           center: pt, startRadius: 0, endRadius: haloR))
-            let core = Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
-            ctx.fill(core, with: .color(white.mix(tint, 0.20 + 0.15 * (1 - bright)).alpha(min(1, a * 1.15)).color))
-            if bright > 0.42 {
-                // Four-point diffraction flare, longest on the brightest stars (Vega, Rigel, Sirius-like).
-                let arm = r * (3.0 + 4.6 * bright + 1.5 * energy * (0.4 + 0.6 * tw))
-                var cross = Path()
-                cross.move(to: CGPoint(x: pt.x - arm, y: pt.y)); cross.addLine(to: CGPoint(x: pt.x + arm, y: pt.y))
-                cross.move(to: CGPoint(x: pt.x, y: pt.y - arm)); cross.addLine(to: CGPoint(x: pt.x, y: pt.y + arm))
-                ctx.stroke(cross, with: .linearGradient(
-                    Gradient(colors: [.clear, white.mix(tint, 0.25).alpha(0.58 * a).color, .clear]),
-                    startPoint: CGPoint(x: pt.x - arm, y: pt.y), endPoint: CGPoint(x: pt.x + arm, y: pt.y)),
-                           style: StrokeStyle(lineWidth: max(0.55, 0.95 * u), lineCap: .round))
-                var vertical = Path()
-                vertical.move(to: CGPoint(x: pt.x, y: pt.y - arm * 0.82)); vertical.addLine(to: CGPoint(x: pt.x, y: pt.y + arm * 0.82))
-                ctx.stroke(vertical, with: .linearGradient(
-                    Gradient(colors: [.clear, white.mix(tint, 0.30).alpha(0.48 * a).color, .clear]),
-                    startPoint: CGPoint(x: pt.x, y: pt.y - arm * 0.82), endPoint: CGPoint(x: pt.x, y: pt.y + arm * 0.82)),
-                           style: StrokeStyle(lineWidth: max(0.5, 0.82 * u), lineCap: .round))
-            }
-        }
-    }
+        let rowHeight = 8.0 * cell
+        let blockH = Double(rowCount) * rowHeight - cell
+        let topLimit = env.topInset + 18 + blockH / 2
+        // Words sit at the lower tip/end of the real constellation hanging above them.
+        let desiredY = Double(env.topInset) + (H - Double(env.topInset)) * 0.72
+        let centerY = min(max(desiredY, topLimit), max(topLimit, H - 18 - blockH / 2))
+        var figures: [WordFigure] = []
+        for placement in placements {
+            let i = placement.wordIndex
+            let wordChars = chars[i]
+            guard !wordChars.isEmpty else { continue }
+            let colWidth = widths[i]
+            let rowWidth = rowWidths[min(placement.row, max(rowWidths.count - 1, 0))]
+            let rowLeft = W / 2 - Double(rowWidth) * cell / 2
+            let originX = rowLeft + Double(placement.startCol) * cell
+            let originY = centerY + (Double(placement.row) - Double(rowCount - 1) / 2) * rowHeight - 3.5 * cell
 
-    // MARK: - Lyrics
-
-    private func drawLyrics(_ p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
-        guard !p.layout.lines.isEmpty else { return }
-        let layout = p.layout
-        let W = Double(env.canvas.width), H = Double(env.canvas.height)
-        let top = Double(env.topInset)
-        let availH = max(H - top, 1)
-        let u = layout.unit
-        let fs = layout.fontSize
-        let white = RGBA(1, 1, 1)
-        let ice = RGBA(0.64, 0.86, 1.0)
-        let accent = env.colors.highlight.mix(ice, 0.42)
-        let textInk = env.colors.text.mix(white, 0.30)
-        let dimInk = env.colors.secondary.mix(ice, 0.30).mix(env.colors.text, 0.28)
-        let cy = top + availH * (env.surface == .fullScreen ? 0.72 : 0.68)
-        let visible = layout.onStage(t, enter: Self.appearLead, exit: Self.exitTail)
-        guard !visible.isEmpty else { return }
-
-        // A soft dark pool behind the lyric block keeps normal typography crisp over the atlas.
-        let scrimR = min(W * 0.44, max(280 * u, fs * 6.0))
-        let blockCenter = CGPoint(x: W * 0.5, y: cy)
-        ctx.drawLayer { l in
-            l.addFilter(.blur(radius: max(16, 30 * u)))
-            l.fill(Path(ellipseIn: CGRect(x: blockCenter.x - scrimR, y: blockCenter.y - scrimR * 0.46,
-                                          width: scrimR * 2, height: scrimR * 0.92)),
-                    with: .color(RGBA(0.008, 0.014, 0.030, 0.48).color))
-        }
-
-        var glows: [(Path, Double, Double, Double)] = []   // glyphs, clip edge, left, amount
-        for s in visible {
-            let alpha = s.presence
-            guard alpha > 0.002 else { continue }
-            let rise = s.shift(layout.lineHeight * 0.92)
-            for (wi, w) in s.line.words.enumerated() {
-                var o = layout.origin(s.line, w, cx: W * 0.5, cy: cy)
-                o.y += rise
-                let glyphs = layout.glyphs(s.line, wi, at: o)
-                guard !glyphs.isEmpty else { continue }
-                let age = t - w.start
-                let on = smoothstep(-0.07, 0.16, age)
-                let active = smoothstep(-0.06, 0.10, age) *
-                    (1 - smoothstep(max(w.end, w.start + 0.16) - 0.05, max(w.end, w.start + 0.16) + 0.24, t))
-
-                // Contact shadow below the glyphs, then karaoke wipe from pale star-blue to white.
-                ctx.fill(glyphs.offsetBy(dx: 0, dy: fs * 0.045),
-                         with: .color(.black.opacity(0.52 * alpha)))
-                let unlit = dimInk.alpha(alpha * (0.62 + 0.20 * (1 - on)))
-                let litCol = textInk.mix(accent, 0.12 + 0.28 * active).mix(white, 0.22 + 0.20 * active)
-                let progress = on > 0.001 ? w.progress(at: t) : 0
-                FX.wipe(&ctx, glyphs, x: o.x, width: w.width, progress: progress,
-                        unlit: unlit, lit: litCol.alpha(alpha), feather: max(4, 8.5 * u))
-                if on > 0.01 {
-                    // A thin bright rim on the lit word keeps the letter edges clean over star glow.
-                    ctx.stroke(glyphs, with: .color(accent.mix(white, 0.35).alpha(0.22 * on * alpha).color),
-                               style: StrokeStyle(lineWidth: max(0.65, 0.95 * u), lineJoin: .round))
-                    let g = on * (0.24 + 0.76 * exp(-max(age, 0) / 0.55)) * alpha
-                    if g > 0.01 {
-                        let feather = max(4, 8.5 * u)
-                        let edge = o.x - feather + (w.width + feather * 2) * progress
-                        glows.append((glyphs, edge, o.x, g))
+            // Build a local cell map so links connect neighbouring lit stars inside each character.
+            var cells: [Int: (cg: CGPoint, row: Int, col: Int)] = [:]
+            var globalCol = 0
+            for ch in wordChars {
+                let bitmap = glyph(ch)
+                if ch != " " {
+                    for (r, bits) in bitmap.enumerated() {
+                        for c in 0..<5 where (bits & (1 << (4 - c))) != 0 {
+                            let key = r * 1000 + globalCol + c
+                            cells[key] = (CGPoint(x: originX + Double(globalCol + c) * cell,
+                                                  y: originY + Double(r) * cell), r, globalCol + c)
+                        }
                     }
                 }
+                globalCol += 6
             }
-        }
-        // One bloom for every lit word, in the atlas accent colour.
-        if !glows.isEmpty {
-            ctx.drawLayer { l in
-                l.blendMode = .plusLighter
-                l.addFilter(.blur(radius: fs * 0.20))
-                for (path, edge, x0, g) in glows {
-                    var c = l
-                    c.clip(to: Path(CGRect(x: x0 - 50, y: -1e5, width: max(1, edge - x0 + 50), height: 2e5)))
-                    c.fill(path, with: .color(accent.mix(ice, 0.35).alpha(0.42 * g).color))
+            let orderedKeys = cells.keys.sorted()
+            var indexOf: [Int: Int] = [:]
+            for (idx, key) in orderedKeys.enumerated() { indexOf[key] = idx }
+            var edgeSet: Set<Int> = []
+            var edges: [Edge] = []
+            var degrees = Array(repeating: 0, count: orderedKeys.count)
+            let directions = [(1, 0), (0, 1), (1, 1), (1, -1)]
+            for key in orderedKeys {
+                guard let cellInfo = cells[key], let aIndex = indexOf[key] else { continue }
+                for (dc, dr) in directions {
+                    let nKey = (cellInfo.row + dr) * 1000 + cellInfo.col + dc
+                    guard let bIndex = indexOf[nKey] else { continue }
+                    let lo = min(aIndex, bIndex), hi = max(aIndex, bIndex)
+                    let edgeKey = lo * 10_000 + hi
+                    guard !edgeSet.contains(edgeKey) else { continue }
+                    edgeSet.insert(edgeKey)
+                    let delay = Double(cellInfo.col + dc) / Double(max(colWidth, 1)) * 0.24
+                    edges.append(Edge(a: aIndex, b: bIndex, delay: delay))
+                    degrees[aIndex] += 1
+                    degrees[bIndex] += 1
                 }
             }
+            var nodes: [Node] = []
+            for (idx, key) in orderedKeys.enumerated() {
+                guard let info = cells[key] else { continue }
+                let deg = degrees[idx]
+                let seed = Double((key &* 73 &+ i &* 17 &+ placement.row &* 31) % 997) / 997.0
+                nodes.append(Node(base: info.cg, seed: seed, degree: deg, isJunction: deg != 2))
+            }
+            let wordWidth = Double(colWidth) * cell
+            let wordCenter = CGPoint(x: originX + (wordWidth - cell) / 2, y: originY + 3 * cell)
+            figures.append(WordFigure(
+                word: words[i],
+                center: wordCenter,
+                cell: cell,
+                cols: colWidth,
+                rows: 7,
+                nodes: nodes,
+                edges: edges,
+                width: wordWidth,
+                height: 7 * cell
+            ))
         }
+        return figures
     }
 
-    // MARK: - Static sky plates
+    // MARK: Static sky plates
 
     private static func rasterize(size: CGSize, _ draw: (CGContext) -> Void) -> CGImage? {
         guard size.width > 1, size.height > 1,
@@ -763,6 +604,536 @@ struct ConstellationStyle: LyricStyle {
                 cg.addPath(arm.cgPath)
                 cg.fillPath()
             }
+        }
+    }
+
+    // MARK: View
+
+    @MainActor
+    func view(_ p: Prepared, at t: Double, env: StyleEnvironment) -> some View {
+        ZStack {
+            if let nebula = p.nebula {
+                Image(decorative: nebula, scale: 1).resizable().interpolation(.high).opacity(0.92)
+            }
+            Canvas { ctx, _ in
+                drawSky(p, t: t, env: env, ctx: &ctx)
+                drawConstellationCycle(p, t: t, env: env, ctx: &ctx)
+                let current = PhoneKit.lastIndex(p.starts, atOrBefore: t)
+                if current > 0 { draw(p.figures[current - 1], p: p, t: t, env: env, ctx: &ctx) }
+                if current >= 0 { draw(p.figures[current], p: p, t: t, env: env, ctx: &ctx) }
+                if let rest = p.rests.first(where: { t >= $0.from && t < $0.to }) {
+                    drawRest(t: t, since: rest.from, until: rest.to, p: p, env: env, ctx: &ctx)
+                }
+            }
+        }
+        .clipped()
+    }
+
+    func demand(_ p: Prepared, at t: Double, env: StyleEnvironment) -> FrameDemand {
+        p.schedule.demand(at: t)
+    }
+
+    // MARK: Drawing
+
+    private func drawSky(_ p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
+        let W = Double(env.canvas.width), H = Double(env.canvas.height)
+        let u = p.unit
+        let ice = RGBA(0.62, 0.85, 1.0)
+        let rose = RGBA(1.0, 0.60, 0.82).mix(env.colors.highlight, 0.25)
+        let white = RGBA(0.94, 0.98, 1.0)
+        let reduce = env.reduceMotion
+        let shift = reduce ? 0 : min(t, 3600)
+
+        // Deep-space vignette and a faint blue-hot core behind the lyric constellation.
+        let core = CGPoint(x: W * 0.5, y: H * 0.48)
+        let coreR = min(W, H) * 0.46
+        ctx.fill(Path(ellipseIn: CGRect(x: core.x - coreR, y: core.y - coreR, width: coreR * 2, height: coreR * 2)),
+                 with: .radialGradient(Gradient(colors: [rose.alpha(0.075).color, ice.alpha(0.03).color, .clear]),
+                                       center: core, startRadius: 0, endRadius: coreR))
+
+        if let galaxy = p.galaxyPlate {
+            let gx = reduce ? 0 : 3.2 * sin(shift * 0.06 + 2.1) * u
+            let gy = reduce ? 0 : 2.2 * cos(shift * 0.05 + 1.4) * u
+            ctx.draw(Image(decorative: galaxy, scale: 1), in: CGRect(x: gx, y: gy, width: W, height: H))
+        }
+        if let dust = p.dustPlate {
+            let dx = reduce ? 0 : 2.1 * sin(shift * 0.075) * u
+            let dy = reduce ? 0 : 1.4 * cos(shift * 0.063) * u
+            ctx.draw(Image(decorative: dust, scale: 1), in: CGRect(x: dx, y: dy, width: W, height: H))
+        }
+
+        // Subtle astrolabe rings: an old star-chart instrument behind the words.
+        if !env.lowPower {
+            ctx.drawLayer { layer in
+                layer.translateBy(x: core.x, y: core.y)
+                layer.rotate(by: .radians(reduce ? -0.18 : -0.18 + 0.018 * sin(shift * 0.07)))
+                let r1 = min(W, H) * 0.33
+                let r2 = min(W, H) * 0.44
+                layer.stroke(Path(ellipseIn: CGRect(x: -r1, y: -r1 * 0.78, width: r1 * 2, height: r1 * 1.56)),
+                             with: .color(ice.alpha(0.105).color),
+                             style: StrokeStyle(lineWidth: max(0.6, u * 0.65), dash: [u * 1.2, u * 7.5]))
+                layer.stroke(Path(ellipseIn: CGRect(x: -r2, y: -r2 * 0.94, width: r2 * 2, height: r2 * 1.88)),
+                             with: .color(rose.alpha(0.075).color),
+                             style: StrokeStyle(lineWidth: max(0.5, u * 0.55), dash: [u * 0.7, u * 11.0]))
+                for k in 0..<12 {
+                    let a = Double(k) * .pi / 6
+                    let inner = r1 * 0.99, outer = r1 * (k % 3 == 0 ? 1.055 : 1.025)
+                    var tick = Path()
+                    tick.move(to: CGPoint(x: cos(a) * inner, y: sin(a) * inner * 0.78))
+                    tick.addLine(to: CGPoint(x: cos(a) * outer, y: sin(a) * outer * 0.78))
+                    layer.stroke(tick, with: .color(ice.alpha(k % 3 == 0 ? 0.24 : 0.12).color),
+                                 lineWidth: max(0.6, u * 0.7))
+                }
+            }
+        }
+
+        // Parallax star fields: three depth planes drift at different speeds and twinkle independently.
+        ctx.drawLayer { layer in
+            layer.blendMode = .plusLighter
+            for star in p.stars {
+                let driftX = reduce ? 0 : sin(shift * 0.045 + star.depth * 2.2) * (2.5 + 6.5 * star.depth) * u
+                let driftY = reduce ? 0 : cos(shift * 0.038 + star.depth * 1.7) * (1.5 + 4.0 * star.depth) * u
+                let x = (star.x + driftX).truncatingRemainder(dividingBy: max(W, 1))
+                let y = (star.y + driftY).truncatingRemainder(dividingBy: max(H, 1))
+                let px = x < 0 ? x + W : x
+                let py = y < 0 ? y + H : y
+                let tw = reduce ? 0.68 : 0.55 + 0.45 * pow(max(0, sin(shift * (0.72 + 1.1 * star.tint) + star.phase)), 2.3)
+                let tint = ice.mix(rose, star.tint)
+                let alpha = (0.34 + 0.56 * (1 - star.depth)) * tw
+                let r = star.r * (0.8 + 0.35 * tw)
+                layer.fill(Path(ellipseIn: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2)),
+                           with: .color(white.mix(tint, 0.34).alpha(alpha).color))
+                if star.glint || (star.depth < 0.24 && r > 0.75) {
+                    let glow = r * (4.2 + 2.6 * tw)
+                    layer.fill(Path(ellipseIn: CGRect(x: px - glow, y: py - glow, width: glow * 2, height: glow * 2)),
+                               with: .radialGradient(Gradient(colors: [tint.alpha(0.34 * tw).color, .clear]),
+                                                     center: CGPoint(x: px, y: py), startRadius: 0, endRadius: glow))
+                }
+                if star.glint, tw > 0.62 {
+                    let arm = r * (4.0 + 2.2 * tw)
+                    var cross = Path()
+                    cross.move(to: CGPoint(x: px - arm, y: py)); cross.addLine(to: CGPoint(x: px + arm, y: py))
+                    cross.move(to: CGPoint(x: px, y: py - arm)); cross.addLine(to: CGPoint(x: px, y: py + arm))
+                    layer.stroke(cross, with: .color(tint.alpha(0.30 * tw).color),
+                                 style: StrokeStyle(lineWidth: max(0.45, r * 0.35), lineCap: .round))
+                }
+            }
+        }
+
+        // Shooting stars, each with a bright head and a soft split tail.
+        for meteor in p.meteors where meteor.time <= t && t < meteor.time + 1.2 {
+            let age = clamp01((t - meteor.time) / 1.2)
+            let head = CGPoint(x: meteor.start.x + meteor.drift.x * age,
+                               y: meteor.start.y + meteor.drift.y * age)
+            let tail = CGPoint(x: meteor.start.x + meteor.drift.x * max(0, age - 0.34),
+                               y: meteor.start.y + meteor.drift.y * max(0, age - 0.34))
+            let fade = sin(.pi * age)
+            var path = Path()
+            path.move(to: tail)
+            path.addLine(to: head)
+            ctx.stroke(path,
+                       with: .linearGradient(Gradient(colors: [.clear, ice.alpha(0.72 * fade).color, white.alpha(0.95 * fade).color]),
+                                             startPoint: tail, endPoint: head),
+                       style: StrokeStyle(lineWidth: max(1.2, 2.0 * u * meteor.weight), lineCap: .round))
+            let glowR = max(3, 10 * u * meteor.weight)
+            ctx.fill(Path(ellipseIn: CGRect(x: head.x - glowR, y: head.y - glowR, width: glowR * 2, height: glowR * 2)),
+                     with: .radialGradient(Gradient(colors: [white.alpha(0.86 * fade).color, ice.alpha(0.2 * fade).color, .clear]),
+                                           center: head, startRadius: 0, endRadius: glowR))
+        }
+    }
+
+    private func draw(_ f: Figure, p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
+        let appear = smoothstep(f.start - Self.appearLead, f.start + 0.32, t)
+        let gone = clamp01((t - f.end) / Self.leave)
+        guard appear > 0, gone < 1 else { return }
+        let fade = (1 - gone) * (1 - gone)
+        let eased = Ease.inOutCubic(gone)
+        let dx = f.drift.dx * eased, dy = f.drift.dy * eased
+        let ice = RGBA(0.55, 0.82, 1.0)
+        let accent = env.colors.highlight.mix(ice, 0.38)
+        let white = RGBA(1, 1, 1)
+
+        for (wi, wf) in f.words.enumerated() {
+            let age = t - wf.word.start
+            let nextStart = wi + 1 < f.words.count ? min(f.words[wi + 1].word.start, f.end) : f.end
+            let ignite = smoothstep(-0.18, 0.26, age)
+            let scatter = 1 - Ease.outCubic(clamp01((age + 0.22) / 0.52))
+            let cur = smoothstep(-0.06, 0.10, age) * (1 - smoothstep(nextStart - 0.06, nextStart + 0.12, t))
+            let flare = max(0, (exp(-max(age, 0) * 4.6) - Self.flareFloor) / (1 - Self.flareFloor))
+            let cell = wf.cell
+            let wordAppear = appear * (0.30 + 0.70 * ignite)
+            guard wordAppear > 0.004 else { continue }
+
+            // Pop: the constellation-word grows from small to a springy overshoot on ignition,
+            // then stays larger and largest on the word currently being sung.
+            let spring = env.reduceMotion ? 1.0 : Ease.spring(age + 0.10, response: 0.40, damping: 0.56)
+            let popScale = env.reduceMotion
+                ? (1.0 + 0.05 * cur)
+                : min(1.34, max(0.42, 0.56 + 0.48 * spring) * (1 + 0.12 * cur + 0.10 * flare))
+            let centerX = wf.center.x + dx
+            let centerY = wf.center.y + dy
+
+            func nodePoint(_ n: Int) -> CGPoint {
+                let node = wf.nodes[n]
+                let angle = node.seed * .pi * 2 + Double(wi) * 0.71
+                let float = (0.55 + 0.8 * sin(t * 0.55 + node.seed * 12.0)) * scatter * cell * 2.4
+                let lx = node.base.x + cos(angle) * float - wf.center.x
+                let ly = node.base.y + sin(angle) * float * 0.72 - wf.center.y
+                return CGPoint(x: centerX + lx * popScale, y: centerY + ly * popScale)
+            }
+
+            // Links: each segment grows from its first star once the word has ignited.
+            if !wf.edges.isEmpty {
+                var activeEdges: [Edge] = []
+                for edge in wf.edges {
+                    let q = clamp01((t - (wf.word.start + 0.05 + edge.delay)) / 0.34)
+                    if q > 0 { activeEdges.append(edge) }
+                }
+                if !activeEdges.isEmpty {
+                    ctx.drawLayer { glow in
+                        glow.blendMode = .plusLighter
+                        glow.addFilter(.blur(radius: max(1.6, cell * 0.30)))
+                        for edge in activeEdges {
+                            let a = nodePoint(edge.a), b = nodePoint(edge.b)
+                            let q = Ease.outCubic(clamp01((t - (wf.word.start + 0.05 + edge.delay)) / 0.34))
+                            let tip = CGPoint(x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q)
+                            var path = Path(); path.move(to: a); path.addLine(to: tip)
+                            glow.stroke(path, with: .color(accent.alpha(0.32 * wordAppear * fade * (0.55 + 0.45 * cur)).color),
+                                        style: StrokeStyle(lineWidth: max(1.0, cell * 0.24), lineCap: .round))
+                        }
+                    }
+                    for edge in activeEdges {
+                        let a = nodePoint(edge.a), b = nodePoint(edge.b)
+                        let q = Ease.outCubic(clamp01((t - (wf.word.start + 0.05 + edge.delay)) / 0.34))
+                        let tip = CGPoint(x: a.x + (b.x - a.x) * q, y: a.y + (b.y - a.y) * q)
+                        var path = Path(); path.move(to: a); path.addLine(to: tip)
+                        ctx.stroke(path,
+                                   with: .linearGradient(Gradient(colors: [ice.alpha(0.55 * wordAppear * fade).color,
+                                                                           accent.alpha((0.72 + 0.24 * cur) * wordAppear * fade).color]),
+                                                         startPoint: a, endPoint: tip),
+                                   style: StrokeStyle(lineWidth: max(0.62, cell * 0.105), lineCap: .round))
+                        if q < 1, !env.reduceMotion {
+                            let r = max(1.2, cell * 0.22 * sin(q * .pi))
+                            ctx.fill(Path(ellipseIn: CGRect(x: tip.x - r, y: tip.y - r, width: r * 2, height: r * 2)),
+                                     with: .color(white.alpha(0.85 * sin(q * .pi) * fade).color))
+                        }
+                    }
+                }
+            }
+
+            // Stars: junctions flare bigger, the active word glows with a warm halo.
+            for (ni, node) in wf.nodes.enumerated() {
+                let c = nodePoint(ni)
+                let delay = Double((node.base.x - wf.center.x) / max(wf.width, 1) + 0.5) * 0.16
+                let lit = smoothstep(-0.14 + delay, 0.20 + delay, age)
+                let twinkle = env.reduceMotion ? 0.86 : 0.80 + 0.20 * sin(t * 1.9 + node.seed * 9.0 + Double(wi))
+                let junction = node.isJunction
+                let baseR = (junction ? 0.185 : 0.112) * cell * popScale * (0.84 + 0.22 * (node.seed - 0.5) * 2)
+                let r = baseR * (0.72 + 0.46 * lit) * (0.90 + 0.28 * cur) * twinkle
+                let tint = env.colors.text.mix(accent, 0.35 + 0.4 * cur).mix(white, 0.25)
+                let alpha = wordAppear * fade * (0.52 + 0.48 * lit)
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
+                         with: .color(tint.alpha(min(1, alpha)).color))
+                let glowR = r * (3.0 + 2.2 * lit + 1.4 * cur + 1.6 * flare)
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - glowR, y: c.y - glowR, width: glowR * 2, height: glowR * 2)),
+                         with: .radialGradient(Gradient(colors: [accent.alpha(0.40 * alpha * (0.55 + 0.45 * cur)).color,
+                                                                  ice.alpha(0.10 * alpha).color, .clear]),
+                                               center: c, startRadius: 0, endRadius: glowR))
+                if junction || (cur > 0.25 && ni % 3 == 0) {
+                    let arm = max(2.2, r * (2.6 + 2.8 * flare + 1.2 * cur))
+                    var cross = Path()
+                    cross.move(to: CGPoint(x: c.x - arm, y: c.y)); cross.addLine(to: CGPoint(x: c.x + arm, y: c.y))
+                    cross.move(to: CGPoint(x: c.x, y: c.y - arm)); cross.addLine(to: CGPoint(x: c.x, y: c.y + arm))
+                    ctx.stroke(cross, with: .color(tint.alpha(0.58 * alpha).color),
+                               style: StrokeStyle(lineWidth: max(0.5, cell * 0.055), lineCap: .round))
+                }
+            }
+
+            // Active word: an astrolabe orbit around the word plus a nova ring at its centre.
+            if cur > 0.01 && !env.reduceMotion {
+                let orbit = max(wf.width * 0.62, wf.height * 0.72) * popScale
+                ctx.drawLayer { layer in
+                    layer.translateBy(x: centerX, y: centerY)
+                    layer.rotate(by: .radians(-0.24 + 0.07 * sin(t * 0.8 + Double(wi))))
+                    layer.stroke(Path(ellipseIn: CGRect(x: -orbit, y: -orbit * 0.46, width: orbit * 2, height: orbit * 0.92)),
+                                 with: .color(accent.alpha(cur * fade * 0.34).color),
+                                 style: StrokeStyle(lineWidth: max(0.6, cell * 0.10), dash: [cell * 0.8, cell * 1.7]))
+                    for k in 0..<2 {
+                        let angle = t * (k == 0 ? 0.82 : -0.58) + Double(wi * 2 + k) * 2.1
+                        let q = CGPoint(x: cos(angle) * orbit * 1.24, y: sin(angle) * orbit * 0.46)
+                        let dotR = max(1.2, cell * 0.24)
+                        layer.fill(Path(ellipseIn: CGRect(x: q.x - dotR, y: q.y - dotR, width: dotR * 2, height: dotR * 2)),
+                                   with: .color(white.mix(ice, 0.35).alpha(cur * fade * 0.94).color))
+                    }
+                }
+                let novaR = max(wf.width, wf.height) * (0.42 + 0.30 * flare) * popScale
+                ctx.drawLayer { layer in
+                    layer.translateBy(x: centerX, y: centerY)
+                    layer.rotate(by: .radians(0.22))
+                    layer.stroke(Path(ellipseIn: CGRect(x: -novaR, y: -novaR * 0.54, width: novaR * 2, height: novaR * 1.08)),
+                                 with: .conicGradient(Gradient(colors: [.clear, ice.alpha(0.60 * cur * fade).color, .clear,
+                                                                         accent.alpha(0.72 * cur * fade).color, .clear]),
+                                                      center: .zero, angle: .radians(t * 0.35)),
+                                 lineWidth: max(1.0, cell * 0.16))
+                }
+            }
+
+            // Ignition sparks scatter outward from the word's alpha star when it is sung.
+            if !env.reduceMotion, age >= 0, age < Self.flare {
+                let a = clamp01(age / Self.flare)
+                let decay = (1 - a) * (1 - a) * fade
+                let reach = Ease.outCubic(a) * max(wf.width * 0.62, wf.height * 1.2) * popScale
+                for k in 0..<18 {
+                    let phase = Double(k) * 2.399963 + Double(wi) * 1.3
+                    let speed = 0.55 + 0.45 * abs(sin(Double(k) * 1.7 + Double(wi)))
+                    let rr = reach * speed
+                    let p0 = CGPoint(x: centerX + cos(phase) * rr,
+                                     y: centerY + sin(phase) * rr * 0.72)
+                    let pr = (k % 4 == 0 ? 0.18 : 0.085) * cell
+                    ctx.fill(Path(ellipseIn: CGRect(x: p0.x - pr, y: p0.y - pr, width: pr * 2, height: pr * 2)),
+                             with: .color(white.mix(accent, 0.36).alpha(decay).color))
+                }
+            }
+        }
+    }
+
+
+    // MARK: - Real constellations above the words
+
+    private func drawConstellationCycle(_ p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
+        let W = Double(env.canvas.width), H = Double(env.canvas.height)
+        let top = Double(env.topInset)
+        let availH = max(H - top, 1)
+        let u = p.unit
+        let count = Self.catalog.count
+        guard count > 0 else { return }
+
+        let period = Self.cyclePeriod
+        let raw = max(t, 0) / period
+        let index = ((Int(floor(raw)) % count) + count) % count
+        let local = (raw - floor(raw)) * period
+        let previousIndex = ((index - 1) % count + count) % count
+        let cross = env.reduceMotion ? 1.0 : smoothstep(0.0, 1.05, local)
+        let energy = env.reduceMotion ? 0.0 : 0.55 + 0.45 * sin(t * 2.2)
+
+        let center = CGPoint(x: W * 0.5, y: top + availH * 0.29)
+        let radius = min(W * 0.36, availH * 0.28)
+        let baseRot = -0.16 + 0.025 * sin(t * 0.06)
+
+        // Departing figure fades while the incoming one traces in on top.
+        if cross < 0.999 {
+            drawRealConstellation(Self.catalog[previousIndex], index: previousIndex, center: center,
+                                  radius: radius, rotation: baseRot - 0.04 - cross * 0.03,
+                                  alpha: (1 - cross) * 0.82, edgeProgress: 1, t: t,
+                                  energy: energy, unit: u, env: env, ctx: &ctx)
+        }
+        let edgeDraw = smoothstep(0.12, 2.3, local)
+        drawRealConstellation(Self.catalog[index], index: index, center: center,
+                              radius: radius, rotation: baseRot + (1 - cross) * 0.04,
+                              alpha: cross, edgeProgress: edgeDraw, t: t,
+                              energy: energy, unit: u, env: env, ctx: &ctx)
+
+        // Terminal star: the lowest star of the current figure. A bright star-thread runs
+        // from that end of the constellation down to the lyric words below.
+        guard cross > 0.01 else { return }
+        let c = Self.catalog[index]
+        guard c.stars.count > 1 else { return }
+        let cr = cos(baseRot), sr = sin(baseRot)
+        let squash = 0.60
+        var terminal = CGPoint(x: center.x, y: center.y)
+        var bestY = -Double.infinity
+        for star in c.stars {
+            let x = star.x * radius
+            let y = star.y * radius * squash
+            let pt = CGPoint(x: center.x + x * cr - y * sr, y: center.y + x * sr + y * cr)
+            if Double(pt.y) > bestY { bestY = Double(pt.y); terminal = pt }
+        }
+        // End the star-thread just above the actual words of the line being sung.
+        let current = PhoneKit.lastIndex(p.starts, atOrBefore: t)
+        var wordTop: Double?
+        if current >= 0, p.figures.indices.contains(current) {
+            for wf in p.figures[current].words {
+                for node in wf.nodes {
+                    wordTop = min(wordTop ?? .infinity, Double(node.base.y) - 5 * u)
+                }
+            }
+        }
+        let lyricY = top + availH * 0.72
+        let targetY = max(Double(terminal.y) + 24 * u, min((wordTop ?? (lyricY - 54 * u)) - 8 * u, H - 12 * u))
+        let target = CGPoint(x: W * 0.5, y: targetY)
+        let accent = env.colors.highlight.mix(RGBA(0.62, 0.86, 1.0), 0.40)
+        let white = RGBA(0.96, 0.98, 1.0)
+        let mid = CGPoint(x: (terminal.x + target.x) * 0.5 + 12 * u * sin(t * 0.7),
+                          y: (terminal.y + target.y) * 0.5)
+        var thread = Path()
+        thread.move(to: terminal)
+        thread.addQuadCurve(to: target, control: mid)
+        ctx.drawLayer { layer in
+            layer.blendMode = .plusLighter
+            layer.addFilter(.blur(radius: max(2.0, 4.0 * u)))
+            layer.stroke(thread, with: .color(accent.alpha(0.32 * cross).color),
+                         style: StrokeStyle(lineWidth: max(1.6, 2.6 * u), lineCap: .round))
+        }
+        ctx.stroke(thread, with: .linearGradient(
+            Gradient(colors: [white.alpha(0.78 * cross).color, accent.alpha(0.60 * cross).color]),
+            startPoint: terminal, endPoint: target),
+                   style: StrokeStyle(lineWidth: max(0.8, 1.35 * u), lineCap: .round, dash: [u * 3.0, u * 5.0]))
+        if !env.reduceMotion {
+            let bead = clamp01((t * 0.24).truncatingRemainder(dividingBy: 1))
+            let inv = 1 - bead
+            let bx = inv * inv * terminal.x + 2 * inv * bead * mid.x + bead * bead * target.x
+            let by = inv * inv * terminal.y + 2 * inv * bead * mid.y + bead * bead * target.y
+            let br = max(1.8, 3.0 * u)
+            ctx.fill(Path(ellipseIn: CGRect(x: bx - br, y: by - br, width: br * 2, height: br * 2)),
+                     with: .radialGradient(Gradient(colors: [white.alpha(0.95 * cross).color, accent.alpha(0.35 * cross).color, .clear]),
+                                           center: CGPoint(x: bx, y: by), startRadius: 0, endRadius: br * 2.4))
+        }
+        let tipR = max(1.6, 2.6 * u)
+        ctx.fill(Path(ellipseIn: CGRect(x: target.x - tipR, y: target.y - tipR, width: tipR * 2, height: tipR * 2)),
+                 with: .color(white.alpha(0.85 * cross).color))
+
+        // Atlas label: real constellation name and meaning.
+        let labelAlpha = 0.86 * cross
+        let accentText = env.colors.highlight.mix(RGBA(0.62, 0.86, 1.0), 0.48)
+        let labelY = top + max(16 * u, 12) + 6 * u
+        let nameFont = LabelKit.font(size: max(9.5, 12.4 * u), weight: .semibold, design: .monospaced)
+        LabelKit.draw(&ctx, "\(c.name)  ·  \(c.subtitle)", font: nameFont, tracking: 2.0 * u,
+                      color: RGBA(0.90, 0.95, 1.0, labelAlpha), at: CGPoint(x: W * 0.5, y: labelY), anchor: .center)
+        let subFont = LabelKit.font(size: max(7, 8.6 * u), weight: .medium, design: .monospaced)
+        LabelKit.draw(&ctx, String(format: "%02d / %02d", index + 1, count), font: subFont, tracking: 1.5 * u,
+                      color: accentText.alpha(labelAlpha * 0.76), at: CGPoint(x: W * 0.5, y: labelY + 14 * u), anchor: .center)
+    }
+
+    private func drawRealConstellation(_ c: Constellation, index: Int, center: CGPoint, radius: Double,
+                                       rotation: Double, alpha: Double, edgeProgress: Double, t: Double,
+                                       energy: Double, unit u: Double, env: StyleEnvironment,
+                                       ctx: inout GraphicsContext) {
+        guard alpha > 0.004, c.stars.count > 1 else { return }
+        let reduce = env.reduceMotion
+        let cr = cos(rotation), sr = sin(rotation)
+        let ySquash = 0.60
+        let accentBase = RGBA.hsv(c.hue, 0.52, 1.0).mix(env.colors.highlight, 0.34)
+        let ice = RGBA(0.62, 0.86, 1.0)
+        let white = RGBA(0.96, 0.98, 1.0)
+        let fieldCount = env.lowPower ? 10 : 20
+        var fieldFaint = Path()
+        var fieldMid = Path()
+        for i in 0..<fieldCount {
+            let (a, b, d) = hash3(i, index + 1, 617, 0xC0FFEE)
+            let ang = a * 2 * .pi
+            let dist = (0.28 + 0.95 * sqrt(b)) * radius
+            let fx = center.x + cos(ang) * dist
+            let fy = center.y + sin(ang) * dist * ySquash * 0.88
+            let r = (0.36 + 1.0 * d * d) * max(u, 0.55)
+            let rect = CGRect(x: fx - r, y: fy - r, width: r * 2, height: r * 2)
+            if d > 0.66 { fieldMid.addEllipse(in: rect) } else { fieldFaint.addEllipse(in: rect) }
+        }
+        ctx.fill(fieldFaint, with: .color(ice.alpha(0.16 * alpha).color))
+        ctx.fill(fieldMid, with: .color(accentBase.mix(white, 0.35).alpha(0.28 * alpha).color))
+
+        func point(_ i: Int) -> CGPoint {
+            let s = c.stars[i]
+            let x = s.x * radius
+            let y = s.y * radius * ySquash
+            return CGPoint(x: center.x + x * cr - y * sr, y: center.y + x * sr + y * cr)
+        }
+        let points = c.stars.indices.map(point)
+        let edgeCount = max(c.edges.count, 1)
+        var activeEdges: [(CGPoint, CGPoint, CGFloat)] = []
+        activeEdges.reserveCapacity(c.edges.count)
+        for (ei, e) in c.edges.enumerated() {
+            guard e.a < points.count, e.b < points.count else { continue }
+            let delay = 0.12 + Double(ei) / Double(edgeCount) * 1.30
+            let q = clamp01((edgeProgress * 2.4 - delay) / 0.72)
+            guard q > 0.01 else { continue }
+            let eased = Ease.outCubic(q)
+            let a = points[e.a], b = points[e.b]
+            let tip = CGPoint(x: a.x + (b.x - a.x) * eased, y: a.y + (b.y - a.y) * eased)
+            activeEdges.append((a, tip, eased))
+        }
+        if !activeEdges.isEmpty {
+            ctx.drawLayer { glow in
+                glow.blendMode = .plusLighter
+                glow.addFilter(.blur(radius: max(1.8, 3.4 * u)))
+                for (a, b, q) in activeEdges {
+                    var path = Path(); path.move(to: a); path.addLine(to: b)
+                    glow.stroke(path, with: .color(accentBase.alpha(min(1, 0.28 * alpha * (0.78 + 0.22 * q) * (1 + 0.24 * energy))).color),
+                                style: StrokeStyle(lineWidth: max(1.3, 2.3 * u), lineCap: .round))
+                }
+            }
+            for (a, b, q) in activeEdges {
+                var path = Path(); path.move(to: a); path.addLine(to: b)
+                ctx.stroke(path, with: .linearGradient(
+                    Gradient(colors: [ice.alpha(0.68 * alpha).color,
+                                      accentBase.mix(white, 0.22).alpha(min(1, (0.94 + 0.08 * energy) * alpha * q)).color]),
+                    startPoint: a, endPoint: b),
+                           style: StrokeStyle(lineWidth: max(0.62, 1.15 * u), lineCap: .round))
+                if q < 0.999, !reduce {
+                    let r = max(1.2, 2.2 * u) * sin(q * .pi)
+                    ctx.fill(Path(ellipseIn: CGRect(x: b.x - r, y: b.y - r, width: r * 2, height: r * 2)),
+                             with: .color(white.alpha(0.88 * alpha).color))
+                }
+            }
+        }
+        for (si, star) in c.stars.enumerated() {
+            let pt = points[si]
+            let bright = pow(1 - min(max(star.mag, 0), 1), 1.55)
+            let seed = Double(si) * 1.618 + Double(index) * 2.37
+            let tw = reduce ? 0.86 : 0.78 + 0.22 * sin(t * (1.2 + 0.9 * bright) + seed * 5.1)
+            let lit = smoothstep(0.12 + Double(si) / Double(max(c.stars.count, 1)) * 0.75, 1.2, edgeProgress * 2.4)
+            let appear = 0.28 + 0.72 * lit
+            let r = (1.0 + 3.9 * bright) * max(u, 0.68) * (0.78 + 0.30 * tw) * (0.80 + 0.22 * appear)
+            let tint = ice.mix(accentBase, 0.34)
+            let a = alpha * appear * (0.72 + 0.28 * bright) * (1 + 0.14 * energy)
+            let haloR = r * (4.2 + 3.2 * bright + 1.6 * energy)
+            ctx.fill(Path(ellipseIn: CGRect(x: pt.x - haloR, y: pt.y - haloR, width: haloR * 2, height: haloR * 2)),
+                     with: .radialGradient(Gradient(colors: [tint.alpha(0.34 * a).color,
+                                                             accentBase.alpha(0.12 * a).color, .clear]),
+                                           center: pt, startRadius: 0, endRadius: haloR))
+            let core = Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
+            ctx.fill(core, with: .color(white.mix(tint, 0.20 + 0.15 * (1 - bright)).alpha(min(1, a * 1.15)).color))
+            if bright > 0.42 {
+                let arm = r * (3.0 + 4.2 * bright + 1.4 * energy * (0.4 + 0.6 * tw))
+                var cross = Path()
+                cross.move(to: CGPoint(x: pt.x - arm, y: pt.y)); cross.addLine(to: CGPoint(x: pt.x + arm, y: pt.y))
+                cross.move(to: CGPoint(x: pt.x, y: pt.y - arm)); cross.addLine(to: CGPoint(x: pt.x, y: pt.y + arm))
+                ctx.stroke(cross, with: .linearGradient(
+                    Gradient(colors: [.clear, white.mix(tint, 0.25).alpha(0.58 * a).color, .clear]),
+                    startPoint: CGPoint(x: pt.x - arm, y: pt.y), endPoint: CGPoint(x: pt.x + arm, y: pt.y)),
+                           style: StrokeStyle(lineWidth: max(0.5, 0.85 * u), lineCap: .round))
+                var vertical = Path()
+                vertical.move(to: CGPoint(x: pt.x, y: pt.y - arm * 0.82)); vertical.addLine(to: CGPoint(x: pt.x, y: pt.y + arm * 0.82))
+                ctx.stroke(vertical, with: .linearGradient(
+                    Gradient(colors: [.clear, white.mix(tint, 0.30).alpha(0.48 * a).color, .clear]),
+                    startPoint: CGPoint(x: pt.x, y: pt.y - arm * 0.82), endPoint: CGPoint(x: pt.x, y: pt.y + arm * 0.82)),
+                           style: StrokeStyle(lineWidth: max(0.45, 0.72 * u), lineCap: .round))
+            }
+        }
+    }
+
+    // MARK: - Lyrics
+
+    /// Intro and instrumental gaps: three small stars breathing in turn, joined by a faint thread.
+    private func drawRest(t: Double, since: Double, until: Double, p: Prepared, env: StyleEnvironment, ctx: inout GraphicsContext) {
+        let fadeIn = smoothstep(since, since + 0.6, t) * (until.isFinite ? 1 - smoothstep(until - 0.35, until, t) : 1)
+        let center = CGPoint(x: Double(env.canvas.width) / 2, y: Double(env.canvas.height) / 2)
+        let gap = 30 * max(p.unit, 0.45)
+        var points: [CGPoint] = []
+        for k in 0..<3 {
+            let phase = env.reduceMotion ? 0.62 : 0.5 + 0.5 * sin((t * 1.3 - Double(k) * 0.3) * 2 * .pi)
+            let r = (2 + 2.2 * phase) * max(p.unit, 0.5)
+            let c = CGPoint(x: center.x + Double(k - 1) * gap, y: center.y + (k == 1 ? -gap * 0.34 : 0))
+            points.append(c)
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - r * 3.2, y: c.y - r * 3.2, width: r * 6.4, height: r * 6.4)),
+                     with: .radialGradient(Gradient(colors: [env.colors.highlight.alpha(0.34 * phase * fadeIn).color, .clear]),
+                                           center: c, startRadius: 0, endRadius: r * 3.2))
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - r * 0.6, y: c.y - r * 0.6, width: r * 1.2, height: r * 1.2)),
+                     with: .color(env.colors.text.alpha((0.42 + 0.58 * phase) * fadeIn).color))
+        }
+        if let first = points.first, let last = points.last {
+            var thread = Path(); thread.move(to: first); thread.addLine(to: points[1]); thread.addLine(to: last)
+            ctx.stroke(thread, with: .color(env.colors.highlight.alpha(0.18 * fadeIn).color),
+                       style: StrokeStyle(lineWidth: max(0.5, p.unit * 0.55), dash: [p.unit * 1.1, p.unit * 4.2]))
         }
     }
 }

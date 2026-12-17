@@ -63,6 +63,7 @@ struct DJBoothStyle: LyricStyle {
         let hot, cyan, violet, warm, white, soft: RGBA
         let bgTop, bgMid, bgBottom: RGBA
         let crowdFar, crowdMid, crowdNear: RGBA
+        let crowdAccent, crowdSecond, crowdLight, crowdShadow, crowdDeep: RGBA
         let jacketTop, jacketBottom: RGBA
         let deskTop, deskBottom: RGBA
         let metalTop, metalBottom, metalDark: RGBA
@@ -72,15 +73,15 @@ struct DJBoothStyle: LyricStyle {
         init(_ env: StyleEnvironment) {
             let h = env.colors.highlight.alpha(1)
             let second = env.colors.secondary.alpha(1)
-            let mx = max(h.r, h.g, h.b), mn = min(h.r, h.g, h.b)
-            let sat = mx > 0 ? (mx - mn) / mx : 0
-            hot = sat < 0.18 ? RGBA(1.0, 0.20, 0.62) : h.saturated(0.66, value: 1)
-            // Every club light and every shirt is pulled from the album palette: the highlight
-            // carries the stage, the secondary supplies the counter-tone, and the cover's
-            // background tones colour the crowd and room instead of fixed violet.
             let shadow = env.albumBackground?.shadow ?? RGBA(0.04, 0.025, 0.08)
             let surface = env.albumBackground?.surface ?? RGBA(0.07, 0.05, 0.11)
             let albumLight = env.albumBackground?.light ?? RGBA(0.55, 0.50, 0.62)
+            let mx = max(h.r, h.g, h.b), mn = min(h.r, h.g, h.b)
+            let sat = mx > 0 ? (mx - mn) / mx : 0
+            hot = sat < 0.18 ? h.mix(albumLight, 0.28).mix(RGBA(1.0, 0.86, 0.78), 0.14) : h.saturated(0.66, value: 1)
+            // Every club light and every shirt is pulled from the album palette: the highlight
+            // carries the stage, the secondary supplies the counter-tone, and the cover's
+            // background tones colour the crowd and room instead of fixed violet.
             cyan = h.hueShifted(0.42).saturated(0.66, value: 1).mix(second.saturated(0.45, value: 1), 0.36)
             violet = h.hueShifted(0.70).saturated(0.60, value: 1).mix(hot, 0.10)
             warm = h.hueShifted(-0.08).saturated(0.42, value: 1).mix(RGBA(1.0, 0.86, 0.62), 0.30)
@@ -89,9 +90,16 @@ struct DJBoothStyle: LyricStyle {
             bgTop = shadow.mix(RGBA(0.025, 0.018, 0.045), 0.42).alpha(1)
             bgMid = shadow.mix(surface, 0.60).mix(hot, 0.10).alpha(1)
             bgBottom = shadow.mix(surface, 0.35).mix(hot, 0.13).mix(cyan, 0.05).alpha(1)
-            crowdFar = shadow.mix(albumLight, 0.26).mix(hot, 0.22).mix(cyan, 0.10).alpha(1)
-            crowdMid = shadow.mix(surface, 0.52).mix(cyan, 0.18).mix(hot, 0.10).alpha(1)
-            crowdNear = shadow.mix(RGBA(0.012, 0.010, 0.020), 0.42).mix(violet, 0.08).alpha(1)
+            // The crowd is directly album-matched: shadow/surface form the dark silhouette,
+            // while highlight, secondary and the album light carry the shirt tones and rims.
+            crowdFar = shadow.mix(surface, 0.30).mix(albumLight, 0.22).mix(h, 0.32).mix(second, 0.14).alpha(1)
+            crowdMid = shadow.mix(surface, 0.42).mix(h, 0.24).mix(second, 0.22).mix(albumLight, 0.10).alpha(1)
+            crowdNear = shadow.mix(RGBA(0.012, 0.010, 0.020), 0.30).mix(h, 0.14).mix(second, 0.14).alpha(1)
+            crowdAccent = h
+            crowdSecond = second.mix(albumLight, 0.12)
+            crowdLight = albumLight.mix(RGBA(1, 1, 1), 0.20).mix(h, 0.10)
+            crowdShadow = shadow
+            crowdDeep = shadow.mix(RGBA(0.010, 0.008, 0.015), 0.45).mix(h, 0.08)
             jacketTop = shadow.mix(surface, 0.46).mix(hot, 0.08)
             jacketBottom = shadow.mix(RGBA(0.015, 0.012, 0.024), 0.45)
             deskTop = RGBA(0.13, 0.10, 0.17)
@@ -121,6 +129,8 @@ struct DJBoothStyle: LyricStyle {
         let beams: [Beam]
         let lasers: [Laser]
         let palette: BoothPalette
+        let crowdRows: [RGBA]
+        let crowdTints: [RGBA]
         let unit: Double
         let width: Double
         let height: Double
@@ -148,33 +158,35 @@ struct DJBoothStyle: LyricStyle {
         let top = Double(env.topInset)
         let availH = H - top
 
-        // Crowd: three depth rows, deterministic colours/poses, each person on the same beat with
-        // a small phase offset so the floor rolls instead of moving as one rigid block.
+        // Crowd: six dense depth rows of larger silhouettes filling the club floor from the
+        // screen down to the desk. Deterministic album-coloured poses, each person on the same
+        // beat with a phase offset so the packed floor rolls and erupts as one living crowd.
         var rng = SeededRandom(env.seed, 0xD1B007)
-        let density = env.lowPower ? 0.66 : (full ? 1.0 : 0.94)
-        let divisors: [Double] = full ? [56, 64, 73] : [61, 69, 78]
-        let baseRows: [Double] = full ? [0.50, 0.56, 0.62] : [0.535, 0.60, 0.665]
-        let heightRows: [Double] = full ? [0.175, 0.187, 0.20] : [0.19, 0.203, 0.218]
+        let density = env.lowPower ? 0.74 : (full ? 1.0 : 0.98)
+        let divisors: [Double] = full ? [34, 39, 44, 50, 56, 63] : [37, 42, 48, 54, 60, 68]
+        let baseRows: [Double] = full ? [0.36, 0.405, 0.455, 0.505, 0.56, 0.625] : [0.37, 0.42, 0.47, 0.525, 0.585, 0.65]
+        let heightRows: [Double] = full ? [0.205, 0.222, 0.24, 0.26, 0.282, 0.305] : [0.215, 0.234, 0.254, 0.276, 0.30, 0.325]
         var people: [Person] = []
-        for row in 0..<3 {
-            let divisor = max(28, divisors[row] * max(u, 0.7))
-            let n = max(6, Int(Double(W) / divisor * density))
+        let previewCap = 132
+        for row in 0..<6 {
+            let divisor = max(20, divisors[row] * max(u, 0.7))
+            let n = max(8, Int(Double(W) / divisor * density))
             for i in 0..<n {
-                let slot = Double(i) + rng.range(-0.30, 0.30)
+                let slot = Double(i) + rng.range(-0.42, 0.42)
                 let x = (slot + 0.5) / Double(n) * W
                 let h = availH * heightRows[row] * rng.range(0.92, 1.08)
-                let baseY = top + availH * baseRows[row] + rng.range(-0.012, 0.012) * availH
-                if env.surface == .preview && people.count >= 34 { break }
-                people.append(Person(x: x, baseY: baseY, height: h, width: h * rng.range(0.36, 0.44),
-                                     phase: rng.range(-0.28, 0.28),
-                                     amp: h * rng.range(0.065, 0.135),
-                                     lean: h * rng.range(0.02, 0.07),
+                let baseY = top + availH * baseRows[row] + rng.range(-0.016, 0.016) * availH
+                if env.surface == .preview && people.count >= previewCap { break }
+                people.append(Person(x: x, baseY: baseY, height: h, width: h * rng.range(0.42, 0.52),
+                                     phase: rng.range(-0.34, 0.34),
+                                     amp: h * rng.range(0.14, 0.25),
+                                     lean: h * rng.range(0.04, 0.115),
                                      armPhase: rng.range(0, 6.283),
-                                     armSway: rng.range(0.35, 1.0),
-                                     arms: rng.unit() < 0.58 ? (rng.unit() < 0.52 ? 2 : 1) : 0,
+                                     armSway: rng.range(0.55, 1.35),
+                                     arms: rng.unit() < 0.86 ? (rng.unit() < 0.66 ? 2 : 1) : 0,
                                      row: row,
-                                     hat: rng.unit() < 0.22,
-                                     light: rng.unit() < 0.14,
+                                     hat: rng.unit() < 0.28,
+                                     light: rng.unit() < 0.24,
                                      tint: rng.unit()))
             }
         }
@@ -207,10 +219,27 @@ struct DJBoothStyle: LyricStyle {
                                 color: i % 3, width: max(0.8, 1.25 * u)))
         }
 
+        let crowdRows: [RGBA] = [
+            pal.crowdFar,
+            pal.crowdFar.mix(pal.crowdMid, 0.55),
+            pal.crowdMid,
+            pal.crowdMid.mix(pal.crowdNear, 0.52),
+            pal.crowdNear,
+            pal.crowdNear.mix(pal.crowdDeep, 0.48),
+        ]
+        let crowdTints: [RGBA] = [
+            pal.crowdAccent,
+            pal.crowdSecond,
+            pal.crowdLight,
+            pal.crowdAccent.mix(pal.crowdSecond, 0.45),
+            pal.crowdSecond.mix(pal.crowdLight, 0.35),
+            pal.crowdAccent.mix(pal.crowdLight, 0.35),
+        ]
         let lineStarts = layout.lines.map(\.start)
         let lineEnds = layout.lines.map(\.end)
         return Prepared(layout: layout, people: people, confetti: confetti, beams: beams, lasers: lasers,
-                        palette: pal, unit: u, width: W, height: H,
+                        palette: pal, crowdRows: crowdRows, crowdTints: crowdTints,
+                        unit: u, width: W, height: H,
                         firstStart: lineStarts.min(), lastEnd: lineEnds.max() ?? 0)
     }
 
@@ -511,27 +540,32 @@ struct DJBoothStyle: LyricStyle {
     private static func drawCrowd(_ ctx: inout GraphicsContext, _ p: Prepared, t: Double,
                                   beatPhase: Double, hit: Double, energy: Double, motion: Double) {
         let pal = p.palette
-        let colors = [pal.crowdFar, pal.crowdMid, pal.crowdNear]
-        let tints = [pal.hot, pal.cyan, pal.soft, pal.violet, pal.warm]
+        // Six album-matched depth rows, precomputed in prepare so the draw loop does no mixing.
+        let colors = p.crowdRows
+        let tints = p.crowdTints
         let drive = min(energy, 1.6)
-        let jumpScale = (0.52 + 1.02 * drive) * (0.86 + 0.34 * hit)
+        let jumpScale = (0.88 + 1.72 * drive) * (0.86 + 0.56 * hit)
         for person in p.people {
             // Every person surfs the same beat, but word energy drives how high the floor
             // erupts, how hard the arms stab and how brightly the rim lights catch them.
-            let jumpWave = pow(0.5 + 0.5 * sin(beatPhase + person.phase), 2.0)
-            let jump = jumpWave * person.amp * jumpScale * motion
-            let sway = sin(beatPhase * 0.5 + person.phase * 1.8) * person.lean * (0.85 + 0.75 * drive) * motion
-            let top = person.baseY - jump
-            let cx = person.x + sway
             let h = person.height, w = person.width
-            let headR = h * 0.155
-            let row = min(max(person.row, 0), 2)
-            let tintCol = tints[Int(person.tint * Double(tints.count - 1) + 0.5)]
-            let rowK = row == 0 ? 0.72 : (row == 1 ? 0.90 : 1.0)
-            let rimCol = tintCol.mix(pal.white, 0.16)
-            let baseCol = colors[row].mix(tintCol, (0.22 + 0.24 * (1 - person.tint)) * rowK)
-            let bodyColor = baseCol.mix(pal.white, 0.05 * drive + 0.10 * hit * rowK)
-            let rimA = (0.10 + 0.26 * hit + 0.18 * drive) * rowK
+            let jumpWave = pow(0.5 + 0.5 * sin(beatPhase + person.phase), 2.0)
+            let doubleBounce = pow(0.5 + 0.5 * sin(beatPhase * 2.0 + person.phase * 0.7), 3.0)
+            let jump = (jumpWave + 0.22 * doubleBounce * min(drive, 1.3)) * person.amp * jumpScale * motion
+            let sway = sin(beatPhase * 0.5 + person.phase * 1.8) * person.lean * (1.05 + 1.05 * drive) * motion
+            let sideStep = sin(beatPhase + person.phase * 2.3) * w * 0.14 * min(drive, 1.3) * motion
+            let top = person.baseY - jump
+            let cx = person.x + sway + sideStep
+            let headR = h * 0.160
+            let row = min(max(person.row, 0), colors.count - 1)
+            let tintIndex = min(tints.count - 1, max(0, Int(person.tint * Double(tints.count - 1) + 0.5)))
+            let tintCol = tints[tintIndex]
+            let rowK = 0.50 + 0.50 * Double(row) / Double(max(colors.count - 1, 1))
+            let rimCol = tintCol.mix(pal.crowdLight, 0.28)
+            let tintMix = (0.34 + 0.26 * (1 - person.tint)) * (0.60 + 0.40 * rowK)
+            let baseCol = colors[row].mix(tintCol, tintMix)
+            let bodyColor = baseCol.mix(pal.crowdLight, 0.05 * drive + 0.10 * hit * rowK)
+            let rimA = (0.18 + 0.42 * hit + 0.28 * drive) * rowK
 
             let head = CGRect(x: cx - headR * 0.96, y: top, width: headR * 1.92, height: headR * 2.22)
             let shoulderY = top + headR * 2.22
@@ -559,35 +593,38 @@ struct DJBoothStyle: LyricStyle {
             ctx.stroke(body, with: .color(rimCol.alpha(rimA).color),
                        style: StrokeStyle(lineWidth: max(0.7, h * 0.018), lineCap: .round, lineJoin: .round))
 
-            // Raised arms, one or both, pumping harder as the lyric energy climbs.
+            // Raised arms, one or both, pumping harder as the lyric energy climbs. No temporary
+            // arrays: the side is computed per arm so dense crowds never allocate per person.
             if person.arms > 0 {
-                let sides: [Double] = person.arms == 2 ? [-1, 1] : [person.armPhase > 3.14 ? -1 : 1]
-                for (ai, side) in sides.enumerated() {
+                for ai in 0..<person.arms {
+                    let side: Double = person.arms == 2 ? (ai == 0 ? -1 : 1) : (person.armPhase > 3.14 ? -1 : 1)
                     let shoulder = CGPoint(x: cx + side * w * 0.43, y: shoulderY + h * 0.04)
-                    let pump = pow(0.5 + 0.5 * sin(beatPhase + person.phase + Double(ai) * 0.5 + 0.4), 1.8)
-                    let reach = (0.10 + 0.27 * pump * (0.50 + 0.80 * drive)) * (0.70 + 0.30 * motion)
-                    let handY = top - h * reach - (person.light ? h * 0.045 : 0) - jump * 0.22
+                    let pump = pow(0.5 + 0.5 * sin(beatPhase + person.phase + Double(ai) * 0.5 + 0.4), 1.6)
+                    let reach = (0.16 + 0.44 * pump * (0.55 + 1.10 * drive)) * (0.72 + 0.28 * motion)
+                        + (person.arms == 2 ? 0.05 : 0)
+                    let handY = top - h * reach - (person.light ? h * 0.05 : 0) - jump * 0.16
                     let wave = sin(beatPhase * 0.5 + person.armPhase + Double(ai) * 1.4)
-                        * w * 0.24 * person.armSway * (0.8 + 0.5 * drive) * motion
-                    let hand = CGPoint(x: cx + side * (w * 0.64 + wave), y: handY)
-                    let control = CGPoint(x: cx + side * (w * 0.62 + wave * 0.4), y: top + headR * 0.55)
+                        * w * 0.32 * person.armSway * (0.85 + 0.70 * drive) * motion
+                    let hand = CGPoint(x: cx + side * (w * 0.68 + wave), y: handY)
+                    let control = CGPoint(x: cx + side * (w * 0.66 + wave * 0.4), y: top + headR * 0.48)
                     var arm = Path()
                     arm.move(to: shoulder)
                     arm.addQuadCurve(to: hand, control: control)
-                    let armW = max(2, h * 0.060)
-                    let armColor = bodyColor.mix(rimCol, 0.10 + 0.18 * hit * rowK)
+                    let armW = max(2, h * 0.070)
+                    let armColor = bodyColor.mix(rimCol, 0.16 + 0.26 * hit * rowK + 0.10 * drive)
                     ctx.stroke(arm, with: .color(armColor.color),
                                style: StrokeStyle(lineWidth: armW, lineCap: .round, lineJoin: .round))
-                    ctx.fill(FX.circle(hand, armW * 0.72), with: .color(armColor.color))
+                    ctx.fill(FX.circle(hand, armW * 0.76), with: .color(armColor.color))
                     if person.light {
                         // A phone torch or lighter held aloft, burning brighter on the beat.
-                        let r = max(1.3, h * 0.054)
-                        let flare = (0.55 + 0.45 * pump) * (0.70 + 0.55 * drive)
-                        ctx.fill(FX.circle(hand, r * (2.1 + 1.2 * pump * (0.4 + drive))),
-                                 with: .radialGradient(Gradient(colors: [pal.warm.alpha(0.24 * flare).color, pal.warm.alpha(0).color]),
-                                                       center: hand, startRadius: 0, endRadius: r * 3.4))
-                        ctx.fill(FX.circle(hand, r), with: .color(pal.white.alpha(0.92).color))
-                        ctx.fill(FX.circle(hand, r * 0.45), with: .color(tintCol.mix(pal.white, 0.45).color))
+                        let r = max(1.4, h * 0.060)
+                        let flare = (0.66 + 0.34 * pump) * (0.78 + 0.72 * drive)
+                        let glowCol = tintCol.mix(pal.crowdLight, 0.40)
+                        ctx.fill(FX.circle(hand, r * (2.8 + 1.9 * pump * (0.45 + drive))),
+                                 with: .radialGradient(Gradient(colors: [glowCol.alpha(0.36 * flare).color, glowCol.alpha(0).color]),
+                                                       center: hand, startRadius: 0, endRadius: r * 4.2))
+                        ctx.fill(FX.circle(hand, r * (1 + 0.10 * drive)), with: .color(pal.white.alpha(0.96).color))
+                        ctx.fill(FX.circle(hand, r * 0.48), with: .color(tintCol.mix(pal.white, 0.50).color))
                     }
                 }
             }

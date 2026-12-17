@@ -56,6 +56,9 @@ struct CablesStyle: LyricStyle {
         let speed: Double
         let colorSlot: Int
         let front: Bool
+        // Precomputed in prepare so no per-frame divisions or allocations are needed.
+        let waves: Double
+        let waveSpeed: Double
     }
 
     struct Prepared: Sendable {
@@ -267,14 +270,17 @@ struct CablesStyle: LyricStyle {
         var pit: [PitSnake] = []
         var rng = SeededRandom(env.seed, 0xCAB1E5)
         let calm = env.reduceMotion
-        let count = calm ? 18 : (env.lowPower ? 40 : (env.surface == .preview ? 56 : 76))
+        // A hella dense living pit: nearly double the previous count in every tier. The extra
+        // snakes use precomputed wave timing and cheap strokes for thin background bodies, so
+        // the full-screen tangle stays smooth at 120 fps.
+        let count = calm ? 96 : (env.lowPower ? 240 : (env.surface == .preview ? 360 : 560))
         for i in 0..<count {
-            let front = !calm && i % 11 == 5
+            let front = !calm && i % 6 == 2
             var p0: CGPoint, p3: CGPoint, c1: CGPoint, c2: CGPoint
             if front {
                 // Foreground snakes hug the top and bottom edges. Some bring their heads right
                 // into the frame so the eyes and flicking tongues stay visible.
-                let topEdge = i % 2 == 0
+                let topEdge = ((i / 6) % 2) == 0
                 let baseY = H * (topEdge ? rng.range(-0.05, 0.13) : rng.range(0.87, 1.05))
                 let endIn = rng.unit() < 0.55
                 p0 = CGPoint(x: -W * 0.08, y: baseY + rng.range(-0.07, 0.07) * H)
@@ -323,10 +329,14 @@ struct CablesStyle: LyricStyle {
                                  y: endIn ? endY - H * rng.range(0.18, 0.34) : H * rng.range(0.52, 0.8))
                 }
             }
-            let width = max(1.25, (front ? rng.range(4.0, 8.8) : rng.range(1.6, 5.4)) * max(unit, 0.55))
+            let width = max(1.25, (front ? rng.range(4.0, 8.8) : rng.range(1.4, 5.0)) * max(unit, 0.55))
+            let length = hypot(p3.x - p0.x, p3.y - p0.y) * 1.12
+            let waves = min(13.0, max(2.6, length / (155 * max(unit, 0.55))))
+            let speed = rng.range(0.09, 0.32)
             pit.append(PitSnake(p0: p0, c1: c1, c2: c2, p3: p3, width: width,
-                                  phase: rng.range(0, 6.28), speed: rng.range(0.09, 0.32),
-                                  colorSlot: Int(rng.next() % 7), front: front))
+                                  phase: rng.range(0, 6.28), speed: speed,
+                                  colorSlot: Int(rng.next() % 7), front: front,
+                                  waves: waves, waveSpeed: 2.2 + speed * 17.0))
         }
 
         return Prepared(lines: snakeLines, pitSnakes: pit, unit: unit, fontSize: fontSize, canvas: env.canvas)
@@ -576,52 +586,64 @@ struct CablesStyle: LyricStyle {
             let swing3 = calm ? 0 : sin(t * c.speed * 3.1 + c.phase * 2.3) * swayAmp * 0.32
             let c1 = CGPoint(x: c.c1.x + swing3, y: c.c1.y + sway)
             let c2 = CGPoint(x: c.c2.x - swing3, y: c.c2.y + sway2)
-            let length = hypot(c.p3.x - c.p0.x, c.p3.y - c.p0.y) * 1.12
-            let waves = min(11.0, max(2.4, length / (175 * max(u, 0.55))))
+            let thick = front || c.width >= 2.5 * max(u, 0.55)
             let amp = (front ? 1.05 : 0.84) * max(4.2 * u, c.width * 1.05) * (calm ? 0.20 : 1.0)
-            let steps = calm ? 10 : (front ? 24 : 16)
+            // Thin background bodies use far fewer samples so the 560-snake pit stays light at 120 fps.
+            let steps = calm ? 8 : (front ? 20 : (thick ? 12 : 8))
             let shape = Self.snakeShape(start: c.p0, c1: c1, c2: c2, end: c.p3, width: c.width,
-                                        steps: steps, phase: c.phase, time: t, waveAmp: amp, waves: waves,
-                                        waveSpeed: 2.2 + c.speed * 17.0)
+                                        steps: steps, phase: c.phase, time: t, waveAmp: amp, waves: c.waves,
+                                        waveSpeed: c.waveSpeed)
             var base = palette[c.colorSlot % palette.count].mix(accent, 0.08 + 0.12 * min(energy, 1.2))
             if !front { base = base.mix(RGBA(0.015, 0.02, 0.045), 0.16) }
             let layerK = front ? 0.92 : 0.82
-            let dim = (low ? 0.72 : 1.0) * layerK
-            let bodyA = min(1, (front ? 0.44 : 0.23) * dim * (0.86 + 0.22 * min(energy, 1.2)))
-            // Dark outline separates crossing snakes against one another.
-            ctx.stroke(shape.ribbon, with: .color(RGBA(0, 0, 0, 0.38 * dim).color),
-                       style: StrokeStyle(lineWidth: max(0.85, c.width * 0.22), lineJoin: .round))
-            // Soft coloured spill.
-            ctx.stroke(shape.center, with: .color(base.alpha((0.045 + 0.03 * min(energy, 1.2)) * dim).color),
-                       style: StrokeStyle(lineWidth: c.width * 2.5, lineCap: .round, lineJoin: .round))
+            let dim = (low ? 0.76 : 1.0) * layerK
+            let bodyA = min(1, (front ? 0.46 : 0.25) * dim * (0.86 + 0.24 * min(energy, 1.2)))
+            // Thin background snakes skip the most expensive layers; front snakes and wider
+            // bodies keep the full outline, bands, scales and detailed head.
+            if thick {
+                // Dark outline separates crossing snakes against one another.
+                ctx.stroke(shape.ribbon, with: .color(RGBA(0, 0, 0, 0.38 * dim).color),
+                           style: StrokeStyle(lineWidth: max(0.85, c.width * 0.22), lineJoin: .round))
+            }
+            // Soft coloured spill on front snakes and a third of the background bodies.
+            if front || i % 3 == 0 {
+                ctx.stroke(shape.center, with: .color(base.alpha((0.045 + 0.03 * min(energy, 1.2)) * dim).color),
+                           style: StrokeStyle(lineWidth: c.width * 2.5, lineCap: .round, lineJoin: .round))
+            }
             // Tapered body with album-matched skin.
             ctx.fill(shape.ribbon, with: .color(base.alpha(bodyA).color))
             // Bright dorsal streak.
             ctx.stroke(shape.center, with: .color(base.mix(white, 0.28).alpha(bodyA * 0.46).color),
                        style: StrokeStyle(lineWidth: max(0.5, c.width * 0.20), lineCap: .round, lineJoin: .round))
-            // Dark bands travelling slowly down the body.
-            ctx.stroke(shape.center, with: .color(RGBA(0.02, 0.02, 0.035, 0.42 * bodyA).color),
-                       style: StrokeStyle(lineWidth: max(0.55, c.width * 0.68), lineCap: .butt,
-                                          dash: [max(1.3, c.width * 0.52), max(1.7, c.width * 0.70)],
-                                          dashPhase: -(c.phase * 3 + t * (calm ? 0 : (1.1 + c.speed * 2.2)))))
-            // Scale diamonds / spine spots.
-            ctx.stroke(shape.center, with: .color(base.mix(white, 0.55).alpha(bodyA * 0.40).color),
-                       style: StrokeStyle(lineWidth: max(0.42, c.width * 0.34), lineCap: .round,
-                                          dash: [max(0.55, c.width * 0.16), max(2.2, c.width * 0.86)],
-                                          dashPhase: -(c.phase * 5 + t * (calm ? 0 : 0.9))))
+            if thick {
+                // Dark bands travelling slowly down the body.
+                ctx.stroke(shape.center, with: .color(RGBA(0.02, 0.02, 0.035, 0.42 * bodyA).color),
+                           style: StrokeStyle(lineWidth: max(0.55, c.width * 0.68), lineCap: .butt,
+                                              dash: [max(1.3, c.width * 0.52), max(1.7, c.width * 0.70)],
+                                              dashPhase: -(c.phase * 3 + t * (calm ? 0 : (1.1 + c.speed * 2.2)))))
+                // Scale diamonds / spine spots.
+                ctx.stroke(shape.center, with: .color(base.mix(white, 0.55).alpha(bodyA * 0.40).color),
+                           style: StrokeStyle(lineWidth: max(0.42, c.width * 0.34), lineCap: .round,
+                                              dash: [max(0.55, c.width * 0.16), max(2.2, c.width * 0.86)],
+                                              dashPhase: -(c.phase * 5 + t * (calm ? 0 : 0.9))))
+            }
             // A bright pulse races along some bodies when a word lands.
-            if !calm, i % 5 == 0, energy > 0.05 {
+            if !calm, (front || i % 9 == 0), energy > 0.05 {
                 ctx.stroke(shape.center, with: .color(accent.mix(white, 0.45).alpha(0.30 * min(energy, 1.3) * layerK).color),
                            style: StrokeStyle(lineWidth: max(0.65, c.width * 0.18), lineCap: .round,
                                               dash: [max(1.4, c.width * 1.5), max(6, c.width * 7.0)],
                                               dashPhase: -(t * 46.0 + c.phase * 3.0)))
             }
-            let flick = calm ? 0.20 : pow(max(0, sin(t * (4.2 + c.speed * 9.0) + c.phase * 1.9)), 2.2)
-            Self.drawSnakeHead(&ctx, at: shape.head, tangent: shape.headTangent, width: c.width,
-                               body: base.mix(accent, 0.10), highlight: base.mix(white, 0.58),
-                               tongue: tongueCol, white: white, alpha: min(1, bodyA * 1.75),
-                               time: t, phase: c.phase, flick: flick,
-                               detail: c.width >= 1.35 * max(u, 0.55) || front)
+            // Front snakes all show their heads; background snakes show every fourth head (matching
+            // the batched Dart renderer) so hundreds of bodies stay fast while the pit feels alive.
+            if thick || i % 4 == 0 {
+                let flick = calm ? 0.20 : pow(max(0, sin(t * (4.2 + c.speed * 9.0) + c.phase * 1.9)), 2.2)
+                Self.drawSnakeHead(&ctx, at: shape.head, tangent: shape.headTangent, width: c.width,
+                                   body: base.mix(accent, 0.10), highlight: base.mix(white, 0.58),
+                                   tongue: tongueCol, white: white, alpha: min(1, bodyA * 1.75),
+                                   time: t, phase: c.phase, flick: flick,
+                                   detail: thick || c.width >= 1.35 * max(u, 0.55))
+            }
         }
     }
 

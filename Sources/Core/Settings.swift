@@ -8,7 +8,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
     case messages, money, map, japanMap, notifications
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
     case liquidGlass, halo, spatial
-    case construction, cables, hyperspace, flame, origami, mosaic, djBooth, darts, cooking
+    case construction, cables, hyperspace, flame, origami, mosaic, djBooth, darts, slime, kintsugi, stainedGlass
 
     var id: String { rawValue }
 
@@ -51,7 +51,9 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .mosaic: return "Mosaic"
         case .djBooth: return "DJ Booth"
         case .darts: return "Darts"
-        case .cooking: return "Cooking"
+        case .slime: return "Slime"
+        case .kintsugi: return "Kintsugi"
+        case .stainedGlass: return "Stained Glass"
         }
     }
 
@@ -62,7 +64,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .messages, .money, .map, .japanMap, .notifications: return "Phone Screens"
         case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
              .liquidGlass, .halo, .spatial: return "Visualizers"
-        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .cooking: return "Showpieces"
+        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .kintsugi, .stainedGlass: return "Showpieces"
         }
     }
 
@@ -76,7 +78,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .codestyleVisual: return "Codestyle, with icons."
         case .branches: return "A line grows, and each word lights a node on it."
         case .web: return "Each line spun into a web, one strand per word."
-        case .constellation: return "Real constellations turn across the night sky while each lyric line lights in turn."
+        case .constellation: return "Real constellations turn in the sky while words pop out as star letters at their tip."
         case .messages: return "The song as a message thread, a bubble per line."
         case .typeset: return "Lyrics build one word at a time in a centered block of type."
         case .typesetInverted: return "Light album-colored type on a dark canvas."
@@ -105,7 +107,9 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .mosaic: return "Glass tiles swirl together into bright mosaic words."
         case .djBooth: return "A live DJ booth, club lights and a jumping crowd while the lyrics roll past."
         case .darts: return "Giant lyric darts fly into a dartboard, hitting the bullseye and every corner of the board."
-        case .cooking: return "Season, sear, slice and plate a full steak dinner as the lyrics cook along."
+        case .slime: return "Glossy album-colored slime oozes across the screen and pops each word out of the goo."
+        case .kintsugi: return "Molten gold cracks race across dark ceramic as each word pops in as gold-leaf porcelain."
+        case .stainedGlass: return "A backlit rose window ignites shard by shard behind glowing leaded-glass words."
         }
     }
 
@@ -168,6 +172,7 @@ enum FrameRateLimit: String, CaseIterable, Identifiable, Sendable {
     case fps60 = "60"
     case fps75 = "75"
     case fps90 = "90"
+    case fps100 = "100"
     case fps120 = "120"
     case fps144 = "144"
     case fps165 = "165"
@@ -184,6 +189,7 @@ enum FrameRateLimit: String, CaseIterable, Identifiable, Sendable {
         case .fps60: return 60
         case .fps75: return 75
         case .fps90: return 90
+        case .fps100: return 100
         case .fps120: return 120
         case .fps144: return 144
         case .fps165: return 165
@@ -208,6 +214,89 @@ enum FrameRateLimit: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Resolution target for the live stage and Full Screen Lyrics. Presets set a maximum long edge;
+/// Native uses the display's full backing resolution. Previews stay at display resolution.
+enum RenderResolution: String, CaseIterable, Identifiable, Sendable {
+    case native = "native"
+    case p360 = "360p"
+    case p480 = "480p"
+    case p720 = "720p"
+    case p1080 = "1080p"
+    case k2 = "2k"
+    case k4 = "4k"
+    case k5 = "5k"
+    case k6 = "6k"
+    case k8 = "8k"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .native: return "Display (Native)"
+        case .p360: return "360p"
+        case .p480: return "480p"
+        case .p720: return "720p"
+        case .p1080: return "1080p"
+        case .k2: return "2K"
+        case .k4: return "4K"
+        case .k5: return "5K"
+        case .k6: return "6K"
+        case .k8: return "8K"
+        }
+    }
+
+    var shortTitle: String { self == .native ? "Native" : title }
+
+    var pixelSize: String? {
+        switch self {
+        case .native: return nil
+        case .p360: return "640 × 360"
+        case .p480: return "854 × 480"
+        case .p720: return "1280 × 720"
+        case .p1080: return "1920 × 1080"
+        case .k2: return "2560 × 1440"
+        case .k4: return "3840 × 2160"
+        case .k5: return "5120 × 2880"
+        case .k6: return "6016 × 3384"
+        case .k8: return "7680 × 4320"
+        }
+    }
+
+    /// Pixel long edge for the preset, or nil for Native.
+    var longEdge: CGFloat? {
+        switch self {
+        case .native: return nil
+        case .p360: return 640
+        case .p480: return 854
+        case .p720: return 1280
+        case .p1080: return 1920
+        case .k2: return 2560
+        case .k4: return 3840
+        case .k5: return 5120
+        case .k6: return 6016
+        case .k8: return 7680
+        }
+    }
+
+    var detail: String {
+        if let pixelSize {
+            return "Render the live stage at up to \(pixelSize). Higher targets use more GPU memory."
+        }
+        return "Display (Native): use the display's full native resolution for the live stage."
+    }
+
+    /// Scale for ImageRenderer, or 0 for Native (the stage uses the window's backing scale).
+    func scale(forLongEdge logicalLongEdge: CGFloat) -> CGFloat {
+        guard let longEdge, logicalLongEdge > 0 else { return 0 }
+        return min(max(longEdge / logicalLongEdge, 0.05), 8)
+    }
+
+    func renderScale(canvas: CGSize, backingScale: CGFloat) -> CGFloat {
+        let preset = scale(forLongEdge: max(canvas.width, canvas.height))
+        return preset > 0 ? preset : max(backingScale, 1)
+    }
+}
+
 /// UserDefaults-backed settings, observable from SwiftUI.
 @MainActor
 final class AppSettings: ObservableObject {
@@ -220,6 +309,7 @@ final class AppSettings: ObservableObject {
             "style": StyleID.visual.rawValue,
             "pinned": [StyleID.visual.rawValue, StyleID.messages.rawValue],
             "frameRateLimit": FrameRateLimit.infinite.rawValue,
+            "resolution": RenderResolution.native.rawValue,
             "textScale": 1.0,
             "font": LyricFont.sfPro.rawValue,
             "showWhileUnlocked": false,
@@ -242,6 +332,7 @@ final class AppSettings: ObservableObject {
     @Published var enabled = true { didSet { d.set(enabled, forKey: "enabled") } }
     @Published var style: StyleID = .visual { didSet { d.set(style.rawValue, forKey: "style") } }
     @Published var frameRateLimit: FrameRateLimit = .infinite { didSet { d.set(frameRateLimit.rawValue, forKey: "frameRateLimit") } }
+    @Published var resolution: RenderResolution = .native { didSet { d.set(resolution.rawValue, forKey: "resolution") } }
     @Published var pinned: [StyleID] = [] { didSet { d.set(pinned.map(\.rawValue), forKey: "pinned") } }
     @Published var textScale: Double = 1 { didSet { d.set(textScale, forKey: "textScale") } }
     @Published var font: LyricFont = .sfPro { didSet { d.set(font.rawValue, forKey: "font") } }
@@ -282,6 +373,7 @@ final class AppSettings: ObservableObject {
         enabled = d.bool(forKey: "enabled")
         style = StyleID(rawValue: d.string(forKey: "style") ?? "") ?? .visual
         frameRateLimit = FrameRateLimit(rawValue: d.string(forKey: "frameRateLimit") ?? "") ?? .infinite
+        resolution = RenderResolution(rawValue: d.string(forKey: "resolution") ?? "") ?? .native
         pinned = (d.stringArray(forKey: "pinned") ?? []).compactMap(StyleID.init(rawValue:))
         textScale = d.double(forKey: "textScale")
         font = LyricFont(rawValue: d.string(forKey: "font") ?? "") ?? .sfPro
