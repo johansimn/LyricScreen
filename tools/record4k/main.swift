@@ -864,7 +864,7 @@ final class VideoWriter {
     let introCard = renderImage(TitleCardView(
         eyebrow: "LYRICSCREEN 1.1.24",
         title: badge == "SHOWPIECES" ? "Eleven Showpieces" : "\(ids.count) Styles",
-        subtitle: badge == "SHOWPIECES" ? "Construction, Snakes, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass." : "Word-by-word lyrics for Spotify and Apple Music, in 4K.",
+        subtitle: badge == "SHOWPIECES" ? "Construction, Cables, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass." : "Word-by-word lyrics for Spotify and Apple Music, in 4K.",
         footer: "3840 × 2160  ·  \(fps) fps  ·  Style preview",
         mark: badge == "SHOWPIECES" ? "11" : "\(ids.count)"
     ))!
