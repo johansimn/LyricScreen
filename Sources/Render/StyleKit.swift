@@ -90,6 +90,8 @@ struct StyleEnvironment: Sendable, Hashable {
     var reduceMotion = false
     var surface: Surface = .lockScreen
     var lowPower = false
+    /// Only populated on a copy of the environment at draw time, after layout and caching.
+    var dynamics: VisualDynamics?
     var lyricPlaybackRange: Range<Double>?
     var seed: UInt64 = 0               // from the song ID, so layouts differ per song but never per frame
     /// Render scale for the live stage from RenderResolution. 0 uses the window's backing scale

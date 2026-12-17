@@ -233,7 +233,8 @@ struct HyperspaceStyle: LyricStyle {
         let reduce = env.reduceMotion
         let detail = reduce ? 0.55 : (env.lowPower ? 0.72 : 1.0)
 
-        let (pulse, turn) = Self.state(at: t, p: p)
+        let (lyricPulse, turn) = Self.state(at: t, p: p)
+        let pulse = env.dynamics.map { min(1, lyricPulse * 0.60 + $0.hit * 0.73 + $0.bass * 0.29) } ?? lyricPulse
         let cam = Self.camera(at: t, p: p, env: env, pulse: pulse, turn: turn)
         let rush = min(1.0, pulse * 0.9 + 0.22 + 0.18 * sin(t * 0.45 + 0.5))
 

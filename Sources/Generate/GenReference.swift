@@ -468,3 +468,27 @@ enum ReferenceAligner {
         return prev[m]
     }
 }
+
+extension GenReference {
+    /// Display only. The provider keeps its unsynced text for later alignment with audio.
+    func estimatedLines(duration: Double) -> [LyricLine] {
+        guard duration.isFinite, duration > 0, !lines.isEmpty else { return [] }
+        let intro = min(5.0, duration * 0.035)
+        let finish = duration - min(3.0, duration * 0.02)
+        let weights = lines.map { line in
+            1.5 + line.tokens.reduce(0.0) { $0 + $1.weight + $1.pause }
+        }
+        let total = weights.reduce(0, +)
+        var spent = 0.0
+        let estimator = WordTimingEstimator()
+        return lines.enumerated().map { index, line in
+            let start = intro + (finish - intro) * (spent / total)
+            spent += weights[index]
+            let end = intro + (finish - intro) * (spent / total)
+            let tokens = line.tokens.map { WordTimingEstimator.Token(text: $0.text, weight: $0.weight, pause: $0.pause) }
+            let words = estimator.distribute(tokens, from: start, to: end, cap: .infinity,
+                                              fraction: 0.97, lastBonus: 1.5)
+            return LyricLine(start: start, end: end, text: line.text, words: words, timing: .estimated)
+        }
+    }
+}

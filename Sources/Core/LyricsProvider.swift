@@ -135,7 +135,7 @@ actor LyricsProvider {
             let lines = plain.split(whereSeparator: \.isNewline).map {
                 LyricLine(start: 0, end: 0, text: String($0), words: [], timing: .source)
             }
-            return Lyrics(lines: lines, source: "LRCLIB (unsynced)")
+            return Lyrics(lines: lines, source: "LRCLIB (unsynced)", estimatedDuration: s.duration > 0 ? s.duration : nil)
         }
         return .empty
     }

@@ -116,6 +116,7 @@ final class LiveStage: ObservableObject {
     private enum Artwork: Equatable { case remote(URL), appleMusic(String) }
     private var artwork: Artwork?
     private var artworkTask: Task<Void, Never>?
+    private var lastTrackDuration: Double = 0
     private var bag = Set<AnyCancellable>()
     private var prepareTask: Task<Void, Never>?
     private let fullScreen = FullScreenController.shared
@@ -136,8 +137,16 @@ final class LiveStage: ObservableObject {
                 self.refresh()
             }
         }.store(in: &bag)
-        np.$track.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.loadArtwork() }
+        np.$track.sink { [weak self] track in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.loadArtwork()
+                let dur = track?.duration ?? 0
+                if dur != self.lastTrackDuration {
+                    self.lastTrackDuration = dur
+                    if self.np.lyricsState == .plain { self.lyricsChanged() }
+                }
+            }
         }.store(in: &bag)
         np.$trackStartedAt.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
@@ -156,6 +165,12 @@ final class LiveStage: ObservableObject {
         settings.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }.store(in: &bag)
 
         let nc = NotificationCenter.default
+        nc.addObserver(forName: NowPlaying.captionsChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.np.lyrics.source == LyricsGenerator.liveSource else { return }
+                self.lyricsChanged()
+            }
+        }
         nc.addObserver(forName: NowPlaying.clockDidJump, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.allWindows.forEach { $0.driver.reevaluate() }
@@ -183,8 +198,21 @@ final class LiveStage: ObservableObject {
     private func lyricsChanged() {
         let lyrics = np.lyrics
         if let track = np.track, lyrics.source == LyricsGenerator.liveSource {
-            timelineRevision += 1
-            timeline = LyricsTimeline(songID: track.id, lines: [], duration: track.duration, revision: timelineRevision)
+            let host = CACurrentMediaTime()
+            let lines = LyricsGenerator.shared.captions.styleLines(host: host, songTime: np.clock.songTime(atHost: host))
+            timelineRevision &+= 1
+            timeline = LyricsTimeline(songID: track.id, lines: lines, duration: max(track.duration, lines.last?.end ?? 1),
+                                      revision: timelineRevision)
+        } else if let track = np.track, np.showsEstimatedLyrics, let duration = np.estimatedLyricsDuration {
+            let lines: [LyricLine]
+            if let reference = GenReference(lines: lyrics.lines.map(\.text)) {
+                lines = reference.estimatedLines(duration: duration)
+            } else {
+                lines = Self.fallbackEstimatedLines(from: lyrics.lines.map(\.text), duration: duration)
+            }
+            timelineRevision &+= 1
+            let updated = LyricsTimeline(songID: track.id, lines: lines, duration: duration, revision: timelineRevision)
+            timeline = updated.lines.isEmpty ? nil : updated
         } else if let track = np.track, lyrics.timing != .none {
             // Per-line / per-word corrections audio sync learned on earlier plays of this song.
             let lines = AudioSync.shared.adjusted(lyrics).lines
@@ -196,6 +224,26 @@ final class LiveStage: ObservableObject {
             timeline = nil
         }
         refresh()
+    }
+
+    private static func fallbackEstimatedLines(from rawLines: [String], duration: Double) -> [LyricLine] {
+        let texts = rawLines
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty }
+        guard duration.isFinite, duration > 0, !texts.isEmpty else { return [] }
+        let intro = min(5.0, duration * 0.035)
+        let finish = duration - min(3.0, duration * 0.02)
+        let span = max(1.0, finish - intro)
+        let step = span / Double(texts.count)
+        let estimator = WordTimingEstimator()
+        return texts.enumerated().map { idx, lineText in
+            let start = intro + step * Double(idx)
+            let end = idx + 1 < texts.count ? intro + step * Double(idx + 1) : finish
+            let rawTokens = WordTimingEstimator.tokenize(lineText)
+            let tokens = rawTokens.isEmpty ? [WordTimingEstimator.Token(text: lineText, weight: 1, pause: 0)] : rawTokens
+            let words = estimator.distribute(tokens, from: start, to: end, cap: .infinity, fraction: 0.97, lastBonus: 1.5)
+            return LyricLine(start: start, end: end, text: lineText, words: words, timing: .estimated)
+        }
     }
 
     private func loadArtwork() {
@@ -266,7 +314,11 @@ final class LiveStage: ObservableObject {
         if style == .messages { env.trackStartedAt = np.trackStartedAt }
         env.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         env.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        env.lyricPlaybackRange = timeline == nil ? nil : np.lyrics.playbackRange
+        if np.lyrics.source == LyricsGenerator.liveSource, let end = timeline?.lines.last?.end {
+            env.lyricPlaybackRange = 0..<end
+        } else {
+            env.lyricPlaybackRange = timeline == nil ? nil : np.lyrics.playbackRange
+        }
         env.seed = stableHash(timeline?.songID ?? "")
         return env
     }
@@ -351,7 +403,8 @@ final class LiveStage: ObservableObject {
             env.topInset = fullScreen.model.controlInsets.top
             full = (style, env)
         }
-        if np.lyrics.source == LyricsGenerator.liveSource {
+        let streaming = np.lyrics.source == LyricsGenerator.liveSource
+        if streaming && tl.lines.isEmpty {
             let stage = PreparedStage.liveCaptions(LyricsGenerator.shared.captions)
             if let (style, env) = full {
                 fullScreen.show(stage: stage, env: env, key: PreparedCache.Key(tl, style, env))
@@ -365,12 +418,12 @@ final class LiveStage: ObservableObject {
         prepareTask = Task { [weak self] in
             // The full-screen view first: it is what the user is looking at when it is open.
             if let (style, env) = full {
-                let stage = await PreparedCache.shared.get(style, tl, env)
+                let stage = await PreparedCache.shared.get(style, tl, env, transient: streaming)
                 guard !Task.isCancelled else { return }
                 self?.fullScreen.show(stage: stage, env: env, key: PreparedCache.Key(tl, style, env))
             }
             for (w, screen, env) in jobs {
-                let stage = await PreparedCache.shared.get(style, tl, env)
+                let stage = await PreparedCache.shared.get(style, tl, env, transient: streaming)
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard self != nil else { return }

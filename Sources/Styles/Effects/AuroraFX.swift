@@ -67,7 +67,10 @@ enum AuroraFX {
         let pal = AuroraPalette(colors: env.colors, background: env.albumBackground)
         // Keep the scene alive on battery, but spend the saved time on more rays and ice.
         let detail = env.reduceMotion ? 0.52 : (env.lowPower ? 0.74 : 1.0)
-        let beatEnergy = EffectTiming.energy(p, at: t, decay: 0.72)
+        let lyricEnergy = EffectTiming.energy(p, at: t, decay: env.dynamics == nil ? 0.72 : 0.39)
+        let beatEnergy = env.dynamics.map {
+            min(1.55, 0.27 * lyricEnergy + 0.56 * $0.bass + 0.98 * $0.hit + 0.16 * $0.level)
+        } ?? lyricEnergy
         let surge = 1 + 0.62 * min(beatEnergy, 1.7)
 
         // Static night sky and stars cached once per track/canvas so 120 Hz frames only draw curtains and lyrics.

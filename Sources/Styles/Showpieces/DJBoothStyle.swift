@@ -270,9 +270,10 @@ struct DJBoothStyle: LyricStyle {
         let motion = env.reduceMotion ? 0.22 : 1.0
         let beats = t * (Self.bpm / 60.0)
         let beatPhase = beats * 2 * .pi
-        let beat = 0.5 + 0.5 * sin(beatPhase)                 // 0..1 once per beat
-        let hit = pow(beat, 2.4)                              // sharper downbeat
-        let energy = min(EffectTiming.energy(p.layout, at: t, decay: 0.28), 1.5)
+        let lyric = min(EffectTiming.energy(p.layout, at: t, decay: 0.28), 1.5)
+        let beat = env.dynamics.map { 0.58 * $0.bass + 0.42 * $0.hit } ?? (0.5 + 0.5 * sin(beatPhase))
+        let hit = env.dynamics?.hit ?? pow(beat, 2.4)
+        let energy = env.dynamics.map { min(1.5, 0.32 * lyric + 0.62 * $0.level + 0.84 * hit) } ?? lyric
         let intensity = (0.72 + 0.42 * energy) * (env.lowPower ? 0.8 : 1.0)
         let cx = W * 0.5
         let deskTop = top + availH * 0.80

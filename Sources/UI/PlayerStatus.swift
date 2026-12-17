@@ -114,7 +114,7 @@ struct PlayerStatusView: View {
         }
         if active, np.lyricsState == .loading { return ("Looking for lyrics…", .yellow) }
         if active, case .generating(let status) = np.lyricsState { return (status, .yellow) }
-        if active, np.lyricsState == .plain { return ("Lyrics available without timing", .yellow) }
+        if active, np.lyricsState == .plain { return (np.showsEstimatedLyrics ? "Estimated timing" : "Lyrics available without timing", .yellow) }
         if active, np.lyricsState == .unavailable { return ("Lyrics service unavailable", .yellow) }
         return (s.track == nil ? "Idle" : "No lyrics", .yellow)
     }
@@ -128,7 +128,7 @@ struct PlayerStatusView: View {
         case (true, .loading):
             check(false, "Looking for lyrics…", detail: nil)
         case (true, .plain):
-            check(true, "Lyrics found", detail: "Read them in Full Screen Lyrics.")
+            check(true, "Lyrics found", detail: np.showsEstimatedLyrics ? "Effects follow estimated timing. Use the offset to adjust." : "Read them in Full Screen Lyrics.")
         case (true, .notFound):
             check(false, "Lyrics unavailable for this track", detail: nil)
         case (true, .generating(let status)):

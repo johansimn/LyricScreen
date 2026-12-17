@@ -40,6 +40,13 @@ final class AudioSync: ObservableObject {
     private var tapKind: PlayerKind?
     private var tapGeneration = 0
     private var analyzer = Analyzer()
+
+    /// Sample the existing audio sync tap only while it is active and permitted.
+    var visualDynamics: VisualDynamics? {
+        guard tapReady, settings.audioSync, settings.systemAudioConsent, np.playing else { return nil }
+        return analyzer.snapshot()
+    }
+
     private var track = OnsetTrack()
     private var songKey: String?
     private var lines: [(starts: [Double], weights: [Double])] = []
@@ -483,14 +490,29 @@ private final class Analyzer: @unchecked Sendable {
     private var rate = 0.0
     private var frames: [VocalOnsets.Frame] = []
     private var loud = false
+    private var meter = MusicEnvelope()
+    private var reading: VisualDynamics?
+    private var updated = 0.0
+
+    func snapshot() -> VisualDynamics? {
+        lock.lock(); defer { lock.unlock() }
+        return CACurrentMediaTime() - updated < 0.22 ? reading : nil
+    }
 
     func push(_ mono: [Float], host: Double, rate: Double) {
         queue.async { [self] in
-            if detector == nil || rate != self.rate { detector = VocalOnsets(sampleRate: rate); self.rate = rate }
+            if detector == nil || rate != self.rate {
+                detector = VocalOnsets(sampleRate: rate)
+                meter = MusicEnvelope()
+                self.rate = rate
+            }
             var peak: Float = 0
             for v in mono { peak = max(peak, abs(v)) }
+            let dynamics = meter.consume(mono, rate: rate)
             let out = detector!.push(mono, host: host)
             lock.lock()
+            reading = dynamics
+            updated = CACurrentMediaTime()
             frames.append(contentsOf: out)
             if peak > 1e-5 { loud = true }
             if frames.count > 2_000 { frames.removeFirst(frames.count - 2_000) }
@@ -507,8 +529,12 @@ private final class Analyzer: @unchecked Sendable {
     }
 
     func reset() {
-        queue.async { [self] in detector?.reset() }
-        lock.lock(); frames.removeAll(); loud = false; lock.unlock()
+        queue.async { [self] in
+            detector?.reset()
+            meter = MusicEnvelope()
+            lock.lock(); reading = nil; lock.unlock()
+        }
+        lock.lock(); reading = nil; frames.removeAll(); loud = false; lock.unlock()
     }
 }
 

@@ -1,15 +1,8 @@
 import SwiftUI
 import AppKit
 
-/// Stained Glass: a grand backlit rose window fills the frame. Hundreds of leaded glass shards
-/// are cut into concentric fan rings and coloured from the album / colour-match palette. As each
-/// lyric word is sung the panes behind and around it ignite from the centre outward, lead lines
-/// catch the beat, and light shafts and dust motes drift across the glass. The words themselves
-/// sit in embossed leaded glass with a springy pop reveal, karaoke light-fill and caustic halo.
-///
-/// Pure function of song time. Every shard polygon, lead path, beam, mote and glint is built
-/// once in `prepare`; frames only evaluate closed-form colours and transforms from `t`, so
-/// previews, scrubbing and the live stage match and 4K / 120 fps stays smooth.
+/// Curved lancets and jewel bands form a rose window. Each syllable sends
+/// a wave through the panes. The tracery is prepared once per surface.
 struct StainedGlassStyle: LyricStyle {
     struct Shard: Sendable {
         let path: Path
@@ -68,9 +61,10 @@ struct StainedGlassStyle: LyricStyle {
             teal = second.hueShifted(0.06).saturated(0.55, value: 1)
             gold = RGBA(1.0, 0.83, 0.45).mix(h, 0.24)
             white = RGBA(0.985, 0.965, 0.925)
-            deep = sh.mix(RGBA(0.018, 0.016, 0.032), 0.46)
-            let accent = li.saturated(0.45, value: 0.96).mix(h, 0.42)
-            jewels = [h, second, rose, teal, gold, accent]
+            deep = RGBA(0.008, 0.009, 0.028).mix(sh, 0.085)
+            jewels = [RGBA(0.11,0.28,0.98).mix(h,0.20), RGBA(0.03,0.87,0.88).mix(second,0.20),
+                      RGBA(0.96,0.055,0.24).mix(rose,0.30), RGBA(0.66,0.22,1).mix(h,0.32),
+                      RGBA(1,0.65,0.12).mix(gold,0.27), RGBA(0.05,0.71,0.43).mix(second,0.30)]
         }
     }
 
@@ -96,9 +90,6 @@ struct StainedGlassStyle: LyricStyle {
     static let enterLead = 0.55
     static let exitTail = 0.95
 
-    private static let ringRadii: [Double] = [0.10, 0.21, 0.34, 0.49, 0.66, 0.86, 1.08, 1.34]
-    private static let ringSectors: [Int] = [6, 10, 14, 18, 24, 28, 32, 38]
-
     // MARK: - Preparation
 
     func prepare(_ tl: LyricsTimeline, env: StyleEnvironment) -> Prepared {
@@ -114,104 +105,103 @@ struct StainedGlassStyle: LyricStyle {
 
         // Lyrics ride in the heart of the rose window. Wrapping and glyph outlines are measured
         // once, exactly like the other Showpieces.
-        let base: Double = full ? 58 : 48
+        let base: Double = full ? 78 : 64
         let layout = EffectBuilder.build(.aurora, tl, env: env,
                                          options: .init(baseSize: base, wrap: 0.72, lineSpacing: 1.18),
                                          spans: { _ in [] })
 
-        // Leaded rose-window shards: concentric rings, alternate rings staggered by half a pane,
-        // and a diagonal cut through some panes for cut-glass variety. Detail drops in preview and
-        // Low Power so the window keeps its shape without paying for every tiny sliver.
-        let detail = env.surface == .preview ? 0.62 : (env.lowPower ? 0.78 : 1.0)
         var rng = SeededRandom(env.seed, 0x57A1ED)
-        var shards: [Shard] = []
-        shards.reserveCapacity(240)
-        var dimPaths = [Path(), Path(), Path(), Path(), Path(), Path()]
-        var leadPath = Path()
-        let jewelCount = palette.jewels.count
+        var shards = [Shard](), glints = [Glint]()
+        var dimPaths = Array(repeating: Path(), count: palette.jewels.count)
+        var leadPath = Path(), rings = [Path]()
+        let bounds = CGRect(x: 0, y: 0, width: W, height: H)
+        let rose = min(W * 0.46, H * 0.61)
+        let petals = 12
+        let step = 2 * Double.pi / Double(petals)
 
-        func polar(_ r: Double, _ a: Double) -> CGPoint {
-            CGPoint(x: center.x + cos(a) * r, y: center.y + sin(a) * r)
+        func polar(_ r: Double, _ angle: Double) -> CGPoint {
+            CGPoint(x: center.x + cos(angle) * r * rose, y: center.y + sin(angle) * r * rose)
         }
-        func addShard(_ pts: [CGPoint], ring: Int, sector: Int, sectors: Int, tone: Double, bias: Double) {
-            guard pts.count >= 3 else { return }
-            var path = Path()
-            path.move(to: pts[0])
-            for p in pts.dropFirst() { path.addLine(to: p) }
-            path.closeSubpath()
-            var cx = 0.0, cy = 0.0
-            for p in pts { cx += p.x; cy += p.y }
-            let n = Double(pts.count)
-            let centroid = CGPoint(x: cx / n, y: cy / n)
-            let slot = ((sector + ring * 2 + Int(tone * 4)) % jewelCount + jewelCount) % jewelCount
-            let shard = Shard(path: path, center: centroid, slot: slot, tone: tone,
-                              bias: min(1, max(0, bias)))
-            shards.append(shard)
+        func add(_ path: Path, _ slot: Int, main: Bool = false) {
+            let box = path.boundingRect
+            guard box.intersects(bounds) else { return }
+            let c = CGPoint(x: box.midX, y: box.midY)
+            let bias = hypot(c.x - center.x, c.y - center.y) / max(1, radius)
+            let tone = rng.range(0.25, 1)
             dimPaths[slot].addPath(path)
             leadPath.addPath(path)
+            if main { rings.append(path) }
+            shards.append(Shard(path: path, center: c, slot: slot, tone: tone, bias: bias))
         }
 
-        var previousOuter = 0.032
-        for (ring, frac) in Self.ringRadii.enumerated() {
-            let fullSectors = Self.ringSectors[ring]
-            let sectors = max(5, Int((Double(fullSectors) * detail).rounded()))
-            let step = 2 * .pi / Double(sectors)
-            let offset = ring % 2 == 0 ? 0.0 : step * 0.5
-            let rIn = ring == 0 ? 0.032 : previousOuter
-            let rOut = frac
-            for i in 0..<sectors {
-                let (a, b, c) = hash3(ring, i, 17, env.seed)
-                let (d, e, f) = hash3(ring, i, 53, env.seed)
-                let a0 = offset + Double(i) * step + (a - 0.5) * step * 0.22
-                let a1 = offset + Double(i + 1) * step + (b - 0.5) * step * 0.22
-                let jrIn = max(0.012, rIn + (ring == 0 ? 0 : (c - 0.5) * 0.016))
-                let jrOut = rOut + (d - 0.5) * 0.030
-                let p0 = polar(jrIn * radius, a0)
-                let p1 = polar(jrIn * radius, a1)
-                let p2 = polar(jrOut * radius, a1)
-                let p3 = polar(jrOut * radius, a0)
-                let radial = (jrIn + jrOut) * 0.5 / 1.34
-                let bias = radial * 0.62 + (Double(i) / Double(sectors)) * 0.38
-                let tone = e
-                let split = ring >= 2 && sectors >= 12 && (i + ring) % 3 == 0 && env.surface != .preview
-                if split {
-                    // Two cut panes sharing a diagonal lead: p0-p2 divides the quad.
-                    let midA = polar((jrIn + jrOut) * 0.5 * radius, (a0 + a1) * 0.5 + (f - 0.5) * 0.06)
-                    addShard([p0, p1, p2, midA], ring: ring, sector: i, sectors: sectors, tone: tone, bias: bias)
-                    addShard([p0, midA, p3], ring: ring, sector: i + sectors, sectors: sectors,
-                             tone: 1 - tone, bias: bias)
-                } else {
-                    addShard([p0, p1, p2, p3], ring: ring, sector: i, sectors: sectors, tone: tone, bias: bias)
+        // Each band is a closed annulus. Both adjacent panels use exactly
+        // the same arc, so no background bleeds through the lead.
+        func band(_ inner: Double, _ outer: Double, _ n: Int, _ colors: [Int], _ offset: Double = 0) {
+            for i in 0..<n {
+                let a = offset + Double(i) * 2 * .pi / Double(n)
+                let b = offset + Double(i + 1) * 2 * .pi / Double(n)
+                var glass = Path()
+                glass.move(to: polar(inner, a))
+                glass.addLine(to: polar(outer, a))
+                glass.addArc(center: center, radius: outer * rose, startAngle: .radians(a), endAngle: .radians(b), clockwise: false)
+                glass.addLine(to: polar(inner, b))
+                if inner > 0 {
+                    glass.addArc(center: center, radius: inner * rose, startAngle: .radians(b), endAngle: .radians(a), clockwise: true)
+                }
+                glass.closeSubpath()
+                add(glass, colors[i % colors.count])
+            }
+        }
+        band(0, 0.25, 12, [0, 3])
+        band(0.25, 0.32, 36, [4, 2, 4, 1, 0, 1])
+        band(0.32, 0.91, petals, [0, 3], -step / 2)
+        band(0.91, 0.965, 72, [1, 0, 1, 4, 2, 4])
+        band(0.965, 1.055, 48, [2, 3, 0, 3], step / 8)
+        band(1.055, 1.64, 24, [0,3,0,5], -step / 4)
+        band(1.64, 1.73, 72, [4,2,4,1,0,1])
+        if radius > 1.73 * rose {
+            band(1.73, max(2.50, radius / max(1, rose) + 0.1), 48, [0, 3, 0, 2, 0, 5])
+        }
+        for r in [0.25, 0.32, 0.91, 0.965, 1.055, 1.64, 1.73] {
+            let d = rose * r
+            rings.append(Path(ellipseIn: CGRect(x: center.x-d, y: center.y-d, width: 2*d, height: 2*d)))
+        }
+
+        func lancet(_ base: Double, _ top: Double, _ width: Double, _ angle: Double, _ slot: Int, _ strong: Bool) {
+            let a = polar(base, angle), b = polar(top, angle)
+            let span = top - base
+            let left = polar(base + span * 0.45, angle - width)
+            let right = polar(base + span * 0.45, angle + width)
+            var path = Path()
+            path.move(to: a)
+            path.addCurve(to: b, control1: left, control2: polar(top - span * 0.20, angle - width))
+            path.addCurve(to: a, control1: polar(top - span * 0.20, angle + width), control2: right)
+            path.closeSubpath()
+            add(path, slot, main: strong)
+        }
+        for i in 0..<petals {
+            let angle = Double(i) * step
+            let even = i.isMultiple(of: 2)
+            lancet(0.32, 0.91, step * 0.52, angle, even ? 2 : 1, true)
+            lancet(0.39, 0.85, step * 0.33, angle, even ? 4 : 5, false)
+            lancet(0.45, 0.78, step * 0.155, angle, even ? 2 : 1, false)
+            lancet(0.59, 0.90, step * 0.12, angle + step / 2, 4, false)
+            lancet(0, 0.25, step * 0.47, angle, even ? 1 : 4, false)
+            for k in 0..<2 {
+                let side = angle + step * 0.5 * Double(k)
+                lancet(1.055, 1.64, step * 0.285, side, k == 0 ? 2 : 1, true)
+                lancet(1.13, 1.56, step * 0.17, side, k == 0 ? 4 : 0, false)
+                let v = polar(1.005, side)
+                let r = rose * 0.028
+                add(Path(ellipseIn: CGRect(x: v.x - r, y: v.y - r, width: r*2, height: r*2)), k == 0 ? 4 : 1)
+            }
+            for r in [0.32, 0.91, 1.055, 1.64] {
+                let v = polar(r, angle)
+                if bounds.contains(v) {
+                    glints.append(Glint(x: v.x, y: v.y, phase: rng.range(0, 2 * .pi), size: rng.range(1,2.2), tone: rng.unit()))
                 }
             }
-            previousOuter = rOut
         }
-
-        // Structural iron rings (rose mullions) over the leadwork.
-        let rings = [0.21, 0.49, 0.86].map { r in
-            Path(ellipseIn: CGRect(x: center.x - radius * r, y: center.y - radius * r,
-                                   width: radius * r * 2, height: radius * r * 2))
-        }
-
-        // Specular glints at a sparse selection of lead intersections.
-        var glints: [Glint] = []
-        let glintStep = env.lowPower || env.surface == .preview ? 4 : 3
-        for (ri, frac) in Self.ringRadii.enumerated() where ri % 2 == 0 {
-            let sectors = Self.ringSectors[ri]
-            let step = 2 * .pi / Double(sectors)
-            let offset = ri % 2 == 0 ? 0.0 : step * 0.5
-            var i = 0
-            while i < sectors {
-                let (a, b, c) = hash3(ri, i, 73, env.seed)
-                let angle = offset + Double(i) * step + (a - 0.5) * step * 0.1
-                let rr = frac + (b - 0.5) * 0.02
-                let pt = polar(rr * radius, angle)
-                glints.append(Glint(x: pt.x, y: pt.y, phase: c * 2 * .pi,
-                                    size: 0.7 + 0.8 * a, tone: b))
-                i += glintStep
-            }
-        }
-
         // Sunbeams radiating from the centre of the rose window.
         let beamCount = env.reduceMotion ? 3 : (env.lowPower ? 4 : 6)
         var beams: [Beam] = []
@@ -290,10 +280,9 @@ struct StainedGlassStyle: LyricStyle {
         let reduce = env.reduceMotion
         let motion = reduce ? 0.30 : 1.0
         let cy = p.center.y
-        let beats = t * (120.0 / 60.0)
-        let phase = beats * 2 * .pi
-        let beat = pow(0.5 + 0.5 * cos(phase), 3.0)
-        let energy = min(1.55, EffectTiming.energy(p.layout, at: t, decay: 0.42))
+        let dyn = env.dynamics ?? VisualDynamics()
+        let beat = min(1.25, max(EffectTiming.energy(p.layout, at: t, decay: 0.22), dyn.hit * 0.90 + dyn.bass * 0.45))
+        let energy = min(1.65, max(EffectTiming.energy(p.layout, at: t, decay: 0.44), dyn.level * 1.15))
 
         // Visible lyric lines (oldest first) and the per-word light state used by both the glass
         // and the glyphs.
@@ -301,8 +290,8 @@ struct StainedGlassStyle: LyricStyle {
         var lights: [[WordLight]] = []
         for st in p.layout.onStage(t, enter: Self.enterLead, exit: Self.exitTail) {
             let line = st.line
-            let presence = st.presence
-            let shift = st.shift(p.layout.lineHeight * 0.42)
+            let presence = LineHandoff.show(appear: st.appear, leave: st.leave)
+            let shift = reduce ? 0 : st.shift(p.layout.lineHeight * 0.42)
             var rowLights: [WordLight] = []
             rowLights.reserveCapacity(line.words.count)
             for (wi, w) in line.words.enumerated() {
@@ -310,9 +299,9 @@ struct StainedGlassStyle: LyricStyle {
                 let origin = CGPoint(x: o.x, y: o.y + shift)
                 let center = CGPoint(x: origin.x + w.width * 0.5, y: origin.y)
                 let age = t - w.start
-                let ignite = smoothstep(-0.20, 0.10, age)
+                let ignite = Attack.light(age, tau: 0.037)
                 let keep = 0.52 + 0.48 * exp(-max(age, 0) / 1.2)
-                let burst = age >= -0.06 ? exp(-max(age, 0) / 0.34) * smoothstep(-0.06, 0.03, age) : 0
+                let burst = ignite * exp(-max(age, 0) / 0.34)
                 let active = smoothstep(-0.08, 0.06, age) *
                     (1 - smoothstep(max(w.end, w.start + 0.16), max(w.end, w.start + 0.16) + 0.26, t))
                 rowLights.append(WordLight(
@@ -331,84 +320,81 @@ struct StainedGlassStyle: LyricStyle {
             Gradient(colors: [pal.deep.color, pal.shadow.mix(pal.surface, 0.32).color, pal.deep.color]),
             startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: H)))
 
-        // Soft backlight behind the rose: stronger on the beat and sung words.
-        let backR = max(W, H) * (0.56 + 0.035 * beat + 0.03 * min(energy, 1.2))
+        // Soft cathedral backlight behind the rose: rich backlit jewel glow that breathes with beats.
+        let backR = max(W, H) * (0.62 + 0.045 * beat + 0.035 * min(energy, 1.2))
         ctx.fill(Path(fullRect), with: .radialGradient(
-            Gradient(colors: [pal.primary.alpha(0.12 + 0.07 * beat + 0.05 * energy).color,
-                              pal.secondary.alpha(0.07 + 0.04 * beat).color, .clear]),
+            Gradient(colors: [pal.gold.mix(pal.white, 0.28).alpha(0.24 + 0.12 * beat + 0.08 * energy).color,
+                              pal.primary.alpha(0.18 + 0.10 * beat + 0.06 * energy).color,
+                              pal.secondary.alpha(0.09 + 0.05 * beat).color, .clear]),
             center: p.center, startRadius: 0, endRadius: backR))
 
-        // 2. Dim leaded glass: batched by jewel slot (six fills total at any panel count).
-        let detail = env.lowPower || env.surface == .preview ? 0.82 : 1.0
-        for slot in 0..<p.dimPaths.count {
-            let jewel = pal.jewels[slot % pal.jewels.count]
-            let dim = pal.shadow.mix(pal.surface, 0.28).mix(jewel, 0.24 + 0.05 * beat).alpha(0.90 * detail)
-            ctx.fill(p.dimPaths[slot], with: .color(dim.color))
+        // Deep cobalt shadows and transmitted cathedral sunlight.
+        let detail = env.lowPower ? 0.84 : 1.0
+        for (slot,path) in p.dimPaths.enumerated() {
+            let jewel = pal.jewels[slot]
+            ctx.fill(path, with: .color(pal.deep.mix(jewel, 0.48).color))
         }
-
-        // 3. Ignited shards: words light the panes around them from the centre outward; the current
-        // line also sends a gentle radial wave through the window as it arrives.
-        let beamRX = max(W * 0.32, 320 * u)
-        let beamRY = max(H * 0.25, 240 * u)
-        var litCount = 0
+        let waves = lights.flatMap { $0 }.filter { $0.age >= -0.05 && $0.age < 1.35 && $0.presence > 0.005 }
         for shard in p.shards {
             var lit = 0.0
-            for si in 0..<lights.count {
-                for l in lights[si] {
-                    guard l.heat > 0.004 || l.burst > 0.004 else { continue }
-                    let dx = (shard.center.x - l.center.x) / beamRX
-                    let dy = (shard.center.y - l.center.y) / beamRY
-                    let g = exp(-(dx * dx + dy * dy) * 1.55)
-                    lit = max(lit, l.heat * (0.34 + 0.66 * g) + l.burst * g * 0.42)
+            for l in waves {
+                let r = hypot(shard.center.x - l.center.x, shard.center.y - l.center.y) / max(1, p.radius)
+                let elapsed = l.age - r * 0.48
+                if elapsed >= 0 {
+                    let intensity = Attack.light(elapsed, tau: 0.038) * exp(-elapsed / 0.34)
+                    let sustained = 0.36 * l.active * exp(-r * 3.8)
+                    lit = max(lit, l.presence * max(intensity, sustained) * (1 - smoothstep(1.02, 1.35, l.age)))
                 }
             }
-            for st in visible {
-                let wave = smoothstep(st.line.start - 0.45, st.line.start + 1.0, t + shard.bias * 0.35)
-                lit = max(lit, wave * 0.24 * st.presence)
-            }
-            lit = min(1.35, lit)
-            guard lit > 0.02 else { continue }
-            litCount += 1
-            let jewel = pal.jewels[shard.slot % pal.jewels.count]
-            let glass = jewel.mix(pal.white, 0.06 + 0.22 * min(lit, 1.0))
-            let a = min(1.0, 0.18 + 0.72 * lit) * detail
-            ctx.fill(shard.path, with: .color(glass.alpha(a).color))
-            if lit > 0.52 {
-                ctx.stroke(shard.path, with: .color(pal.white.alpha(0.20 * min(lit - 0.52, 0.6) / 0.6).color),
-                           style: StrokeStyle(lineWidth: max(0.55, 1.0 * u), lineJoin: .round))
-            }
+            let radialWash = max(0, 1 - shard.bias * 1.15) * (0.14 + 0.16 * beat)
+            let totalLit = min(1.0, lit * 0.92 + radialWash)
+            let jewel = pal.jewels[shard.slot]
+            let core = jewel.mix(pal.white, 0.16 + totalLit * 0.56).mix(pal.gold, totalLit * 0.14)
+            let glass = pal.deep.mix(jewel, 0.52 + 0.32 * totalLit)
+            let box = shard.path.boundingRect
+            let start = CGPoint(x: box.minX, y: box.minY)
+            let end = CGPoint(x: box.maxX, y: box.maxY)
+            let luminance = (0.72 + 0.24 * shard.tone - 0.22 * shard.bias + 0.52 * totalLit) * detail
+            let middle = glass.mix(core, min(1, luminance))
+            ctx.fill(shard.path, with: .linearGradient(Gradient(colors: [
+                glass.color, middle.color, glass.mix(core, min(1, 0.46 + totalLit * 0.58)).color, glass.color
+            ]), startPoint: start, endPoint: end))
         }
 
-        // 4. Beams of coloured light sweeping through the glass.
+        // 4. Cathedral sunbeams pouring radially through the glass.
         let beamTones = [pal.primary, pal.secondary, pal.gold]
-        let beamAlpha = (0.055 + 0.085 * beat + 0.055 * energy) * (env.lowPower ? 0.8 : 1.0)
-        for beam in p.beams {
-            let a = beam.angle + (reduce ? 0 : sin(t * beam.speed + beam.phase) * 0.16) * motion
-            let spread = beam.halfWidth * (1 + 0.10 * beat)
-            let len = p.radius * 1.45
-            let tipL = CGPoint(x: p.center.x + cos(a - spread) * len, y: p.center.y + sin(a - spread) * len)
-            let tipR = CGPoint(x: p.center.x + cos(a + spread) * len, y: p.center.y + sin(a + spread) * len)
-            var path = Path()
-            path.move(to: p.center)
-            path.addLine(to: tipL)
-            path.addLine(to: tipR)
-            path.closeSubpath()
-            let tone = beamTones[beam.tone % beamTones.count]
-            let a0 = beamAlpha * beam.strength * (reduce ? 0.75 : 1.0)
-            ctx.fill(path, with: .linearGradient(
-                Gradient(colors: [tone.mix(pal.white, 0.22).alpha(min(1, a0 * 1.35)).color,
-                                  tone.alpha(a0 * 0.62).color, .clear]),
-                startPoint: p.center, endPoint: tipR))
+        let beamAlpha = (0.12 + 0.13 * beat + 0.08 * energy) * (env.lowPower ? 0.78 : 1.0)
+        ctx.drawLayer { rays in
+            rays.blendMode = .plusLighter
+            for beam in p.beams {
+                let a = beam.angle + (reduce ? 0 : sin(t * beam.speed + beam.phase) * 0.16) * motion
+                let spread = beam.halfWidth * (1.28 + 0.14 * beat)
+                let len = p.radius * 1.48
+                let mid = CGPoint(x: p.center.x + cos(a) * len, y: p.center.y + sin(a) * len)
+                let tipL = CGPoint(x: p.center.x + cos(a - spread) * len, y: p.center.y + sin(a - spread) * len)
+                let tipR = CGPoint(x: p.center.x + cos(a + spread) * len, y: p.center.y + sin(a + spread) * len)
+                var path = Path()
+                path.move(to: p.center)
+                path.addLine(to: tipL)
+                path.addLine(to: tipR)
+                path.closeSubpath()
+                let tone = beamTones[beam.tone % beamTones.count]
+                let a0 = beamAlpha * beam.strength * (reduce ? 0.72 : 1.0)
+                rays.fill(path, with: .linearGradient(
+                    Gradient(colors: [tone.mix(pal.white, 0.34).alpha(min(1, a0 * 1.15)).color,
+                                      tone.alpha(a0 * 0.50).color, .clear]),
+                    startPoint: p.center, endPoint: mid))
+            }
         }
 
         // 5. Lead came, structural rose rings, then dancing dust motes and glints.
         ctx.stroke(p.leadPath, with: .color(pal.deep.alpha(0.95).color),
-                   style: StrokeStyle(lineWidth: max(1.4, 2.35 * u), lineCap: .round, lineJoin: .round))
+                   style: StrokeStyle(lineWidth: max(1.2, 2.95 * u), lineCap: .round, lineJoin: .round))
         for ring in p.rings {
             ctx.stroke(ring, with: .color(pal.deep.alpha(0.94).color),
-                       style: StrokeStyle(lineWidth: max(2.0, 3.6 * u)))
-            ctx.stroke(ring, with: .color(pal.gold.mix(pal.white, 0.45).alpha(0.10 + 0.09 * beat + 0.06 * energy).color),
-                       style: StrokeStyle(lineWidth: max(0.6, 0.95 * u)))
+                       style: StrokeStyle(lineWidth: max(2.2, 6.6 * u)))
+            ctx.stroke(ring, with: .color(pal.gold.mix(pal.white, 0.45).alpha(0.41 + 0.14 * beat + 0.08 * energy).color),
+                       style: StrokeStyle(lineWidth: max(0.6, 1.25 * u)))
         }
         // Thin metallic bevel over the lead catches the beat.
         ctx.stroke(p.leadPath, with: .color(pal.white.alpha(0.035 + 0.075 * beat + 0.04 * energy).color),
@@ -465,21 +451,22 @@ struct StainedGlassStyle: LyricStyle {
             let st = visible[si]
             let lineLights = lights[si]
             guard !lineLights.isEmpty else { continue }
-            let presence = st.presence
+            let presence = LineHandoff.show(appear: st.appear, leave: st.leave)
             guard presence > 0.004 else { continue }
 
-            // A soft dark pool behind the line protects readability over the bright glass.
-            let blockW = max((lineLights.map { $0.word.width }.max() ?? fs * 4) * 1.25, fs * 5.2)
-            let blockCenter = CGPoint(x: W * 0.5, y: cy + st.shift(p.layout.lineHeight * 0.42))
-            ctx.fill(Path(ellipseIn: CGRect(x: blockCenter.x - blockW, y: blockCenter.y - fs * 1.85,
-                                            width: blockW * 2, height: fs * 3.7)),
-                     with: .radialGradient(Gradient(colors: [pal.deep.alpha(0.62 * presence).color,
-                                                             pal.deep.alpha(0.32 * presence).color, .clear]),
-                                           center: blockCenter, startRadius: 0, endRadius: blockW))
+            // A soft translucent shadow pool behind the line keeps words crisp without hiding the center rose.
+            let blockW = lineLights.reduce(0.0) { max($0, $1.word.x + $1.word.width) } + fs * 1.35
+            let blockH = fs * 0.62 + Double(st.line.rows) * p.layout.lineHeight * 0.44
+            var pool = ctx
+            pool.translateBy(x: W * 0.5, y: cy + lineLights[0].shift)
+            pool.scaleBy(x: blockW, y: blockH)
+            pool.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
+                      with: .radialGradient(Gradient(colors: [pal.deep.alpha(0.62 * presence).color, .clear]),
+                                            center: .zero, startRadius: 0.35, endRadius: 1))
 
             // Caustic halos behind each word.
             for l in lineLights {
-                let strength = l.heat * 0.26 + l.burst * 0.50 + l.active * 0.22
+                let strength = l.burst * 0.26 + l.active * 0.10
                 guard strength > 0.01 else { continue }
                 let haloR = max(l.word.width * 0.92, fs * 2.15)
                 let litCol = pal.primary.mix(pal.white, 0.22 + 0.18 * l.active)
@@ -490,7 +477,7 @@ struct StainedGlassStyle: LyricStyle {
                                                center: l.center, startRadius: 0, endRadius: haloR))
             }
 
-            let unlitInk = pal.light.mix(pal.primary, 0.20).mix(pal.white, 0.36).alpha(1)
+            let unlitInk = pal.white.mix(pal.primary, 0.20).alpha(1)
             let litColor = pal.primary.mix(pal.white, 0.76).mix(pal.gold, 0.18)
 
             for l in lineLights {
@@ -498,7 +485,7 @@ struct StainedGlassStyle: LyricStyle {
                 guard alpha > 0.004 else { continue }
                 let w = l.word
                 let springPop = Ease.spring(l.age + 0.16, response: 0.34, damping: 0.56)
-                let scale = min(1.24, max(0.68, 0.72 + 0.30 * springPop + 0.10 * l.active + 0.04 * l.burst))
+                let scale = reduce ? 1 : min(1.055, max(0.95, 0.95 + 0.05 * springPop + 0.034 * l.active))
                 let centerX = l.center.x
                 let centerY = l.center.y
                 var glyphs = p.layout.glyphs(l.line, l.wordIndex, at: l.origin)
@@ -512,51 +499,46 @@ struct StainedGlassStyle: LyricStyle {
                 // Soft contact shadow and embossed glass body.
                 ctx.fill(glyphs.offsetBy(dx: 0, dy: fs * 0.06),
                          with: .color(pal.deep.alpha(0.62 * alpha).color))
-                ctx.fill(glyphs, with: .color(unlitInk.alpha(0.90 * alpha).color))
+
                 ctx.stroke(glyphs, with: .color(pal.deep.alpha(0.98 * alpha).color),
-                           style: StrokeStyle(lineWidth: max(1.6, fs * 0.085), lineJoin: .round))
+                           style: StrokeStyle(lineWidth: max(1.6, fs * 0.096), lineJoin: .round))
 
                 let on = smoothstep(-0.12, 0.08, l.age)
+                if on <= 0.005 { ctx.fill(glyphs, with: .color(unlitInk.alpha(0.70 * alpha).color)) }
                 if on > 0.005 {
                     let lit = litColor.mix(pal.white, 0.16 * l.active + 0.10 * l.burst)
                     FX.wipe(&ctx, glyphs, x: x0, width: scaledWidth, progress: l.progress,
-                            unlit: unlitInk.alpha(0.90 * alpha), lit: lit.alpha(min(1, alpha * 1.04)),
+                            unlit: unlitInk.alpha((0.70 + 0.26 * on) * alpha), lit: lit.alpha(min(1, alpha * 1.04)),
                             feather: max(4, fs * 0.15))
                     // Bright glass bevel and leaded rim.
                     ctx.stroke(glyphs, with: .color(lit.mix(pal.white, 0.35).alpha(min(1, (0.22 + 0.40 * l.active + 0.32 * l.burst) * alpha)).color),
                                style: StrokeStyle(lineWidth: max(0.55, fs * 0.026), lineJoin: .round))
-                    let glowStrength = (l.heat * 0.36 + l.burst * 0.78 + l.active * 0.22) * alpha
+                    let glowStrength = (l.burst * 0.54 + l.active * 0.15) * alpha
                     if glowStrength > 0.012 {
                         glows.append((glyphs, lit, glowStrength))
                     }
                 }
 
-                // Ignition sparks fan out from the word when it is sung.
+                // Ignition sparks fan out gently from the word when sung.
                 if !reduce, l.age >= 0, l.age < 0.68 {
                     let a = clamp01(l.age / 0.68)
                     let fade = (1 - a) * (1 - a) * alpha
-                    let reach = Ease.outCubic(a) * max(scaledWidth * 0.62, fs * 1.20)
-                    for k in 0..<10 {
+                    let reach = Ease.outCubic(a) * max(scaledWidth * 0.58, fs * 1.15)
+                    for k in 0..<8 {
                         let (ha, hb, hc) = hash3(k, l.wordIndex + l.line.index * 17, 151, p.seed)
-                        let ang = Double(k) * 2 * .pi / 10.0 + ha * 0.5 + Double(l.line.index) * 0.3
+                        let ang = Double(k) * 2 * .pi / 8.0 + ha * 0.5 + Double(l.line.index) * 0.3
                         let dist = reach * (0.55 + 0.45 * hb)
-                        let p0 = CGPoint(x: centerX + cos(ang) * dist, y: centerY + sin(ang) * dist * 0.72)
-                        let pr = (k % 3 == 0 ? 0.20 : 0.11) * fs * 0.20 * (0.6 + 0.6 * hc)
+                        let p0 = CGPoint(x: centerX + cos(ang) * dist, y: centerY + sin(ang) * dist * 0.70)
+                        let pr = (k % 3 == 0 ? 0.18 : 0.10) * fs * 0.18 * (0.6 + 0.6 * hc)
                         ctx.fill(Path(ellipseIn: CGRect(x: p0.x - pr, y: p0.y - pr, width: pr * 2, height: pr * 2)),
-                                 with: .color(pal.gold.mix(pal.white, 0.55).alpha(min(1, fade)).color))
+                                 with: .color(pal.gold.mix(pal.white, 0.55).alpha(min(1, fade * 0.85)).color))
                     }
-                    let ringR = fs * (0.55 + 1.75 * Ease.outCubic(a))
-                    let ringRect = CGRect(x: centerX - ringR, y: centerY - ringR * 0.62 * scale,
-                                          width: ringR * 2, height: ringR * 1.24 * scale)
-                    ctx.stroke(Path(ellipseIn: ringRect),
-                               with: .color(pal.gold.mix(pal.white, 0.35).alpha(min(1, 0.55 * fade)).color),
-                               style: StrokeStyle(lineWidth: max(0.9, fs * 0.035)))
                 }
             }
         }
 
         // One bloom pass for every lit word keeps the glass glowing without per-word blur cost.
-        if !glows.isEmpty {
+        if !glows.isEmpty && !env.lowPower && !reduce {
             ctx.drawLayer { layer in
                 layer.blendMode = .plusLighter
                 layer.addFilter(.blur(radius: max(5, fs * 0.24)))

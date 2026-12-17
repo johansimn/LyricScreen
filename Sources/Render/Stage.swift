@@ -137,7 +137,7 @@ actor PreparedCache {
     private var preparing: [Key: Task<PreparedStage, Never>] = [:]
     private var order: [Key] = []
 
-    func get(_ style: StyleID, _ tl: LyricsTimeline, _ env: StyleEnvironment) async -> PreparedStage {
+    func get(_ style: StyleID, _ tl: LyricsTimeline, _ env: StyleEnvironment, transient: Bool = false) async -> PreparedStage {
         let key = Key(tl, style, env)
         if let hit = entries[key] { return hit }
         if let job = preparing[key] { return await job.value }
@@ -147,6 +147,8 @@ actor PreparedCache {
         preparing[key] = job
         let made = await job.value
         preparing[key] = nil
+        // Interim transcripts change every few words. Never evict a full song for one.
+        if transient { return made }
         entries[key] = made
         order.append(key)
         if order.count > 40 { entries[order.removeFirst()] = nil }   // songs × styles × screens, plus the 13 window tiles
@@ -267,8 +269,8 @@ private final class StageLayerNSView: NSView {
         self.frameTime = frameTime
         super.init(frame: NSRect(origin: .zero, size: env.canvas))
         wantsLayer = true
+        // First paint when the view has a display and a known backing scale.
         observeTime()
-        renderNow(atCaptionTime: CACurrentMediaTime())
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -292,6 +294,8 @@ private final class StageLayerNSView: NSView {
         self.stage = stage
         self.env = env
         if self.frameTime !== frameTime {
+            if let timeToken { self.frameTime.removeObserver(timeToken) }
+            timeToken = nil
             self.frameTime = frameTime
             observeTime()
         }
@@ -301,10 +305,13 @@ private final class StageLayerNSView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard window != nil else {
+            if let timeToken { frameTime.removeObserver(timeToken) }
+            timeToken = nil
             captionLink?.invalidate()
             captionLink = nil
             return
         }
+        if timeToken == nil { observeTime() }
         renderNow(atCaptionTime: CACurrentMediaTime())
     }
 
@@ -323,6 +330,7 @@ private final class StageLayerNSView: NSView {
     }
 
     private func renderNow(atCaptionTime captionTime: Double) {
+        guard window != nil else { return }
         let t = frameTime.layerTime
         var captionLines: [LiveCaptions.Line]?
         if case .liveCaptions(let captions) = stage { captionLines = captions.lines }
@@ -339,7 +347,15 @@ private final class StageLayerNSView: NSView {
         if layer?.contentsScale != backing { layer?.contentsScale = backing }
 
         autoreleasepool {
-            let content = StageRenderContent(stage: stage, env: env, t: t, captionTime: captionTime)
+            var live = env
+            if !env.reduceMotion, env.surface != .preview {
+                switch stage {
+                case .djBooth, .flame, .hyperspace: live.dynamics = AudioSync.shared.visualDynamics
+                case .effect(let effect) where effect.kind == .aurora: live.dynamics = AudioSync.shared.visualDynamics
+                default: break
+                }
+            }
+            let content = StageRenderContent(stage: stage, env: live, t: t, captionTime: captionTime)
             let renderer = ImageRenderer(content: content)
             renderer.proposedSize = .init(env.canvas)
             renderer.scale = scale
