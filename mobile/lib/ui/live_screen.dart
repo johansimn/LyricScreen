@@ -36,11 +36,18 @@ class _LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateM
   }
 
   void _onTick(Duration elapsed) {
-    final interval = Duration(microseconds: (1000000 / widget.settings.quality.fps).round());
-    if (_lastTick != null && elapsed - _lastTick! < interval) return;
+    final interval = widget.settings.frameRateLimit.frameInterval;
+    if (interval != null && _lastTick != null && elapsed - _lastTick! < interval) return;
     _lastTick = elapsed;
     widget.controller.tick();
   }
+
+  String _matchChipKey(ColorMatch match) => switch (match) {
+        ColorMatch.trueMatch => 'live-true-match',
+        ColorMatch.vibrant => 'live-vibrant',
+        ColorMatch.trueNeutrals => 'live-trueNeutrals',
+        ColorMatch.manual => 'live-manual',
+      };
 
   @override
   void dispose() {
@@ -192,11 +199,7 @@ class _LiveScreenState extends State<LiveScreen> with SingleTickerProviderStateM
                         children: [
                           for (final match in ColorMatch.values)
                             ChoiceChip(
-                              key: Key(match == ColorMatch.trueMatch
-                                  ? 'live-true-match'
-                                  : match == ColorMatch.vibrant
-                                      ? 'live-vibrant'
-                                      : 'live-trueNeutrals'),
+                              key: Key(_matchChipKey(match)),
                               label: Text(match.shortTitle),
                               selected: settings.colorMatch == match,
                               onSelected: (_) => settings.setColorMatch(match),

@@ -9,7 +9,7 @@ struct AlbumBackground: Hashable, Sendable {
 
 /// Matches BeatBorder's Color match setting when lyrics follow the album cover.
 enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
-    case trueMatch, vibrant, trueNeutrals
+    case trueMatch, vibrant, trueNeutrals, manual
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
         case .trueMatch: return "True Match"
         case .vibrant: return "Vibrant"
         case .trueNeutrals: return "True Whites & Blacks"
+        case .manual: return "Manual"
         }
     }
 
@@ -26,6 +27,7 @@ enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
         case .trueMatch: return "True Match"
         case .vibrant: return "Vibrant"
         case .trueNeutrals: return "True B&W"
+        case .manual: return "Manual"
         }
     }
 
@@ -34,6 +36,7 @@ enum ColorMatch: String, CaseIterable, Identifiable, Sendable {
         case .trueMatch: return "Faithful album colors like BeatBorder's True Match, lifted for readable lyrics."
         case .vibrant: return "Vivid color boost like BeatBorder's Vibrant, lifted for readable lyrics."
         case .trueNeutrals: return "True Whites & Blacks: keeps album whites and blacks pure while preserving vivid colors."
+        case .manual: return "Use your own lyric, highlight and secondary colors in every style. They are remembered with this mode."
         }
     }
 }
@@ -59,6 +62,7 @@ enum AlbumColors {
             case .trueMatch: return trueMatch
             case .vibrant: return vibrant
             case .trueNeutrals: return trueNeutrals
+            case .manual: return vibrant
             }
         }
     }
@@ -117,6 +121,22 @@ enum AlbumColors {
         let vibrant = palette(from: lights(from: regions, style: .vibrant), match: .vibrant)
         let trueNeutrals = palette(from: lights(from: regions, style: .trueNeutrals), match: .trueNeutrals)
         return Palettes(trueMatch: trueMatch, vibrant: vibrant, trueNeutrals: trueNeutrals)
+    }
+
+    /// Manual Color match: the chosen lyric colors plus a matching backdrop derived from them.
+    /// A dark text color gets a light tinted backdrop; a light text color gets a dark one.
+    static func manual(text: RGBA, highlight: RGBA, secondary: RGBA) -> Palette {
+        func luminance(_ c: RGBA) -> Double {
+            func linear(_ x: Double) -> Double { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear(min(max(c.r, 0), 1)) + 0.7152 * linear(min(max(c.g, 0), 1)) + 0.0722 * linear(min(max(c.b, 0), 1))
+        }
+        let lightBackdrop = luminance(text) < 0.45
+        let base = lightBackdrop ? RGBA(1, 1, 1) : RGBA(0.045, 0.05, 0.065)
+        let shadow = base.mix(highlight, lightBackdrop ? 0.10 : 0.06)
+        let surface = base.mix(highlight, lightBackdrop ? 0.18 : 0.18)
+        let light = surface.mix(secondary, 0.22).mix(highlight, lightBackdrop ? 0.22 : 0.32)
+        let background = AlbumBackground(shadow: shadow, surface: surface, light: light)
+        return Palette(lyrics: LyricColors(text: text, highlight: highlight, secondary: secondary), background: background)
     }
 
     /// Legacy helpers used by tools/clocksim: vibrant is the closest match to the old vivid colours.
@@ -279,6 +299,8 @@ enum AlbumColors {
             return shapeVibrant(picked: picked, chromatic: chromatic, chromaticShare: chromaticShare)
         case .trueNeutrals:
             return shapeTrueNeutrals(picked: picked, chromaticShare: chromaticShare, dominantChromatic: dominantChromatic)
+        case .manual:
+            return shapeTrueMatch(picked: picked, chromaticShare: chromaticShare, dominantChromatic: dominantChromatic)
         }
     }
 
@@ -483,6 +505,8 @@ enum AlbumColors {
 
     private static func palette(from regions: [Region], match: ColorMatch = .trueMatch) -> Palette {
         if match == .trueNeutrals { return trueNeutralPalette(from: regions) }
+        // Manual palettes are built separately by manual(text:highlight:secondary:).
+        _ = match
         guard let first = regions.first else { return fallback }
         let primary = first.lab
         let second = regions.count > 1 ? regions[1].lab : primary

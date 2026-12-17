@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum TopPanel: String, CaseIterable, Identifiable {
-    case size = "Size", font = "Font", lockScreen = "Lock Screen", colors = "Colors", lyrics = "Live Lyrics", frameRate = "Frame Rate"
+    case size = "Size", font = "Font", lockScreen = "Lock Screen", colors = "Colors", lyrics = "Live Lyrics", frameRate = "Performance"
     var id: String { rawValue }
 }
 
@@ -64,33 +64,47 @@ struct FontPanel: View {
 
 struct FrameRatePanel: View {
     @ObservedObject var s = AppSettings.shared
-    private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 4)
 
     var body: some View {
         PanelCard {
-            Text("Frame Rate").font(.headline)
-            LazyVGrid(columns: columns, spacing: 6) {
+            Text("Performance").font(.headline)
+            Text("Frame rate").font(.subheadline.weight(.semibold))
+            LazyVGrid(columns: columns, spacing: 5) {
                 ForEach(FrameRateLimit.allCases) { rate in
-                    Button { s.frameRateLimit = rate } label: {
-                        HStack(spacing: 4) {
-                            Text(rate.title)
-                            Spacer(minLength: 0)
-                            if s.frameRateLimit == rate {
-                                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
-                            }
-                        }
-                        .font(.callout.weight(.medium))
-                        .padding(.horizontal, 9).padding(.vertical, 7)
-                        .background(s.frameRateLimit == rate ? Color.white.opacity(0.14) : Color.white.opacity(0.05),
-                                    in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    presetButton(rate.title, selected: s.frameRateLimit == rate) { s.frameRateLimit = rate }
                 }
             }
             Text(s.frameRateLimit.detail).font(.caption).foregroundStyle(.secondary)
-            Text("Higher rates use more CPU and GPU.").font(.caption).foregroundStyle(.secondary)
+            Divider()
+            Text("Resolution").font(.subheadline.weight(.semibold))
+            LazyVGrid(columns: columns, spacing: 5) {
+                ForEach(RenderResolution.allCases) { resolution in
+                    presetButton(resolution.title, selected: s.resolution == resolution) { s.resolution = resolution }
+                }
+            }
+            Text(s.resolution.detail).font(.caption).foregroundStyle(.secondary)
+            Text("Infinite uses your display's full refresh rate. Previews stay native.")
+                .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func presetButton(_ title: String, selected: Bool, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 2) {
+                Text(title).lineLimit(1).minimumScaleFactor(0.5)
+                Spacer(minLength: 0)
+                if selected {
+                    Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                }
+            }
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 6).padding(.vertical, 5)
+            .background(selected ? Color.white.opacity(0.14) : Color.white.opacity(0.05),
+                        in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -151,7 +165,7 @@ struct ColorsPanel: View {
             Toggle(isOn: $s.matchAlbum) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Match the album cover")
-                    Text("Use cover colors for backgrounds and lyrics, in the window and live. Color match follows BeatBorder. Maps keep their navigation palette.")
+                    Text("Use cover colors for backgrounds and lyrics, in the window and live. Pick Manual to use your own colors in every style. Color match follows BeatBorder. Maps keep their navigation palette.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -164,6 +178,10 @@ struct ColorsPanel: View {
                 Text(s.colorMatch.detail).font(.caption).foregroundStyle(.secondary)
             }
             Divider()
+            Text(s.matchAlbum && s.colorMatch == .manual ? "Manual colors (active)" : "Manual colors")
+                .font(.subheadline.weight(.semibold))
+            Text("Used when Color match is Manual or album matching is off.")
+                .font(.caption).foregroundStyle(.secondary)
             ColorPicker("Lyric text", selection: $s.textColor, supportsOpacity: false)
             QuickColorPresets(selection: $s.textColor)
             ColorPicker("Highlight", selection: $s.highlightColor, supportsOpacity: false)

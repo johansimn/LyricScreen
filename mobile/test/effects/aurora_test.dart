@@ -44,6 +44,8 @@ void main() {
       Size size = const Size(412, 760),
       bool preview = false,
       bool reduceMotion = false,
+      LyricColors? colors,
+      AlbumBackground? background,
     }) async {
       settings.setReduceMotion(reduceMotion);
       await tester.pumpWidget(MaterialApp(
@@ -57,8 +59,8 @@ void main() {
                   lyrics: lyrics,
                   lineIndex: line,
                   time: time,
-                  colors: palette.lyrics,
-                  albumBackground: palette.background,
+                  colors: colors ?? palette.lyrics,
+                  albumBackground: background ?? palette.background,
                   canvas: size,
                   settings: settings,
                   preview: preview,
@@ -81,5 +83,26 @@ void main() {
     await frame(8.2, 1);
     await frame(2.0, 0, reduceMotion: true);
     await frame(2.0, 0, size: const Size(190, 260), preview: true);
+
+    // Album-matched palettes: warm/cool cover, neutral artwork and a large canvas.
+    const ember = LyricColors(
+      text: RGBA(1, 1, 1),
+      highlight: RGBA(0.96, 0.30, 0.18),
+      secondary: RGBA(0.25, 0.60, 0.95, 0.7),
+    );
+    const emberBg = AlbumBackground(
+      shadow: RGBA(0.06, 0.03, 0.03),
+      surface: RGBA(0.32, 0.16, 0.12),
+      light: RGBA(0.62, 0.28, 0.20),
+    );
+    const silver = LyricColors(
+      text: RGBA(1, 1, 1),
+      highlight: RGBA(0.55, 0.55, 0.55),
+      secondary: RGBA(0.70, 0.70, 0.70, 0.5),
+    );
+    await frame(1.5, 0, colors: ember, background: emberBg);
+    await frame(6.8, 1, colors: ember, background: emberBg);
+    await frame(3.0, 0, size: const Size(1920, 1080), colors: ember, background: emberBg);
+    await frame(2.0, 0, colors: silver, background: null);
   });
 }

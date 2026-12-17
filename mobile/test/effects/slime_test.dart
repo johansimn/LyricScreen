@@ -2,25 +2,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lyricscreen_mobile/core/album_colors.dart';
 import 'package:lyricscreen_mobile/core/demo_content.dart';
 import 'package:lyricscreen_mobile/core/settings.dart';
-import 'package:lyricscreen_mobile/ui/styles/cooking_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/effect_stage.dart';
+import 'package:lyricscreen_mobile/ui/styles/slime_style.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('CookingStage paints all five recipe stages and reduce motion without errors', (tester) async {
+  testWidgets('SlimeStage paints pop, drip and reduce-motion frames without errors',
+      (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final settings = AppSettings.memory();
     addTearDown(settings.dispose);
     final palette = AlbumColors.fallback().vibrant;
-    const canvas = Size(412, 620);
+    const canvas = Size(412, 420);
 
-    // Times sample seasoning, sear/flip, slice and plate/serve, plus a handover.
-    for (final t in [0.6, 2.4, 4.95, 8.0, 9.8, 12.4, 16.2, 18.0, 21.0, 26.0, 30.0]) {
+    for (final t in [4.2, 4.4, 4.7, 4.95, 6.2, 9.0]) {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: Center(
-            child: CookingStage(
+            child: SlimeStage(
               args: EffectStageArgs(
                 lyrics: StyleSample.lyrics,
                 lineIndex: StyleSample.lyrics.lineIndexAt(t) ?? 0,
@@ -42,41 +42,39 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: Center(
-          child: SizedBox(
-            width: 180,
-            height: 225,
-            child: CookingStage(
-              args: EffectStageArgs(
-                lyrics: StyleSample.lyrics,
-                lineIndex: 1,
-                time: 4.95,
-                colors: palette.lyrics,
-                albumBackground: palette.background,
-                canvas: const Size(180, 225),
-                settings: settings,
-                preview: true,
-              ),
+          child: SlimeStage(
+            args: EffectStageArgs(
+              lyrics: StyleSample.lyrics,
+              lineIndex: StyleSample.lyrics.lineIndexAt(4.95) ?? 0,
+              time: 4.95,
+              colors: palette.lyrics,
+              albumBackground: palette.background,
+              canvas: canvas,
+              settings: settings,
+              preview: true,
             ),
           ),
         ),
       ),
     ));
     await tester.pump();
-    expect(tester.takeException(), isNull, reason: 'preview tile');
+    expect(tester.takeException(), isNull, reason: 'preview');
 
     settings.setReduceMotion(true);
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: CookingStage(
-          args: EffectStageArgs(
-            lyrics: StyleSample.lyrics,
-            lineIndex: 1,
-            time: 4.95,
-            colors: palette.lyrics,
-            albumBackground: palette.background,
-            canvas: canvas,
-            settings: settings,
-            preview: false,
+        body: Center(
+          child: SlimeStage(
+            args: EffectStageArgs(
+              lyrics: StyleSample.lyrics,
+              lineIndex: StyleSample.lyrics.lineIndexAt(4.95) ?? 0,
+              time: 4.95,
+              colors: palette.lyrics,
+              albumBackground: palette.background,
+              canvas: canvas,
+              settings: settings,
+              preview: false,
+            ),
           ),
         ),
       ),

@@ -812,7 +812,7 @@ struct MessagesStyle: LyricStyle {
             ("coffee", "Coffee", true), ("tea", "Tea", true), ("wine", "Wine", true),
             ("beer", "Beer", true), ("drink", "Drink", true), ("drinks", "Drinks", true),
             ("champagne", "Champagne", true), ("cocktail", "Cocktail", true), ("cocktails", "Cocktails", true),
-            ("juice", "Juice", true), ("dinner", "Dinner", false), ("lunch", "Lunch", false),
+            ("juice", "Juice", true), ("lunch", "Lunch", false),
             ("breakfast", "Breakfast", false), ("brunch", "Brunch", false), ("cake", "Cake", false),
             ("chocolate", "Chocolate", false), ("sugar", "Something sweet", false), ("sweets", "Sweets", false),
             ("pizza", "Pizza", false), ("pasta", "Pasta", false), ("burger", "Burger", false),

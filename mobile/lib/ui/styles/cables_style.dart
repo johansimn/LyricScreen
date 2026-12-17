@@ -101,6 +101,7 @@ double _inOutCubic(double t) {
 }
 
 Offset _mix(Offset a, Offset b, double k) => Offset(a.dx + (b.dx - a.dx) * k, a.dy + (b.dy - a.dy) * k);
+double _lerp(double a, double b, double t) => a + (b - a) * t;
 
 class _CableRun {
   const _CableRun({
@@ -173,7 +174,8 @@ class _BackCable {
     required this.width,
     required this.phase,
     required this.speed,
-    required this.hot,
+    required this.colorSlot,
+    required this.front,
   });
 
   final Offset p0;
@@ -183,7 +185,8 @@ class _BackCable {
   final double width;
   final double phase;
   final double speed;
-  final bool hot;
+  final int colorSlot;
+  final bool front;
 }
 
 class _CablesDocument {
@@ -347,24 +350,86 @@ _CablesDocument _buildDocument(EffectStageArgs a, bool calm) {
     ));
   }
 
+  // Hella dense snake pit: 560 bodies at full size, 360 in preview tiles and 96 in calm mode.
+  // Counts match the Mac engine; batching in `_drawBack` keeps the huge tangle fast to paint.
   final rng = math.Random((0xCAB1E5 ^ (a.lyrics.lines.length * 7919)) & 0x7fffffff);
-  final count = calm ? 3 : (a.preview ? 5 : 9);
+  final count = calm ? 96 : (a.preview ? 360 : 560);
   final back = <_BackCable>[];
   for (var i = 0; i < count; i++) {
-    final y = H * (i % 3 == 0 ? 0.12 + rng.nextDouble() * 0.18 : 0.68 + rng.nextDouble() * 0.24);
-    final p0 = Offset(-W * 0.05, y + (rng.nextDouble() * 2 - 1) * 0.08 * H);
-    final p3 = Offset(W * 1.05, y + (rng.nextDouble() * 2 - 1) * 0.12 * H);
-    final c1 = Offset(W * (0.2 + rng.nextDouble() * 0.22), y + (rng.nextDouble() * 2 - 1) * 0.24 * H);
-    final c2 = Offset(W * (0.58 + rng.nextDouble() * 0.24), y + (rng.nextDouble() * 2 - 1) * 0.24 * H);
+    final front = !calm && i % 6 == 2;
+    Offset p0, c1, c2, p3;
+    if (front) {
+      // Foreground snakes alternate top and bottom edges; many bring their heads into frame.
+      final topEdge = ((i ~/ 6) % 2) == 0;
+      final baseY = H * (topEdge ? _lerp(-0.05, 0.13, rng.nextDouble()) : _lerp(0.87, 1.05, rng.nextDouble()));
+      final endIn = rng.nextDouble() < 0.55;
+      p0 = Offset(-W * 0.08, baseY + _lerp(-0.07, 0.07, rng.nextDouble()) * H);
+      final endX = W * (endIn ? _lerp(0.26, 0.84, rng.nextDouble()) : 1.08);
+      p3 = Offset(endX, baseY + _lerp(-0.07, 0.07, rng.nextDouble()) * H);
+      final sag = topEdge ? H * _lerp(0.02, 0.12, rng.nextDouble()) : -H * _lerp(0.02, 0.12, rng.nextDouble());
+      c1 = Offset(W * _lerp(0.12, 0.34, rng.nextDouble()), baseY + sag + _lerp(-0.05, 0.05, rng.nextDouble()) * H);
+      c2 = Offset(
+        endIn ? math.min(endX - W * 0.10, W * _lerp(0.30, 0.62, rng.nextDouble())) : W * _lerp(0.58, 0.84, rng.nextDouble()),
+        baseY + sag + _lerp(-0.05, 0.05, rng.nextDouble()) * H,
+      );
+    } else {
+      final style = rng.nextDouble();
+      if (style < 0.58) {
+        // Long horizontal snakes winding across the whole frame.
+        final y0 = H * _lerp(0.02, 0.98, rng.nextDouble());
+        final y1 = H * _lerp(0.02, 0.98, rng.nextDouble());
+        final endIn = rng.nextDouble() < 0.36;
+        p0 = Offset(-W * _lerp(0.04, 0.14, rng.nextDouble()), y0);
+        final endX = W * (endIn ? _lerp(0.50, 0.97, rng.nextDouble()) : _lerp(1.04, 1.14, rng.nextDouble()));
+        p3 = Offset(endX, y1);
+        final swing = H * _lerp(0.12, 0.38, rng.nextDouble());
+        c1 = Offset(W * _lerp(0.14, 0.36, rng.nextDouble()), y0 * 0.4 + y1 * 0.2 + _lerp(-swing, swing, rng.nextDouble()));
+        c2 = Offset(
+          endIn ? endX - W * _lerp(0.18, 0.36, rng.nextDouble()) : W * _lerp(0.58, 0.84, rng.nextDouble()),
+          y1 * 0.4 + y0 * 0.2 + _lerp(-swing, swing, rng.nextDouble()),
+        );
+      } else if (style < 0.86) {
+        final up = rng.nextDouble() < 0.5;
+        final endIn = rng.nextDouble() < 0.34;
+        final y0 = H * (up ? _lerp(0.55, 1.06, rng.nextDouble()) : _lerp(-0.06, 0.45, rng.nextDouble()));
+        final y1 = H * (up ? _lerp(-0.06, 0.45, rng.nextDouble()) : _lerp(0.55, 1.06, rng.nextDouble()));
+        p0 = Offset(-W * _lerp(0.04, 0.12, rng.nextDouble()), y0);
+        final endX = W * (endIn ? _lerp(0.52, 0.97, rng.nextDouble()) : _lerp(1.04, 1.12, rng.nextDouble()));
+        p3 = Offset(endX, y1);
+        c1 = Offset(
+          W * _lerp(0.22, 0.44, rng.nextDouble()),
+          y0 + (y1 - y0) * _lerp(0.02, 0.42, rng.nextDouble()) + _lerp(-0.14, 0.14, rng.nextDouble()) * H,
+        );
+        c2 = Offset(
+          endIn ? endX - W * _lerp(0.18, 0.36, rng.nextDouble()) : W * _lerp(0.56, 0.78, rng.nextDouble()),
+          y0 + (y1 - y0) * _lerp(0.58, 0.98, rng.nextDouble()) + _lerp(-0.14, 0.14, rng.nextDouble()) * H,
+        );
+      } else {
+        final endIn = rng.nextDouble() < 0.34;
+        final x0 = W * _lerp(0.02, 0.98, rng.nextDouble());
+        final x1 = W * _lerp(0.02, 0.98, rng.nextDouble());
+        p0 = Offset(x0, -H * _lerp(0.06, 0.16, rng.nextDouble()));
+        final endY = endIn ? H * _lerp(0.54, 0.97, rng.nextDouble()) : H * _lerp(1.06, 1.16, rng.nextDouble());
+        p3 = Offset(x1, endY);
+        final swing = W * _lerp(0.05, 0.20, rng.nextDouble());
+        c1 = Offset(x0 + _lerp(-swing, swing, rng.nextDouble()), H * _lerp(0.08, 0.34, rng.nextDouble()));
+        c2 = Offset(
+          x1 + _lerp(-swing, swing, rng.nextDouble()),
+          endIn ? endY - H * _lerp(0.18, 0.34, rng.nextDouble()) : H * _lerp(0.52, 0.8, rng.nextDouble()),
+        );
+      }
+    }
+    final rawWidth = front ? _lerp(4.0, 8.8, rng.nextDouble()) : _lerp(1.4, 5.0, rng.nextDouble());
     back.add(_BackCable(
       p0: p0,
       c1: c1,
       c2: c2,
       p3: p3,
-      width: math.max(1.1, (2.2 + rng.nextDouble() * 3.8) * unit),
+      width: math.max(1.25, rawWidth * math.max(unit, 0.55)),
       phase: rng.nextDouble() * 6.28,
-      speed: 0.11 + rng.nextDouble() * 0.14,
-      hot: i % 4 == 0,
+      speed: _lerp(0.09, 0.32, rng.nextDouble()),
+      colorSlot: rng.nextInt(7),
+      front: front,
     ));
   }
   return _CablesDocument(lines: lines, back: back, unit: math.max(unit, 0.5));
@@ -422,10 +487,11 @@ class _CablesPainter extends CustomPainter {
     final calm = args.settings.reduceMotion || (args.preview && !args.settings.showPreviewAnimations);
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    _drawBack(canvas, t, calm);
+    _drawBack(canvas, t, calm, front: false);
     final current = _activeLine(t);
     if (current > 0) _drawLine(canvas, doc.lines[current - 1], t, calm);
     if (current >= 0) _drawLine(canvas, doc.lines[current], t, calm);
+    _drawBack(canvas, t, calm, front: true);
     canvas.restore();
   }
 
@@ -443,35 +509,132 @@ class _CablesPainter extends CustomPainter {
     return lo - 1;
   }
 
-  void _drawBack(Canvas canvas, double t, bool calm) {
+  void _drawBack(Canvas canvas, double t, bool calm, {required bool front}) {
+    if (front && calm) return;
     final c = args.colors;
     final ice = const Color(0xFF6BB8FF);
     final accent = c.highlight.color;
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..isAntiAlias = true;
+    final secondary = c.secondary.color;
+    final white = Colors.white;
+    // Seven album-matched snake colour slots, shared with the Mac engine's palette shape.
+    final palette = <Color>[
+      accent,
+      Color.lerp(accent, const Color(0xFFFFB347), 0.35)!,
+      Color.lerp(accent, const Color(0xFFFF5A5F), 0.35)!,
+      Color.lerp(ice, accent, 0.22)!,
+      Color.lerp(accent, const Color(0xFFFFD166), 0.42)!,
+      Color.lerp(secondary, accent, 0.12)!,
+      Color.lerp(secondary, const Color(0xFF9B6BFF), 0.40)!,
+    ];
+    const slots = 7;
+    const classes = 3;
+    final widthUnit = math.max(doc.unit, 0.55);
+    // Three width classes (thin, medium, wide) x seven slots. Combining every snake into a few
+    // Paths batches hundreds of bodies into a handful of draw calls.
+    const classWidths = <double>[2.1, 3.4, 6.2];
+    final outlines = front ? List<Path>.generate(slots * classes, (_) => Path()) : <Path>[];
+    final glows = List<Path>.generate(slots * classes, (_) => Path());
+    final bodies = List<Path>.generate(slots * classes, (_) => Path());
+    final spines = List<Path>.generate(slots * classes, (_) => Path());
+    final headPaths = List<Path>.generate(slots, (_) => Path());
+    final tonguePaths = List<Path>.generate(slots, (_) => Path());
+    final used = List<int>.filled(slots * classes, 0);
+    final headUsed = List<int>.filled(slots, 0);
     for (var i = 0; i < doc.back.length; i++) {
       final bc = doc.back[i];
-      final sway = calm ? 0.0 : math.sin(t * bc.speed * 2.1 + bc.phase) * 10 * doc.unit;
-      final sway2 = calm ? 0.0 : math.cos(t * bc.speed * 1.6 + bc.phase * 1.7) * 8 * doc.unit;
+      if (bc.front != front) continue;
+      final sway = calm ? 0.0 : math.sin(t * bc.speed * 2.1 + bc.phase) * 11 * widthUnit;
+      final sway2 = calm ? 0.0 : math.cos(t * bc.speed * 1.6 + bc.phase * 1.7) * 9 * widthUnit;
+      final swing3 = calm ? 0.0 : math.sin(t * bc.speed * 3.1 + bc.phase * 2.3) * 3.5 * widthUnit;
       final path = Path()
         ..moveTo(bc.p0.dx, bc.p0.dy)
-        ..cubicTo(bc.c1.dx, bc.c1.dy + sway, bc.c2.dx, bc.c2.dy + sway2, bc.p3.dx, bc.p3.dy);
-      final base = Color.lerp(i.isEven ? ice : c.secondary.color, accent, bc.hot ? 0.34 : 0.12)!;
-      paint
-        ..color = base.withValues(alpha: 0.045)
-        ..strokeWidth = bc.width * 2.2;
-      canvas.drawPath(path, paint);
-      paint
-        ..color = base.withValues(alpha: 0.18)
-        ..strokeWidth = bc.width;
-      canvas.drawPath(path, paint);
-      paint
-        ..color = Color.lerp(base, Colors.white, 0.35)!.withValues(alpha: 0.16)
-        ..strokeWidth = math.max(0.55, bc.width * 0.22);
-      canvas.drawPath(path, paint);
+        ..cubicTo(bc.c1.dx + swing3, bc.c1.dy + sway, bc.c2.dx - swing3, bc.c2.dy + sway2, bc.p3.dx, bc.p3.dy);
+      final cls = front ? 2 : (bc.width >= 3.1 * widthUnit ? 1 : 0);
+      final idx = bc.colorSlot * classes + cls;
+      used[idx]++;
+      bodies[idx].addPath(path, Offset.zero);
+      if (front) outlines[idx].addPath(path, Offset.zero);
+      if (front || cls > 0 || i % 3 == 0) glows[idx].addPath(path, Offset.zero);
+      if (cls > 0 || i % 3 == 0) spines[idx].addPath(path, Offset.zero);
+      // Heads: every front snake and every fourth background snake so the pile reads as living
+      // snakes with eyes and flicking tongues rather than plain cables.
+      if (front || i % 4 == 0) {
+        final headR = math.max(1.2, bc.width * (front ? 0.64 : 0.52));
+        final head = bc.p3;
+        headUsed[bc.colorSlot]++;
+        headPaths[bc.colorSlot].addOval(Rect.fromCircle(center: head, radius: headR));
+        if (front || i % 8 == 0) {
+          var dx = head.dx - bc.c2.dx;
+          var dy = head.dy - bc.c2.dy;
+          final len = math.max(0.001, math.sqrt(dx * dx + dy * dy));
+          dx /= len;
+          dy /= len;
+          final base = Offset(head.dx + dx * headR * 0.5, head.dy + dy * headR * 0.5);
+          final tip = Offset(head.dx + dx * headR * (front ? 2.6 : 2.0), head.dy + dy * headR * (front ? 2.6 : 2.0));
+          final fork = headR * (front ? 0.85 : 0.55);
+          tonguePaths[bc.colorSlot]
+            ..moveTo(base.dx, base.dy)
+            ..lineTo(tip.dx, tip.dy)
+            ..moveTo(tip.dx, tip.dy)
+            ..lineTo(tip.dx + dx * fork - dy * fork, tip.dy + dy * fork + dx * fork)
+            ..moveTo(tip.dx, tip.dy)
+            ..lineTo(tip.dx + dx * fork + dy * fork, tip.dy + dy * fork - dx * fork);
+        }
+      }
     }
+    final strokePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+    final fillPaint = Paint()..style = PaintingStyle.fill..isAntiAlias = true;
+    final tonguePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = math.max(0.55, 0.85 * widthUnit);
+    for (var s = 0; s < slots; s++) {
+      final base = palette[s];
+      final spineCol = Color.lerp(base, white, 0.34)!;
+      final tongueCol = Color.lerp(base, const Color(0xFFFF4D6D), 0.45)!;
+      for (var cls = 0; cls < classes; cls++) {
+        final idx = s * classes + cls;
+        if (used[idx] == 0) continue;
+        final w = classWidths[cls] * widthUnit * (front ? 1.0 : 0.94);
+        if (front) {
+          outlineStroke(strokePaint, outlines[idx], const Color(0xFF000000), 0.34, w * 1.28, canvas);
+        }
+        if (used[idx] > 0 && (front || cls > 0 || s.isEven)) {
+          strokePaint
+            ..color = base.withValues(alpha: front ? 0.075 : 0.04)
+            ..strokeWidth = w * 2.5;
+          canvas.drawPath(glows[idx], strokePaint);
+        }
+        strokePaint
+          ..color = base.withValues(alpha: front ? 0.42 : 0.20)
+          ..strokeWidth = w;
+        canvas.drawPath(bodies[idx], strokePaint);
+        if (cls > 0 || s % 2 == 0) {
+          strokePaint
+            ..color = spineCol.withValues(alpha: front ? 0.24 : 0.13)
+            ..strokeWidth = math.max(0.55, w * 0.25);
+          canvas.drawPath(spines[idx], strokePaint);
+        }
+      }
+      if (headUsed[s] > 0) {
+        fillPaint.color = Color.lerp(base, white, 0.16)!.withValues(alpha: front ? 0.86 : 0.62);
+        canvas.drawPath(headPaths[s], fillPaint);
+        tonguePaint.color = tongueCol.withValues(alpha: front ? 0.72 : 0.46);
+        canvas.drawPath(tonguePaths[s], tonguePaint);
+      }
+    }
+  }
+
+  void outlineStroke(Paint paint, Path path, Color color, double alpha, double width, Canvas canvas) {
+    paint
+      ..color = color.withValues(alpha: alpha)
+      ..strokeWidth = width;
+    canvas.drawPath(path, paint);
   }
 
   void _drawLine(Canvas canvas, _CableLine line, double t, bool calm) {

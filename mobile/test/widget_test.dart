@@ -280,7 +280,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('all 38 styles render the timed sample without errors', (tester) async {
+  testWidgets('all 40 styles render the timed sample without errors', (tester) async {
     final settings = AppSettings.memory()..setPreviewAnimations(false);
     addTearDown(settings.dispose);
     final palette = AlbumColors.fallback().vibrant;

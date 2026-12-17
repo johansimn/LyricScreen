@@ -257,12 +257,13 @@ struct ConstructionStyle: LyricStyle {
         // windows. A second row of darker nearer buildings gives the city real depth.
         var rand = SeededRandom(env.seed, 0x434F4E53)
         let horizon = H * 0.84
-        let ambientCount = immersive ? 31 : (env.surface == .preview ? 12 : 21)
+        // A much fuller built-out skyline: more, taller towers packed along the horizon.
+        let ambientCount = immersive ? 54 : (env.surface == .preview ? 20 : 36)
         var ambient: [AmbientTower] = []
         for i in 0..<ambientCount {
-            let x = W * (Double(i) + rand.range(-0.34, 0.34)) / Double(ambientCount)
-            let width = W / Double(ambientCount) * rand.range(0.58, 1.22)
-            let h = (immersive ? 172 : 96) * unit * rand.range(0.30, 1.05)
+            let x = W * (Double(i) + rand.range(-0.36, 0.36)) / Double(ambientCount)
+            let width = W / Double(ambientCount) * rand.range(0.62, 1.34)
+            let h = (immersive ? 236 : 136) * unit * rand.range(0.32, 1.12)
             ambient.append(AmbientTower(x: x, width: width, top: horizon - h,
                                         columns: max(2, Int(width / (12 * unit))),
                                         rows: max(2, Int(h / (16 * unit))),
@@ -272,7 +273,7 @@ struct ConstructionStyle: LyricStyle {
         }
 
         // Buildable sky: a sparse field of stars above the city glow.
-        let starCount = immersive ? 92 : (env.surface == .preview ? 26 : 58)
+        let starCount = immersive ? 116 : (env.surface == .preview ? 28 : 70)
         var stars: [Star] = []
         for _ in 0..<starCount {
             stars.append(Star(x: rand.range(0, W), y: rand.range(H * 0.02, H * 0.56),
@@ -307,26 +308,32 @@ struct ConstructionStyle: LyricStyle {
         let safeRect = CGRect(x: safeX0, y: safeY0, width: max(8, safeX1 - safeX0), height: max(8, safeY1 - safeY0))
         let safeGuard = safeRect.insetBy(dx: -8 * unit, dy: -8 * unit)
 
-        // Midground: unfinished concrete frames and scaffold decks clustered in the side margins,
-        // never across the lyric block.
-        let siteWanted = immersive ? 6 : (env.surface == .preview ? 2 : 4)
+        // Midground: a dense row of tall, built-out concrete and glass frames packed into the side
+        // margins in lanes, never across the lyric block. More floors, more bays, much taller.
+        let siteWanted = immersive ? 8 : (env.surface == .preview ? 3 : 6)
+        let lanesPerSide = max(1, (siteWanted + 1) / 2)
         var siteFrames: [SiteFrame] = []
         for i in 0..<siteWanted {
             let onLeft = i % 2 == 0
-            let zoneX0 = onLeft ? W * 0.012 : safeGuard.maxX + 6 * unit
-            let zoneX1 = onLeft ? safeGuard.minX - 6 * unit : W * 0.988
+            let lane = i / 2
+            let zoneX0 = onLeft ? W * 0.010 : safeGuard.maxX + 6 * unit
+            let zoneX1 = onLeft ? safeGuard.minX - 6 * unit : W * 0.990
             let zoneW = zoneX1 - zoneX0
-            guard zoneW > 26 * unit else { continue }
-            let width = min(zoneW * 0.82, max(26 * unit, W * rand.range(0.052, 0.095)))
-            let cx = zoneX0 + (zoneX1 - zoneX0) * rand.range(0.36, 0.64)
-            let height = H * (0.13 + 0.07 * rand.unit())
-            let baseY = horizon + H * 0.030
+            guard zoneW > 22 * unit else { continue }
+            let laneW = zoneW / Double(lanesPerSide)
+            let width = min(laneW * 0.86, max(22 * unit, W * rand.range(0.052, 0.095)))
+            guard width >= 16 * unit else { continue }
+            let jitter = rand.range(-0.14, 0.14)
+            let laneCenter = zoneX0 + (Double(lane) + 0.5 + jitter) / Double(lanesPerSide) * zoneW
+            let cx = min(max(laneCenter, zoneX0 + width * 0.5), zoneX1 - width * 0.5)
+            let height = H * (0.18 + 0.15 * rand.unit())
+            let baseY = horizon + H * 0.032
             let rect = CGRect(x: cx - width * 0.5 - 2 * unit, y: baseY - height - max(6 * unit, height * 0.08),
                               width: width + 4 * unit, height: height + max(6 * unit, height * 0.08))
             guard !rect.intersects(safeGuard), rect.minX >= 0, rect.maxX <= W else { continue }
             siteFrames.append(SiteFrame(x: cx, width: width, height: height,
-                                        floors: max(3, Int(height / (30 * unit))),
-                                        bays: max(2, Int(width / (26 * unit))),
+                                        floors: max(5, Int(height / (22 * unit))),
+                                        bays: max(3, Int(width / (20 * unit))),
                                         seed: rand.next()))
         }
 
@@ -344,11 +351,11 @@ struct ConstructionStyle: LyricStyle {
 
         // Welding flashes tucked near the low steelwork at the edges, outside the lyric box.
         var welds: [WeldFlash] = []
-        for (i, xPos) in [W * 0.14, W * 0.86, W * 0.72].enumerated() {
-            let pt = CGPoint(x: xPos, y: H * (0.74 + 0.06 * rand.unit()))
+        for (i, xPos) in [W * 0.08, W * 0.14, W * 0.22, W * 0.78, W * 0.86, W * 0.94].enumerated() {
+            let pt = CGPoint(x: xPos, y: H * (0.70 + 0.11 * rand.unit()))
             guard !safeGuard.contains(pt) else { continue }
-            welds.append(WeldFlash(x: pt.x, y: pt.y, phase: [0.2, 2.6, 4.4][i],
-                                   rate: [2.2, 1.8, 2.6][i]))
+            welds.append(WeldFlash(x: pt.x, y: pt.y, phase: [0.2, 2.6, 4.4, 1.1, 3.5, 5.2][i],
+                                   rate: [2.2, 1.8, 2.6, 2.0, 2.4, 2.9][i]))
         }
 
         // The Umeda Sky Building: two slim towers linked by a circular rooftop observatory ring.
@@ -387,9 +394,27 @@ struct ConstructionStyle: LyricStyle {
                                     jib: min(W * 0.15, 196 * unit), direction: smallX < W * 0.5 ? 1 : -1,
                                     phase: 4.3, hookDrop: min(H * 0.12, hookRoom * 0.75)))
         }
+        // Two extra far-side tower cranes silhouette the wider built-out site. Their mast tops
+        // stay above the lyric box's top edge so no steel can cross the words.
+        let extraCranes: [(x: Double, side: Bool, heightFrac: Double, jibW: Double, phase: Double)] = [
+            (W * 0.030, true, 0.64, 0.12, 5.1),
+            (W * 0.970, false, 0.58, 0.11, 1.3),
+        ]
+        for extra in extraCranes {
+            if extra.side, extra.x > safeGuard.minX - 10 * unit { continue }
+            if !extra.side, extra.x < safeGuard.maxX + 10 * unit { continue }
+            let candidateTop = craneTopY + H * (1 - extra.heightFrac) * 0.22
+            let backTop = min(candidateTop, safeGuard.minY - 16 * unit)
+            guard backTop > Double(env.topInset) + 6 * unit else { continue }
+            let mastH = max(H * 0.08, craneBaseY - backTop)
+            let hookRoom = max(0, safeGuard.minY - 8 * unit - (backTop + 12 * unit))
+            cranes.append(CraneSpec(baseX: extra.x, baseY: craneBaseY, mastHeight: mastH,
+                                    jib: min(W * extra.jibW, 170 * unit), direction: extra.side ? 1 : -1,
+                                    phase: extra.phase, hookDrop: min(H * 0.09, hookRoom * 0.70)))
+        }
 
         // Rising dust and weld sparks. Reduced on battery and when motion is reduced.
-        let speckCount = env.reduceMotion ? 0 : (env.lowPower ? 24 : (immersive ? 110 : (env.surface == .preview ? 18 : 58)))
+        let speckCount = env.reduceMotion ? 0 : (env.lowPower ? 34 : (immersive ? 156 : (env.surface == .preview ? 28 : 80)))
         var specks: [Speck] = []
         for _ in 0..<speckCount {
             specks.append(Speck(x: rand.range(0, W), y: rand.range(H * 0.12, H * 0.92),
@@ -539,7 +564,7 @@ struct ConstructionStyle: LyricStyle {
             for r in 0..<b.rows {
                 for col in 0..<b.columns {
                     let h = Self.hash01(b.seed, UInt64(r * 97 + col * 31 + 5))
-                    guard h > 0.67 else { continue }
+                    guard h > 0.58 else { continue }
                     let wx = x0 + (Double(col) + 0.30) * b.width / Double(max(b.columns, 1))
                     let wy = b.top + (Double(r) + 0.35) * (horizon - b.top) / Double(max(b.rows, 1))
                     farWindows.addRect(CGRect(x: wx, y: wy, width: max(1.2, ww), height: max(1.2, wh)))
@@ -756,21 +781,76 @@ struct ConstructionStyle: LyricStyle {
             let capH0 = max(6 * u, h * 0.08)
             let frameBox = CGRect(x: x0 - 4 * u, y: top - capH0 - 2 * u, width: w + 8 * u, height: h + capH0 + 4 * u)
             guard !frameBox.insetBy(dx: -8 * u, dy: -6 * u).intersects(p.safeRect) else { continue }
+            let bay = w / Double(max(frame.bays, 1))
+            let floorH = h / Double(max(frame.floors, 1))
+            // Lower floors are already built out: glass curtain wall, cladding and lit windows.
+            // The upper floors stay open steel and scaffold, so the site looks well under way.
+            let builtRatio = 0.56 + 0.32 * Self.hash01(frame.seed, 911)
+            let builtFloors = max(2, min(frame.floors - 1, Int(Double(frame.floors) * builtRatio)))
+            let openFloors = max(1, frame.floors - builtFloors)
+            let builtTop = top + Double(openFloors) * floorH
+            let inset = w * 0.08
+            let glass = RGBA(0.07, 0.12, 0.17).mix(c.secondary, 0.22)
+            let glassLitWarm = warm
+            let glassLitCool = RGBA(0.52, 0.78, 1.0).mix(c.highlight, 0.24)
             // Dark unfinished mass behind the open frame.
-            let inset = w * 0.10
             ctx.fill(Path(roundedRect: CGRect(x: x0 + inset, y: top + h * 0.12, width: w - inset * 2, height: h * 0.88),
                           cornerRadius: 1),
                      with: .linearGradient(Gradient(colors: [concrete.mix(c.secondary, 0.12).alpha(0.62).color, concrete.alpha(0.78).color]),
                                            startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: baseY)))
+            let builtRect = CGRect(x: x0 + inset * 0.55, y: builtTop, width: w - inset * 1.1, height: max(1, baseY - builtTop))
+            ctx.fill(Path(roundedRect: builtRect, cornerRadius: 1.5),
+                     with: .linearGradient(Gradient(colors: [glass.alpha(0.82).color, glass.mix(c.highlight, 0.10).alpha(0.62).color, concrete.alpha(0.90).color]),
+                                           startPoint: CGPoint(x: builtRect.minX, y: builtRect.minY),
+                                           endPoint: CGPoint(x: builtRect.maxX, y: builtRect.maxY)))
+            // Lit window grid across every completed floor.
+            var closeWindows = Path()
+            var warmWindows = Path()
+            var coolWindows = Path()
+            var mullions = Path()
+            let wCols = max(4, frame.bays * 2)
+            let wRows = builtFloors * 2
+            let cellW = builtRect.width / Double(wCols)
+            let cellH = builtRect.height / Double(max(wRows, 1))
+            for col in 0...wCols {
+                let mx = builtRect.minX + Double(col) * cellW
+                mullions.move(to: CGPoint(x: mx, y: builtRect.minY))
+                mullions.addLine(to: CGPoint(x: mx, y: builtRect.maxY))
+            }
+            for r in 0..<wRows {
+                for col in 0..<wCols {
+                    let hsh = Self.hash01(frame.seed, UInt64(r * 131 + col * 17 + 3))
+                    guard hsh > 0.46 else { continue }
+                    let wr = CGRect(x: builtRect.minX + (Double(col) + 0.22) * cellW,
+                                    y: builtRect.minY + (Double(r) + 0.22) * cellH,
+                                    width: max(1.1, cellW * 0.56), height: max(1.1, cellH * 0.46))
+                    if hsh > 0.78 { closeWindows.addRect(wr) } else if hsh > 0.62 { warmWindows.addRect(wr) } else { coolWindows.addRect(wr) }
+                }
+            }
+            ctx.fill(closeWindows, with: .color(glassLitWarm.alpha(0.24).color))
+            ctx.fill(warmWindows, with: .color(glassLitWarm.alpha(0.64).color))
+            ctx.fill(coolWindows, with: .color(glassLitCool.alpha(0.46).color))
+            ctx.stroke(mullions, with: .color(steel.alpha(0.12).color), lineWidth: 0.55)
             var slabs = Path()
             var columns = Path()
             var braces = Path()
-            let bay = w / Double(max(frame.bays, 1))
-            let floorH = h / Double(max(frame.floors, 1))
+            var netting = Path()
             for b in 0...frame.bays {
                 let cx = x0 + Double(b) * bay
                 columns.move(to: CGPoint(x: cx, y: top))
                 columns.addLine(to: CGPoint(x: cx, y: baseY))
+            }
+            // Open upper floors get denser cross-bracing and safety netting.
+            let netCols = frame.bays * 2
+            for col in 0...netCols {
+                let nx = x0 + w * Double(col) / Double(max(netCols, 1))
+                netting.move(to: CGPoint(x: nx, y: top))
+                netting.addLine(to: CGPoint(x: nx, y: builtTop))
+            }
+            for f in 0..<openFloors {
+                let ny = top + Double(f) * floorH
+                netting.move(to: CGPoint(x: x0, y: ny + floorH * 0.5))
+                netting.addLine(to: CGPoint(x: x0 + w, y: ny + floorH * 0.5))
             }
             for f in 0...frame.floors {
                 let yy = top + Double(f) * floorH
@@ -781,7 +861,8 @@ struct ConstructionStyle: LyricStyle {
             for f in 0..<frame.floors {
                 for b in 0..<frame.bays {
                     let seed = UInt64(f * 37 + b * 11 + 5)
-                    guard Self.hash01(frame.seed, seed) > 0.58 else { continue }
+                    let threshold = f < openFloors ? 0.48 : 0.68
+                    guard Self.hash01(frame.seed, seed) > threshold else { continue }
                     let bx0 = x0 + Double(b) * bay
                     let by0 = top + Double(f) * floorH
                     braces.move(to: CGPoint(x: bx0, y: by0))
@@ -790,9 +871,10 @@ struct ConstructionStyle: LyricStyle {
                     braces.addLine(to: CGPoint(x: bx0, y: by0 + floorH))
                 }
             }
-            ctx.stroke(slabs, with: .color(steel.alpha(0.20).color), lineWidth: 0.85)
-            ctx.stroke(columns, with: .color(steel.alpha(0.15).color), lineWidth: 0.8)
-            ctx.stroke(braces, with: .color(warm.alpha(0.12).color), lineWidth: 0.65)
+            ctx.stroke(slabs, with: .color(steel.alpha(0.22).color), lineWidth: 0.85)
+            ctx.stroke(columns, with: .color(steel.alpha(0.18).color), lineWidth: 0.8)
+            ctx.stroke(braces, with: .color(warm.alpha(0.15).color), lineWidth: 0.65)
+            ctx.stroke(netting, with: .color(steel.alpha(0.15).color), lineWidth: 0.55)
             // Scaffold cage outlines at the top of each unfinished frame.
             var scaffold = Path()
             let capH = max(6 * u, h * 0.08)
@@ -803,17 +885,32 @@ struct ConstructionStyle: LyricStyle {
                 scaffold.move(to: CGPoint(x: cx, y: top - capH))
                 scaffold.addLine(to: CGPoint(x: cx, y: top))
             }
-            ctx.stroke(scaffold, with: .color(steel.alpha(0.22).color), lineWidth: 0.7)
-            // A couple of work lights hang from the upper floors, pulsing gently.
-            for k in 0..<2 {
+            ctx.stroke(scaffold, with: .color(steel.alpha(0.24).color), lineWidth: 0.7)
+            // Rooftop plant and a slim antenna crown the frame, with a red aircraft beacon.
+            let roofBox = CGRect(x: x0 + w * 0.34, y: top - capH - max(4 * u, h * 0.035), width: w * 0.28, height: max(4 * u, h * 0.035))
+            ctx.fill(Path(roundedRect: roofBox, cornerRadius: 1), with: .color(concrete.mix(steel, 0.32).alpha(0.9).color))
+            var mast = Path()
+            let mastX = x0 + w * 0.62
+            mast.move(to: CGPoint(x: mastX, y: roofBox.minY))
+            mast.addLine(to: CGPoint(x: mastX, y: roofBox.minY - h * 0.11))
+            ctx.stroke(mast, with: .color(steel.alpha(0.55).color), lineWidth: max(0.7, 1.0 * u))
+            let beaconP = CGPoint(x: mastX, y: roofBox.minY - h * 0.11)
+            let beaconBlink = env.reduceMotion ? 0.55 : 0.25 + 0.75 * pow(max(0, sin(t * 2.2 + Double(frame.seed % 13))), 5)
+            let beaconR = max(1.2, 2.2 * u)
+            ctx.fill(FX.circle(beaconP, beaconR * 3.8), with: .radialGradient(
+                Gradient(colors: [RGBA(1.0, 0.28, 0.18, 0.42 * beaconBlink).color, .clear]),
+                center: beaconP, startRadius: 0, endRadius: beaconR * 3.8))
+            ctx.fill(FX.circle(beaconP, beaconR), with: .color(RGBA(1.0, 0.38, 0.24, 0.45 + 0.55 * beaconBlink).color))
+            // Work lights hang from the upper floors, pulsing gently.
+            for k in 0..<3 {
                 let seed = UInt64(k * 53 + 9)
-                let lx = x0 + w * (0.24 + 0.52 * Self.hash01(frame.seed, seed))
-                let ly = top + h * (0.18 + 0.28 * Self.hash01(frame.seed, seed + 1))
+                let lx = x0 + w * (0.20 + 0.60 * Self.hash01(frame.seed, seed))
+                let ly = top + h * (0.14 + 0.34 * Self.hash01(frame.seed, seed + 1))
                 let pulse = env.reduceMotion ? 0.6 : 0.55 + 0.45 * sin(t * (0.9 + 0.5 * Double(k)) + Double(frame.seed % 7))
                 let r = max(1.0, 1.35 * u)
                 let glowR = max(5 * u, 10 * u)
                 ctx.fill(FX.circle(CGPoint(x: lx, y: ly), glowR), with: .radialGradient(
-                    Gradient(colors: [warm.alpha(0.20 * pulse).color, .clear]),
+                    Gradient(colors: [warm.alpha(0.22 * pulse).color, .clear]),
                     center: CGPoint(x: lx, y: ly), startRadius: 0, endRadius: glowR))
                 ctx.fill(FX.circle(CGPoint(x: lx, y: ly), r), with: .color(warm.mix(RGBA(1, 1, 1), 0.45).alpha(0.45 + 0.5 * pulse).color))
             }

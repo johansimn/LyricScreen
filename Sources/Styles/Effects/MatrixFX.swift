@@ -2,11 +2,13 @@ import SwiftUI
 
 // MARK: - Dot Matrix
 
-/// A physical split-flap departures board. A black anodised chassis with a smoked-glass window
-/// holds a lattice of card flaps, each with a hinge seam, pins and a real front/back face. Lyrics
-/// are set in a hand-built 5x7 pixel face (descenders, accents; anything it lacks falls back to a
-/// sampled glyph), so every word sits exactly on the board grid the way real departure boards are
-/// programmed.
+/// A physical split-flap departures board set at Tokyo Narita International Airport (NRT). A black
+/// anodised chassis with a smoked-glass window holds a lattice of card flaps, each with a hinge seam,
+/// pins and a real front/back face. Lyrics are set in a hand-built 5x7 pixel face (descenders,
+/// accents; anything it lacks falls back to a sampled glyph), while the airport header and the
+/// rotating NRT departures board use a compact 3x5 pixel face with real airlines, destinations,
+/// flight numbers, gates, local clock and live ON TIME / BOARDING / GATE CLOSED / DEPARTED /
+/// DELAYED / CANCELLED statuses.
 ///
 /// Motion: every letter turns card by card in step with the voice, with a damped overshoot and a
 /// tiny mechanical jitter; old lines fold away as the next line flips in. Lit cards have a warm
@@ -31,6 +33,7 @@ enum MatrixFX {
         let b = cached.board
         let pal = cached.palette
         ctx.draw(Image(decorative: cached.background, scale: 2), in: cached.rect)
+        b.drawDepartures(&ctx, pal, t: t)
 
         // Every cell is a physical split-flap. Claims are built oldest-to-newest so a new line
         // takes over a cell from the old one; the old face stays visible until its flap turns.
@@ -207,6 +210,293 @@ private struct FlipCell {
     let oldLit: Bool
     let newLit: Bool
     let jitter: Double
+}
+
+// MARK: - Tokyo Narita (NRT) departures
+
+private struct NRTFlight {
+    let code: String
+    let city: String
+    let short: String
+    let iata: String
+    let minute: Int
+    let gate: String
+    let delay: Int
+    let cancelled: Bool
+}
+
+private enum NRTStatusKind {
+    case onTime, boarding, gateClosed, departed, delayed, cancelled
+}
+
+private struct NRTDeparture {
+    let flight: NRTFlight
+    let effective: Int
+    let time: String
+    let status: String
+    let shortStatus: String
+    let kind: NRTStatusKind
+}
+
+/// A daily departures board for Tokyo Narita (NRT). Times advance with the song clock from 09:41
+/// local; recently departed rows drop off, upcoming flights rotate in, and gates close, board and
+/// depart at believable times. Delayed and cancelled flights keep their status until they clear.
+private enum NRTSchedule {
+    static let baseMinute = 9 * 60 + 41
+
+    private static func f(_ code: String, _ city: String, _ short: String, _ iata: String,
+                          _ time: String, _ gate: String, delay: Int = 0, cancelled: Bool = false) -> NRTFlight {
+        let p = time.split(separator: ":").map { Int($0) ?? 0 }
+        let m = (p.first ?? 0) * 60 + (p.count > 1 ? p[1] : 0)
+        return NRTFlight(code: code, city: city, short: short, iata: iata, minute: m,
+                         gate: gate, delay: delay, cancelled: cancelled)
+    }
+
+    static let flights: [NRTFlight] = [
+        f("JL 25", "HONG KONG", "HONG KONG", "HKG", "09:25", "94"),
+        f("NH 871", "MANILA", "MANILA", "MNL", "09:38", "54"),
+        f("KE 704", "SEOUL INCHEON", "SEOUL", "ICN", "09:45", "72"),
+        f("OZ 102", "SEOUL INCHEON", "SEOUL", "ICN", "09:50", "81"),
+        f("SQ 11", "SINGAPORE", "SINGAPORE", "SIN", "10:00", "42"),
+        f("CX 501", "HONG KONG", "HONG KONG", "HKG", "10:05", "63"),
+        f("TG 677", "BANGKOK", "BANGKOK", "BKK", "10:15", "91"),
+        f("CI 101", "TAIPEI", "TAIPEI", "TPE", "10:20", "27"),
+        f("MU 272", "SHANGHAI PUDONG", "SHANGHAI", "PVG", "10:30", "33"),
+        f("PR 431", "MANILA", "MANILA", "MNL", "10:35", "64", cancelled: true),
+        f("JL 43", "LONDON HEATHROW", "LONDON", "LHR", "10:45", "84", delay: 25),
+        f("NH 203", "FRANKFURT", "FRANKFURT", "FRA", "10:55", "76"),
+        f("AF 275", "PARIS CDG", "PARIS", "CDG", "11:05", "71"),
+        f("BA 6", "LONDON HEATHROW", "LONDON", "LHR", "11:15", "74"),
+        f("LH 716", "FRANKFURT", "FRANKFURT", "FRA", "11:25", "77"),
+        f("LX 161", "ZURICH", "ZURICH", "ZRH", "11:35", "83"),
+        f("UA 78", "NEW YORK JFK", "NEW YORK", "JFK", "11:45", "113"),
+        f("DL 120", "LOS ANGELES", "LOS ANGELES", "LAX", "12:00", "112"),
+        f("AC 4", "VANCOUVER", "VANCOUVER", "YVR", "12:15", "93"),
+        f("HA 457", "HONOLULU", "HONOLULU", "HNL", "12:30", "96"),
+        f("EK 319", "DUBAI", "DUBAI", "DXB", "12:45", "62"),
+        f("QR 807", "DOHA", "DOHA", "DOH", "13:00", "66"),
+        f("TK 53", "ISTANBUL", "ISTANBUL", "IST", "13:15", "68"),
+        f("AY 74", "HELSINKI", "HELSINKI", "HEL", "13:30", "82"),
+        f("QF 26", "SYDNEY", "SYDNEY", "SYD", "13:45", "71"),
+        f("NZ 90", "AUCKLAND", "AUCKLAND", "AKL", "14:00", "77"),
+        f("AI 307", "DELHI", "DELHI", "DEL", "14:15", "53"),
+        f("KL 862", "AMSTERDAM", "AMSTERDAM", "AMS", "14:30", "65"),
+        f("AZ 785", "ROME FIUMICINO", "ROME", "FCO", "14:45", "67"),
+        f("NH 106", "LOS ANGELES", "LOS ANGELES", "LAX", "15:05", "111"),
+        f("UA 32", "SAN FRANCISCO", "SAN FRANCISCO", "SFO", "16:30", "31"),
+        f("DL 166", "SEATTLE", "SEATTLE", "SEA", "16:55", "32"),
+        f("JL 62", "LOS ANGELES", "LOS ANGELES", "LAX", "17:05", "112"),
+        f("NH 10", "LOS ANGELES", "LOS ANGELES", "LAX", "17:20", "113"),
+        f("AA 176", "DALLAS FORT WORTH", "DALLAS", "DFW", "17:30", "35"),
+        f("TG 641", "BANGKOK", "BANGKOK", "BKK", "17:45", "92"),
+        f("CX 505", "HONG KONG", "HONG KONG", "HKG", "18:05", "64"),
+        f("KE 706", "SEOUL INCHEON", "SEOUL", "ICN", "18:20", "73"),
+        f("SQ 12", "SINGAPORE", "SINGAPORE", "SIN", "18:30", "43"),
+        f("OZ 104", "SEOUL INCHEON", "SEOUL", "ICN", "18:50", "82"),
+        f("LH 714", "MUNICH", "MUNICH", "MUC", "20:40", "78"),
+        f("AF 293", "PARIS CDG", "PARIS", "CDG", "20:55", "72"),
+        f("EK 317", "DUBAI", "DUBAI", "DXB", "21:00", "63"),
+        f("QR 809", "DOHA", "DOHA", "DOH", "21:30", "67"),
+        f("TK 51", "ISTANBUL", "ISTANBUL", "IST", "21:45", "69"),
+    ]
+
+    static let sortedFlights = flights.sorted {
+        let a = $0.minute + $0.delay, b = $1.minute + $1.delay
+        return a == b ? $0.code < $1.code : a < b
+    }
+
+    static func clock(_ minutes: Double) -> String {
+        let total = Int(floor(minutes))
+        let m = ((total % 1440) + 1440) % 1440
+        return timeString(m)
+    }
+
+    static func timeString(_ minute: Int) -> String {
+        let m = ((minute % 1440) + 1440) % 1440
+        let h = m / 60, mm = m % 60
+        let digits = Array("0123456789")
+        return "\(digits[h / 10])\(digits[h % 10]):\(digits[mm / 10])\(digits[mm % 10])"
+    }
+
+    static func nowMinutes(_ t: Double) -> Double { Double(baseMinute) + max(0, t) / 60 }
+
+    static func departure(_ f: NRTFlight, now: Double) -> NRTDeparture {
+        let eff = f.minute + f.delay
+        let time = timeString(f.cancelled ? f.minute : eff)
+        if f.cancelled {
+            return NRTDeparture(flight: f, effective: eff, time: time, status: "CANCELLED",
+                                shortStatus: "CANCELLED", kind: .cancelled)
+        }
+        let delta = Double(eff) - now
+        if f.delay > 0 && delta > 12 {
+            return NRTDeparture(flight: f, effective: eff, time: time, status: "DELAYED",
+                                shortStatus: "DELAYED", kind: .delayed)
+        }
+        if delta > 12 {
+            return NRTDeparture(flight: f, effective: eff, time: time, status: "ON TIME",
+                                shortStatus: "ON TIME", kind: .onTime)
+        }
+        if delta > 5 {
+            return NRTDeparture(flight: f, effective: eff, time: time, status: "BOARDING",
+                                shortStatus: "BOARDING", kind: .boarding)
+        }
+        if delta > 0 {
+            return NRTDeparture(flight: f, effective: eff, time: time, status: "GATE CLOSED",
+                                shortStatus: "CLOSED", kind: .gateClosed)
+        }
+        return NRTDeparture(flight: f, effective: eff, time: time, status: "DEPARTED",
+                            shortStatus: "DEPARTED", kind: .departed)
+    }
+
+    static func departures(at t: Double) -> (clock: String, rows: [NRTDeparture]) {
+        let now = nowMinutes(t)
+        let sorted = sortedFlights
+        var rows = sorted.filter { Double($0.minute + $0.delay) >= now - 8 }
+            .map { departure($0, now: now) }
+        if rows.isEmpty {
+            rows = sorted.suffix(4).map { f in
+                let eff = f.minute + f.delay
+                return NRTDeparture(flight: f, effective: eff, time: timeString(eff), status: "DEPARTED",
+                                    shortStatus: "DEPARTED", kind: .departed)
+            }
+        }
+        return (clock(now), rows)
+    }
+
+    static func colors(_ kind: NRTStatusKind, pal: Palette) -> (ink: RGBA, hot: RGBA) {
+        let amber = RGBA(1.0, 0.62, 0.25)
+        let red = RGBA(1.0, 0.28, 0.24)
+        switch kind {
+        case .onTime:
+            return (pal.led.alpha(0.62), pal.led.alpha(0.14))
+        case .boarding:
+            return (pal.led.mix(RGBA(1, 1, 1), 0.18).alpha(0.82), pal.hot.alpha(0.36))
+        case .gateClosed:
+            let c = pal.hot.mix(amber, 0.28)
+            return (c.alpha(0.74), c.alpha(0.24))
+        case .departed:
+            return (pal.led.mix(RGBA(1, 1, 1), 0.15).alpha(0.42), pal.led.alpha(0.05))
+        case .delayed:
+            let c = pal.led.mix(amber, 0.55)
+            return (c.alpha(0.76), c.alpha(0.28))
+        case .cancelled:
+            let c = pal.led.mix(red, 0.65)
+            return (c.alpha(0.66), c.alpha(0.22))
+        }
+    }
+}
+
+/// Compact 3x5 pixel face for the NRT header, column labels and flight rows. It uses the same
+/// physical flap cells as the lyric face so the whole board stays on one grid.
+private struct MiniGlyph { let width: Int; let dots: [Dot] }
+
+private enum MiniFont {
+    static func glyph(_ s: Unicode.Scalar) -> MiniGlyph? {
+        if let g = table[s.value] { return g }
+        if s.value >= 97, s.value <= 122, let upper = Unicode.Scalar(s.value - 32) {
+            return table[upper.value]
+        }
+        return nil
+    }
+
+    static let space = 2
+    static let letterGap = 1
+
+    static func width(_ text: String) -> Int {
+        var x = 0
+        var any = false
+        for s in text.unicodeScalars {
+            if s.properties.isWhitespace { x += space; continue }
+            guard let g = glyph(s) else { x += 3; continue }
+            if any { x += letterGap }
+            x += g.width
+            any = true
+        }
+        return x
+    }
+
+    static let table: [UInt32: MiniGlyph] = {
+        var t: [UInt32: MiniGlyph] = [:]
+        func parse(_ spec: String) -> MiniGlyph {
+            let rows = spec.split(separator: "/", omittingEmptySubsequences: false)
+            var dots: [Dot] = []
+            var width = 0
+            for (r, row) in rows.enumerated() {
+                width = max(width, row.count)
+                for (c, ch) in row.enumerated() where ch == "#" { dots.append(Dot(c: c, r: r)) }
+            }
+            return MiniGlyph(width: width, dots: dots)
+        }
+        let specs: [(String, String)] = [
+            ("A", ".#./#.#/###/#.#/#.#"), ("B", "##./#.#/##./#.#/##."),
+            ("C", ".##/#../#../#../.##"), ("D", "##./#.#/#.#/#.#/##."),
+            ("E", "###/#../##./#../###"), ("F", "###/#../##./#../#.."),
+            ("G", ".##/#../#.#/#.#/.##"), ("H", "#.#/#.#/###/#.#/#.#"),
+            ("I", "###/.#./.#./.#./###"), ("J", "..#/..#/..#/#.#/.#."),
+            ("K", "#.#/#.#/##./#.#/#.#"), ("L", "#../#../#../#../###"),
+            ("M", "#...#/##.##/#.#.#/#...#/#...#"), ("N", "#..#/##.#/#.##/#..#/#..#"),
+            ("O", "###/#.#/#.#/#.#/###"), ("P", "##./#.#/##./#../#.."),
+            ("Q", "###/#.#/#.#/###/..#"), ("R", "##./#.#/##./#.#/#.#"),
+            ("S", ".##/#../.#./..#/##."), ("T", "###/.#./.#./.#./.#."),
+            ("U", "#.#/#.#/#.#/#.#/###"), ("V", "#.#/#.#/#.#/#.#/.#."),
+            ("W", "#...#/#...#/#.#.#/##.##/#...#"), ("X", "#.#/#.#/.#./#.#/#.#"),
+            ("Y", "#.#/#.#/.#./.#./.#."), ("Z", "###/..#/.#./#../###"),
+            ("0", "###/#.#/#.#/#.#/###"), ("1", ".#./##./.#./.#./###"),
+            ("2", "##./..#/.#./#../###"), ("3", "##./..#/.#./..#/##."),
+            ("4", "#.#/#.#/###/..#/..#"), ("5", "###/#../##./..#/##."),
+            ("6", ".##/#../###/#.#/###"), ("7", "###/..#/.#./.#./.#."),
+            ("8", "###/#.#/###/#.#/###"), ("9", "###/#.#/###/..#/##."),
+            (":", "./#/./#/."), ("-", ".../.../###/.../..."),
+            (".", "////#"), ("/", "..#/..#/.#./#../#.."),
+            (",", "////.#/#."), ("'", "#/#"),
+        ]
+        for (ch, spec) in specs { t[ch.unicodeScalars.first!.value] = parse(spec) }
+        return t
+    }()
+}
+
+/// Path cache for the fixed header and rotating flight labels. Each label is built as one merged
+/// rounded-rect path per drive level, so drawing a frame costs only a few fills.
+private final class LegendPathCache {
+    static let shared = LegendPathCache()
+
+    private struct Key: Hashable {
+        let pitch: Int
+        let cols: Int
+        let rows: Int
+        let col: Int
+        let capRow: Int
+        let mini: Bool
+        let text: String
+    }
+
+    private let lock = NSLock()
+    private var entries: [Key: (base: Path, hot: Path)] = [:]
+    private var order: [Key] = []
+
+    func get(pitch: Double, cols: Int, rows: Int, col: Int, capRow: Int, mini: Bool, text: String,
+             build: () -> (base: Path, hot: Path)) -> (base: Path, hot: Path) {
+        let key = Key(pitch: Int((pitch * 1000).rounded()), cols: cols, rows: rows,
+                      col: col, capRow: capRow, mini: mini, text: text)
+        lock.lock()
+        if let hit = entries[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+        let made = build()
+        lock.lock()
+        if entries[key] == nil {
+            entries[key] = made
+            order.append(key)
+            if order.count > 900 {
+                for k in order.prefix(300) { entries[k] = nil }
+                order.removeFirst(300)
+            }
+        }
+        lock.unlock()
+        return made
+    }
 }
 
 // MARK: - The board
@@ -538,16 +828,17 @@ private struct Board {
         ctx.fill(Path(CGRect(x: window.minX, y: window.minY, width: window.width, height: sh)),
                  with: .linearGradient(Gradient(colors: [.black.opacity(0.62), .black.opacity(0)]),
                                        startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.minY + sh)))
-        // Fixed board furniture: header labels, zone dividers and the city / airport strip.
-        drawLegend(&ctx, pal)
+        // Fixed board furniture: zone dividers; the live NRT header and flight rows are drawn per
+        // frame by drawDepartures so their clock and statuses move without rebuilding the plate.
+        drawFurniture(&ctx, pal)
         // Inner edge of the smoked-glass window.
         ctx.stroke(win, with: .color(.black.opacity(0.90)), lineWidth: max(1.2, pitch * 0.20))
     }
 
-    // MARK: Fixed departures-board legend
+    // MARK: Fixed board furniture and live NRT departures
 
     /// Width in board columns of a fixed 5x7 label. Spaces are two cells wide; letters are one
-    /// cell apart, so the legend stays compact enough to fit three city rows on any canvas.
+    /// cell apart, so labels stay compact on any canvas.
     func legendWidth(_ text: String) -> Int {
         var x = 0
         var any = false
@@ -561,16 +852,26 @@ private struct Board {
         return x
     }
 
-    func legendPath(_ text: String, col: Int, capRow: Int) -> (base: Path, hot: Path) {
+    func legendPath(_ text: String, col: Int, capRow: Int, mini: Bool = false) -> (base: Path, hot: Path) {
         let rad = max(0.6, pitch * 0.13)
         var base = Path(), hot = Path()
         var x = col
         var any = false
         for s in text.unicodeScalars {
             if s.properties.isWhitespace { x += 2; continue }
-            guard let g = PixelFont.glyph(s) else { x += 3; continue }
+            let gw: Int
+            let dots: [Dot]
+            if mini {
+                guard let g = MiniFont.glyph(s) else { x += 3; continue }
+                gw = g.width
+                dots = g.dots
+            } else {
+                guard let g = PixelFont.glyph(s) else { x += 3; continue }
+                gw = g.width
+                dots = g.dots
+            }
             if any { x += 1 }
-            for d in g.dots {
+            for d in dots {
                 let c = x + d.c, r = capRow + d.r
                 guard c >= 0, c < cols, r >= 0, r < rows else { continue }
                 let rect = flapRect(col: c, row: r)
@@ -579,14 +880,21 @@ private struct Board {
                 hot.addRoundedRect(in: rect.insetBy(dx: inset, dy: inset * 1.15),
                                    cornerSize: CGSize(width: rad * 0.5, height: rad * 0.5))
             }
-            x += g.width
+            x += gw
             any = true
         }
         return (base, hot)
     }
 
-    func drawLegend(_ ctx: inout GraphicsContext, _ pal: Palette) {
-        // Recessed dividers separate the header, lyric stage and city strip without adding clutter.
+    func cachedLegendPath(_ text: String, col: Int, capRow: Int, mini: Bool) -> (base: Path, hot: Path) {
+        LegendPathCache.shared.get(pitch: pitch, cols: cols, rows: rows, col: col, capRow: capRow,
+                                   mini: mini, text: text) {
+            self.legendPath(text, col: col, capRow: capRow, mini: mini)
+        }
+    }
+
+    /// Recessed dividers separate the header, lyric stage and departures strip.
+    func drawFurniture(_ ctx: inout GraphicsContext, _ pal: Palette) {
         let sep = max(1.0, pitch * 0.55)
         for y in [window.minY + Double(Board.headerRows) * pitch,
                   window.minY + Double(Board.headerRows + lyricAreaRows) * pitch] {
@@ -599,46 +907,198 @@ private struct Board {
             glint.addLine(to: CGPoint(x: rect.maxX - sep, y: y - sep / 2))
             ctx.stroke(glint, with: .color(pal.led.alpha(0.10).color), lineWidth: max(0.4, pitch * 0.045))
         }
+    }
 
-        func run(_ text: String, col: Int, row: Int, color: RGBA, hot: RGBA) {
-            let (base, hotPath) = legendPath(text, col: col, capRow: row)
-            guard !base.isEmpty else { return }
-            ctx.fill(base, with: .linearGradient(
-                Gradient(colors: [color.mix(RGBA(1, 1, 1), 0.10).color, color.mix(RGBA(0, 0, 0), 0.14).color]),
-                startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.maxY)))
-            ctx.fill(hotPath, with: .color(hot.color))
+    private enum DepartureMode { case full, short, compact, minimal, card }
+
+    private struct DepartureColumns {
+        let mode: DepartureMode
+        let codeCol: Int
+        let destCol: Int
+        let timeCol: Int
+        let gateCol: Int
+        let statusCol: Int
+    }
+
+    private static let nrtCodeW: Int = max(MiniFont.width("FLIGHT"),
+        NRTSchedule.flights.map { MiniFont.width($0.code) }.max() ?? 0)
+    private static let nrtDestFullW: Int = max(MiniFont.width("DESTINATION"),
+        NRTSchedule.flights.map { MiniFont.width($0.city) }.max() ?? 0)
+    private static let nrtDestShortW: Int = max(MiniFont.width("DEST"),
+        NRTSchedule.flights.map { MiniFont.width($0.short) }.max() ?? 0)
+    private static let nrtIataW: Int = max(MiniFont.width("DEST"),
+        NRTSchedule.flights.map { MiniFont.width($0.iata) }.max() ?? 0)
+    private static let nrtTimeW: Int = max(MiniFont.width("TIME"), MiniFont.width("09:41"))
+    private static let nrtGateW: Int = max(MiniFont.width("GATE"),
+        NRTSchedule.flights.map { MiniFont.width($0.gate) }.max() ?? 0)
+    private static let nrtStatusW: Int = max(MiniFont.width("STATUS"),
+        ["ON TIME", "BOARDING", "GATE CLOSED", "DEPARTED", "DELAYED", "CANCELLED"]
+            .map { MiniFont.width($0) }.max() ?? 0)
+
+    private func departureColumns() -> DepartureColumns {
+        let gap = 3
+        let base = Board.margin + 1
+        let avail = cols - base - (Board.margin + 1)
+        let codeW = Board.nrtCodeW, destFullW = Board.nrtDestFullW, destShortW = Board.nrtDestShortW
+        let iataW = Board.nrtIataW, timeW = Board.nrtTimeW, gateW = Board.nrtGateW, statusW = Board.nrtStatusW
+        let fullNeed = codeW + destFullW + timeW + gateW + statusW + gap * 4
+        let shortNeed = codeW + destShortW + timeW + statusW + gap * 3
+        let compactNeed = codeW + iataW + timeW + statusW + gap * 3
+        let minimalNeed = iataW + timeW + statusW + gap * 2
+        if avail >= fullNeed {
+            let d = base + codeW + gap
+            let t = d + destFullW + gap
+            let g = t + timeW + gap
+            return DepartureColumns(mode: .full, codeCol: base, destCol: d, timeCol: t, gateCol: g, statusCol: g + gateW + gap)
         }
+        if avail >= shortNeed {
+            let d = base + codeW + gap
+            let t = d + destShortW + gap
+            return DepartureColumns(mode: .short, codeCol: base, destCol: d, timeCol: t, gateCol: -1, statusCol: t + timeW + gap)
+        }
+        if avail >= compactNeed {
+            let d = base + codeW + gap
+            let t = d + iataW + gap
+            return DepartureColumns(mode: .compact, codeCol: base, destCol: d, timeCol: t, gateCol: -1, statusCol: t + timeW + gap)
+        }
+        if avail >= minimalNeed {
+            let t = base + iataW + gap
+            return DepartureColumns(mode: .minimal, codeCol: -1, destCol: base, timeCol: t, gateCol: -1, statusCol: t + timeW + gap)
+        }
+        return DepartureColumns(mode: .card, codeCol: 0, destCol: 0, timeCol: 0, gateCol: 0, statusCol: 0)
+    }
 
+    /// Every frame's header clock and NRT flight strip. Text paths are cached, so at 120 fps this
+    /// pass is just a handful of path fills; the clock rolls with song time and flight rows rotate
+    /// through NRT's real schedule with live statuses.
+    func drawDepartures(_ ctx: inout GraphicsContext, _ pal: Palette, t: Double) {
+        let schedule = NRTSchedule.departures(at: t)
         let headerInk = pal.led.mix(RGBA(1, 0.97, 0.88), 0.14).alpha(0.66)
         let headerHot = pal.hot.alpha(0.28)
-        run("DEPARTURES", col: Board.margin + 1, row: 3, color: headerInk, hot: headerHot)
-        let clock = "LOCAL 09:41"
-        run(clock, col: cols - Board.margin - 1 - legendWidth(clock), row: 3, color: headerInk, hot: headerHot)
+        let labelInk = pal.led.alpha(0.42)
+        let labelHot = pal.led.alpha(0.06)
+        let margin = Board.margin
+        let avail = cols - 2 * (margin + 1)
 
-        // Stacked flight strip: real IATA codes, 24-hour times and the statuses a departures
-        // board actually uses. Codes, times and statuses each align in their own column so the
-        // four rows read as one mechanical board rather than centred captions.
-        struct Flight { let code: String; let time: String; let status: String; let accent: RGBA; let hotK: Double }
-        let flights = [
-            Flight(code: "SNA", time: "09:41", status: "ON TIME", accent: pal.led, hotK: 0.12),
-            Flight(code: "LAX", time: "10:05", status: "DELAYED", accent: pal.hot.mix(RGBA(1.0, 0.62, 0.25), 0.25), hotK: 0.34),
-            Flight(code: "HND", time: "10:20", status: "BOARDING", accent: pal.led, hotK: 0.30),
-            Flight(code: "COK", time: "10:35", status: "DEPARTED", accent: pal.led.mix(RGBA(1, 1, 1), 0.20), hotK: 0.10),
-        ]
-        let rowStep = 9
-        let usable = max(1, cols - Board.margin * 2)
-        let codeCol = Board.margin + 2
-        let timeCol = Board.margin + max(legendWidth("SNA") + 6, usable * 3 / 10)
-        let statusCol = max(timeCol + legendWidth("09:41") + 6,
-                            cols - Board.margin - 3 - legendWidth("DEPARTED"))
-        for (i, f) in flights.enumerated() {
-            let row = footerTop + 4 + i * rowStep
-            let dim = i == flights.count - 1 ? 0.72 : 1.0
-            let ink = f.accent.alpha(0.56 * dim)
-            let hot = (f.hotK <= 0.14 && f.status != "ON TIME" ? pal.hot : f.accent).alpha(f.hotK * dim)
-            run(f.code, col: codeCol, row: row, color: f.accent == pal.led ? pal.led.mix(pal.hot, 0.08).alpha(0.62 * dim) : ink, hot: hot)
-            run(f.time, col: timeCol, row: row, color: ink, hot: hot)
-            run(f.status, col: statusCol, row: row, color: ink, hot: hot)
+        func paintRun(_ text: String, col: Int, row: Int, ink: RGBA, hot: RGBA, mini: Bool) {
+            let paths = cachedLegendPath(text, col: col, capRow: row, mini: mini)
+            guard !paths.base.isEmpty else { return }
+            ctx.fill(paths.base, with: .linearGradient(
+                Gradient(colors: [ink.mix(RGBA(1, 1, 1), 0.10).color, ink.mix(RGBA(0, 0, 0), 0.14).color]),
+                startPoint: CGPoint(x: 0, y: window.minY), endPoint: CGPoint(x: 0, y: window.maxY)))
+            ctx.fill(paths.hot, with: .color(hot.color))
+        }
+
+        // Header: Tokyo Narita title, NRT code / departures label and live local clock.
+        let title = "TOKYO NARITA"
+        let depTitle = "NRT DEPARTURES"
+        let clock = schedule.clock
+        let local = "LOCAL " + clock
+        let codeClock = "NRT " + clock
+        let wTitle = legendWidth(title), wDep = legendWidth(depTitle)
+        let wClock = legendWidth(clock), wLocal = legendWidth(local), wCodeClock = legendWidth(codeClock)
+        if avail >= wTitle + 8 + wDep + 8 + wLocal {
+            paintRun(title, col: margin + 1, row: 3, ink: headerInk, hot: headerHot, mini: false)
+            paintRun(depTitle, col: (cols - wDep) / 2, row: 3, ink: headerInk, hot: headerHot, mini: false)
+            paintRun(local, col: cols - margin - 1 - wLocal, row: 3, ink: headerInk, hot: headerHot, mini: false)
+        } else if avail >= wTitle + 4 + wCodeClock {
+            paintRun(title, col: margin + 1, row: 3, ink: headerInk, hot: headerHot, mini: false)
+            paintRun(codeClock, col: cols - margin - 1 - wCodeClock, row: 3, ink: headerInk, hot: headerHot, mini: false)
+        } else if avail >= wDep + 4 + wClock {
+            paintRun(depTitle, col: margin + 1, row: 3, ink: headerInk, hot: headerHot, mini: false)
+            paintRun(clock, col: cols - margin - 1 - wClock, row: 3, ink: headerInk, hot: headerHot, mini: false)
+        } else {
+            let miniDep = MiniFont.width(depTitle)
+            let miniClock = MiniFont.width(clock)
+            let miniNrt = MiniFont.width("NRT")
+            if avail >= miniDep + 3 + miniClock {
+                paintRun(depTitle, col: margin + 1, row: 4, ink: headerInk, hot: headerHot, mini: true)
+                paintRun(clock, col: cols - margin - 1 - miniClock, row: 4, ink: headerInk, hot: headerHot, mini: true)
+            } else if avail >= miniNrt + 3 + miniClock {
+                paintRun("NRT", col: margin + 1, row: 4, ink: headerInk, hot: headerHot, mini: true)
+                paintRun(clock, col: cols - margin - 1 - miniClock, row: 4, ink: headerInk, hot: headerHot, mini: true)
+            } else {
+                paintRun("NRT", col: max(0, (cols - miniNrt) / 2), row: 4, ink: headerInk, hot: headerHot, mini: true)
+            }
+        }
+
+        let lay = departureColumns()
+        if lay.mode == .card {
+            let pool = Array(schedule.rows.prefix(6))
+            guard !pool.isEmpty else { return }
+            let idx = Int(max(0, t) / 5) % pool.count
+            let r = pool[idx]
+            let line1 = "\(r.flight.code)  \(r.flight.iata)"
+            let line2 = "\(r.time)  G\(r.flight.gate)"
+            let line3 = r.shortStatus
+            let neutralInk = pal.led.alpha(0.60)
+            let neutralHot = pal.led.alpha(0.08)
+            let codeInk = pal.led.mix(pal.hot, 0.06).alpha(0.64)
+            let st = NRTSchedule.colors(r.kind, pal: pal)
+            paintRun(line1, col: max(0, (cols - MiniFont.width(line1)) / 2), row: footerTop + 10,
+                     ink: codeInk, hot: pal.led.alpha(0.10), mini: true)
+            paintRun(line2, col: max(0, (cols - MiniFont.width(line2)) / 2), row: footerTop + 20,
+                     ink: neutralInk, hot: neutralHot, mini: true)
+            paintRun(line3, col: max(0, (cols - MiniFont.width(line3)) / 2), row: footerTop + 30,
+                     ink: st.ink, hot: st.hot, mini: true)
+            return
+        }
+
+        // Column labels in the compact face.
+        let labelRow = footerTop + 2
+        switch lay.mode {
+        case .full:
+            paintRun("FLIGHT", col: lay.codeCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+            paintRun("DESTINATION", col: lay.destCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+            paintRun("TIME", col: lay.timeCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+            paintRun("GATE", col: lay.gateCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+            paintRun("STATUS", col: lay.statusCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+        case .short, .compact:
+            paintRun("FLIGHT", col: lay.codeCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+            paintRun("DEST", col: lay.destCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+            paintRun("TIME", col: lay.timeCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+            paintRun("STATUS", col: lay.statusCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+        case .minimal:
+            paintRun("DEST", col: lay.destCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+            paintRun("TIME", col: lay.timeCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+            paintRun("STATUS", col: lay.statusCol, row: labelRow, ink: labelInk, hot: labelHot, mini: true)
+        case .card:
+            break
+        }
+
+        let rows = Array(schedule.rows.prefix(4))
+        for (i, r) in rows.enumerated() {
+            let row = footerTop + 11 + i * 8
+            let dim = i == rows.count - 1 && rows.count == 4 ? 0.94 : 1.0
+            let codeInk = pal.led.mix(pal.hot, 0.06).alpha(0.62 * dim)
+            let codeHot = pal.led.alpha(0.10 * dim)
+            let neutralInk = pal.led.alpha(0.56 * dim)
+            let neutralHot = pal.led.alpha(0.07 * dim)
+            let st = NRTSchedule.colors(r.kind, pal: pal)
+            switch lay.mode {
+            case .full:
+                paintRun(r.flight.code, col: lay.codeCol, row: row, ink: codeInk, hot: codeHot, mini: true)
+                paintRun(r.flight.city, col: lay.destCol, row: row, ink: neutralInk, hot: neutralHot, mini: true)
+                paintRun(r.time, col: lay.timeCol, row: row, ink: neutralInk, hot: neutralHot, mini: true)
+                paintRun(r.flight.gate, col: lay.gateCol, row: row, ink: neutralInk, hot: neutralHot, mini: true)
+                paintRun(r.status, col: lay.statusCol, row: row, ink: st.ink.alpha(st.ink.a * dim), hot: st.hot.alpha(st.hot.a * dim), mini: true)
+            case .short:
+                paintRun(r.flight.code, col: lay.codeCol, row: row, ink: codeInk, hot: codeHot, mini: true)
+                paintRun(r.flight.short, col: lay.destCol, row: row, ink: neutralInk, hot: neutralHot, mini: true)
+                paintRun(r.time, col: lay.timeCol, row: row, ink: neutralInk, hot: neutralHot, mini: true)
+                paintRun(r.status, col: lay.statusCol, row: row, ink: st.ink.alpha(st.ink.a * dim), hot: st.hot.alpha(st.hot.a * dim), mini: true)
+            case .compact:
+                paintRun(r.flight.code, col: lay.codeCol, row: row, ink: codeInk, hot: codeHot, mini: true)
+                paintRun(r.flight.iata, col: lay.destCol, row: row, ink: neutralInk, hot: neutralHot, mini: true)
+                paintRun(r.time, col: lay.timeCol, row: row, ink: neutralInk, hot: neutralHot, mini: true)
+                paintRun(r.status, col: lay.statusCol, row: row, ink: st.ink.alpha(st.ink.a * dim), hot: st.hot.alpha(st.hot.a * dim), mini: true)
+            case .minimal:
+                paintRun(r.flight.iata, col: lay.destCol, row: row, ink: neutralInk, hot: neutralHot, mini: true)
+                paintRun(r.time, col: lay.timeCol, row: row, ink: neutralInk, hot: neutralHot, mini: true)
+                paintRun(r.status, col: lay.statusCol, row: row, ink: st.ink.alpha(st.ink.a * dim), hot: st.hot.alpha(st.hot.a * dim), mini: true)
+            case .card:
+                break
+            }
         }
     }
 

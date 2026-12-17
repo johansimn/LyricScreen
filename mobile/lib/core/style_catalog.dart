@@ -1,4 +1,4 @@
-/// The 38 LyricScreen styles, their families, descriptions and signature backdrops.
+/// The 40 LyricScreen styles, their families, descriptions and signature backdrops.
 /// Kept in the same order and wording as the macOS `StyleID` and `StagePreview.backdrop`.
 enum StyleFamily {
   kineticType('Kinetic Type'),
@@ -20,7 +20,7 @@ enum StyleID {
   codestyleVisual('Codestyle Visual', StyleFamily.motionScenes, "Codestyle, with icons.", ['#07090F', '#0F2430', '#2FC7B4']),
   branches('Branches', StyleFamily.motionScenes, "A line grows, and each word lights a node on it.", ['#06170F', '#0F3B27', '#7BE0AE']),
   web('Web', StyleFamily.motionScenes, "Each line spun into a web, one strand per word.", ['#1A1009', '#4A2A12', '#F0A33A']),
-  constellation('Constellation', StyleFamily.motionScenes, "Real constellations turn across the night sky while each lyric line lights in turn.", ['#080A22', '#251B5A', '#A98BFF']),
+  constellation('Constellation', StyleFamily.motionScenes, "Real constellations turn in the sky while words pop out as star letters at their tip.", ['#080A22', '#251B5A', '#A98BFF']),
   typeset('Typeset', StyleFamily.motionScenes, "Lyrics build one word at a time in a centered block of type.", ['#FBFAF7', '#EDE8DF', '#FDFCFA']),
   typesetInverted('Typeset Inverted', StyleFamily.motionScenes, "Light album-colored type on a dark canvas.", ['#121318', '#22242B', '#373A47']),
   messages('Messages', StyleFamily.phoneScreens, "The song as a message thread, a bubble per line.", ['#06122E', '#0E3B8C', '#3B8BFF']),
@@ -49,7 +49,9 @@ enum StyleID {
   mosaic('Mosaic', StyleFamily.showpieces, "Glass tiles swirl together into bright mosaic words.", ['#08070D', '#1B1730', '#FF8AD8']),
   djBooth('DJ Booth', StyleFamily.showpieces, "A live DJ booth, club lights and a jumping crowd while the lyrics roll past.", ['#080512', '#1B1030', '#FF4FD8']),
   darts('Darts', StyleFamily.showpieces, "Giant lyric darts fly into a dartboard, hitting the bullseye and every corner of the board.", ['#0B0A08', '#241A12', '#E04B3C']),
-  cooking('Cooking', StyleFamily.showpieces, "Season, sear, slice and plate a full steak dinner as the lyrics cook along.", ['#0E1418', '#26343C', '#FFB35C']);
+  slime('Slime', StyleFamily.showpieces, "Glossy album-colored slime oozes across the screen and pops each word out of the goo.", ['#06140D', '#123328', '#7CFF9B']),
+  kintsugi('Kintsugi', StyleFamily.showpieces, "Molten gold cracks race across dark ceramic as each word pops in as gold-leaf porcelain.", ['#120D10', '#2A1F1B', '#F2B84B']),
+  stainedGlass('Stained Glass', StyleFamily.showpieces, "A backlit rose window ignites shard by shard behind glowing leaded-glass words.", ['#0A0D1A', '#1C2448', '#FFB35C']);
 
   const StyleID(this.title, this.family, this.blurb, this.backdropHex);
   final String title;

@@ -7,7 +7,7 @@ import 'package:lyricscreen_mobile/ui/styles/effect_stage.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('Constellation renders drift, ignition, hand-off and exit frames', (tester) async {
+  testWidgets('Constellation renders star words, pop ignition, real constellation cycles and exit frames', (tester) async {
     const lyrics = Lyrics(lines: [
       LyricLine(
         start: 0,
@@ -73,6 +73,10 @@ void main() {
     await frame(4.4, 1);
     await frame(6.8, 1);
     await frame(8.5, 1);
+    // Later times cycle through the shared real-constellation catalog and crossfades.
+    await frame(9.4, 0);
+    await frame(17.8, 1);
+    await frame(26.2, 0);
     await frame(1.5, 0, reduced: true);
   });
 }

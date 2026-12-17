@@ -6,10 +6,13 @@ import '../../core/album_colors.dart';
 import '../../core/models.dart';
 import 'effect_stage.dart';
 
-/// Mobile Constellation renderer. Mirrors the macOS scene: a layered night sky, shooting stars,
-/// astrolabe rings, and words built from connected 5×7 constellation letterforms. Stars drift as
-/// loose clusters before each word ignites, snap into letter shapes on the sung beat, flare with
-/// a nova pulse and drift away with the finished line.
+/// Mobile Constellation renderer, mirrored 1:1 with the Mac scene: a layered night sky,
+/// shooting stars, astrolabe rings, and words built from connected 5×7 constellation letterforms.
+/// Stars drift as loose clusters before each word ignites, snap into letter shapes on the sung
+/// beat, POP UP LARGER with a springy overshoot and nova flare, and drift away with the finished
+/// line. Above the lyrics a common real constellation (Orion, Ursa Major, Cassiopeia, Leo,
+/// Scorpius, Cygnus, Lyra and more) cycles across the sky, with a bright star-thread running from
+/// its terminal star down to the lyric words at its lower end.
 class ConstellationStage extends StatelessWidget {
   const ConstellationStage({super.key, required this.args});
 
@@ -41,6 +44,83 @@ class _Edge {
   final int b;
   final double delay;
 }
+
+class _ConstStar {
+  const _ConstStar(this.x, this.y, this.mag);
+  final double x;
+  final double y;
+  final double mag;
+}
+
+class _ConstEdge {
+  const _ConstEdge(this.a, this.b);
+  final int a;
+  final int b;
+}
+
+class _Constellation {
+  const _Constellation(this.name, this.subtitle, this.hue, this.stars, this.edges);
+  final String name;
+  final String subtitle;
+  final double hue;
+  final List<_ConstStar> stars;
+  final List<_ConstEdge> edges;
+}
+
+/// 17 common, recognizable constellations shared 1:1 with the Mac scene.
+const List<_Constellation> _catalog = <_Constellation>[
+  _Constellation('ARIES', 'THE RAM', 0.58,
+      <_ConstStar>[_ConstStar(0.1, -0.04, 0.18), _ConstStar(-0.26, -0.28, 0.48), _ConstStar(-0.54, -0.44, 0.68), _ConstStar(0.48, -0.36, 0.76), _ConstStar(0.88, 0.04, 0.8), _ConstStar(0.62, 0.42, 0.88), _ConstStar(0.26, 0.24, 0.86)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 2), _ConstEdge(1, 3), _ConstEdge(3, 4), _ConstEdge(4, 5), _ConstEdge(5, 0), _ConstEdge(0, 6)]),
+  _Constellation('TAURUS', 'THE BULL', 0.7,
+      <_ConstStar>[_ConstStar(0, 0.08, 0.12), _ConstStar(0.4, -0.16, 0.58), _ConstStar(0.62, -0.3, 0.54), _ConstStar(0.5, -0.5, 0.6), _ConstStar(-0.34, -0.22, 0.52), _ConstStar(-0.62, -0.36, 0.56), _ConstStar(0.72, -0.92, 0.42), _ConstStar(-0.94, -0.82, 0.68), _ConstStar(0.24, 0.42, 0.86), _ConstStar(-0.2, 0.54, 0.9), _ConstStar(0.48, 0.34, 0.88), _ConstStar(0.08, -0.52, 0.82)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 2), _ConstEdge(2, 3), _ConstEdge(0, 4), _ConstEdge(4, 5), _ConstEdge(3, 6), _ConstEdge(5, 7), _ConstEdge(0, 8), _ConstEdge(0, 9), _ConstEdge(1, 10), _ConstEdge(4, 11)]),
+  _Constellation('GEMINI', 'THE TWINS', 0.54,
+      <_ConstStar>[_ConstStar(0.34, -0.86, 0.34), _ConstStar(0.04, -0.42, 0.24), _ConstStar(-0.16, 0.84, 0.44), _ConstStar(-0.04, 0.22, 0.58), _ConstStar(0.38, 0.06, 0.64), _ConstStar(-0.44, 0.26, 0.68), _ConstStar(-0.54, 0.56, 0.78), _ConstStar(0.6, 0.54, 0.78), _ConstStar(0.12, 0.56, 0.82), _ConstStar(-0.64, -0.06, 0.82)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 3), _ConstEdge(3, 2), _ConstEdge(0, 4), _ConstEdge(4, 3), _ConstEdge(1, 5), _ConstEdge(5, 6), _ConstEdge(4, 7), _ConstEdge(3, 8), _ConstEdge(1, 9)]),
+  _Constellation('CANCER', 'THE CRAB', 0.5,
+      <_ConstStar>[_ConstStar(-0.76, 0.36, 0.72), _ConstStar(0.14, 0.26, 0.52), _ConstStar(0.06, -0.14, 0.58), _ConstStar(0.72, -0.52, 0.78), _ConstStar(-0.52, -0.56, 0.78), _ConstStar(0.86, 0.16, 0.88), _ConstStar(-0.18, -0.82, 0.86), _ConstStar(0.44, 0.72, 0.84)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 2), _ConstEdge(2, 4), _ConstEdge(1, 5), _ConstEdge(1, 3), _ConstEdge(2, 6), _ConstEdge(1, 7)]),
+  _Constellation('LEO', 'THE LION', 0.72,
+      <_ConstStar>[_ConstStar(-0.86, 0.48, 0.14), _ConstStar(-0.5, 0.22, 0.62), _ConstStar(-0.28, -0.04, 0.28), _ConstStar(-0.04, -0.22, 0.62), _ConstStar(-0.18, -0.48, 0.68), _ConstStar(-0.42, -0.68, 0.54), _ConstStar(0.22, -0.28, 0.44), _ConstStar(0.48, -0.12, 0.54), _ConstStar(0.92, -0.2, 0.24), _ConstStar(0.66, 0.28, 0.82), _ConstStar(0.2, 0.5, 0.86)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 2), _ConstEdge(2, 3), _ConstEdge(3, 4), _ConstEdge(4, 5), _ConstEdge(2, 6), _ConstEdge(6, 7), _ConstEdge(7, 8), _ConstEdge(3, 6), _ConstEdge(6, 9), _ConstEdge(6, 10)]),
+  _Constellation('VIRGO', 'THE MAIDEN', 0.47,
+      <_ConstStar>[_ConstStar(0.34, 0.74, 0.14), _ConstStar(-0.04, 0.26, 0.34), _ConstStar(-0.1, 0.02, 0.66), _ConstStar(-0.66, -0.4, 0.48), _ConstStar(-0.36, -0.24, 0.62), _ConstStar(0.44, 0.02, 0.68), _ConstStar(0.84, -0.42, 0.54), _ConstStar(0.98, -0.68, 0.56), _ConstStar(-0.22, 0.32, 0.74), _ConstStar(0.5, 0.46, 0.74), _ConstStar(0.06, 0.52, 0.82)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 2), _ConstEdge(2, 4), _ConstEdge(4, 3), _ConstEdge(2, 8), _ConstEdge(1, 9), _ConstEdge(2, 5), _ConstEdge(5, 6), _ConstEdge(6, 7), _ConstEdge(1, 10)]),
+  _Constellation('LIBRA', 'THE SCALES', 0.52,
+      <_ConstStar>[_ConstStar(-0.44, -0.72, 0.48), _ConstStar(-0.72, -0.24, 0.52), _ConstStar(0.64, 0.56, 0.62), _ConstStar(0.14, 0.12, 0.68), _ConstStar(0.3, -0.16, 0.76), _ConstStar(0.44, 0.82, 0.78), _ConstStar(-0.18, 0.64, 0.84), _ConstStar(0.86, 0.06, 0.84)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(0, 4), _ConstEdge(1, 3), _ConstEdge(4, 3), _ConstEdge(3, 2), _ConstEdge(3, 5), _ConstEdge(2, 5), _ConstEdge(1, 6), _ConstEdge(2, 7)]),
+  _Constellation('SCORPIUS', 'THE SCORPION', 0.86,
+      <_ConstStar>[_ConstStar(-0.04, 0.04, 0.12), _ConstStar(-0.26, -0.56, 0.42), _ConstStar(0.06, -0.46, 0.48), _ConstStar(0.26, -0.22, 0.68), _ConstStar(-0.44, -0.7, 0.62), _ConstStar(0.06, -0.14, 0.74), _ConstStar(0.24, 0.3, 0.58), _ConstStar(0.16, 0.56, 0.52), _ConstStar(0.06, 0.78, 0.58), _ConstStar(0.36, 0.88, 0.52), _ConstStar(0.64, 0.82, 0.62), _ConstStar(0.84, 0.6, 0.42), _ConstStar(0.86, 0.34, 0.62), _ConstStar(0.74, 0.04, 0.52), _ConstStar(0.6, -0.12, 0.28), _ConstStar(0.52, -0.24, 0.58)],
+      <_ConstEdge>[_ConstEdge(4, 1), _ConstEdge(1, 2), _ConstEdge(2, 3), _ConstEdge(3, 0), _ConstEdge(2, 5), _ConstEdge(0, 6), _ConstEdge(6, 7), _ConstEdge(7, 8), _ConstEdge(8, 9), _ConstEdge(9, 10), _ConstEdge(10, 11), _ConstEdge(11, 12), _ConstEdge(12, 13), _ConstEdge(13, 14), _ConstEdge(14, 15), _ConstEdge(0, 5), _ConstEdge(0, 3)]),
+  _Constellation('SAGITTARIUS', 'THE ARCHER', 0.62,
+      <_ConstStar>[_ConstStar(-0.16, -0.46, 0.42), _ConstStar(-0.46, -0.1, 0.52), _ConstStar(-0.56, 0.34, 0.28), _ConstStar(-0.1, 0.2, 0.42), _ConstStar(0.26, -0.18, 0.32), _ConstStar(0.42, -0.02, 0.58), _ConstStar(0.18, -0.38, 0.56), _ConstStar(0.56, 0.3, 0.58), _ConstStar(0.12, 0.52, 0.62), _ConstStar(0.56, -0.48, 0.52), _ConstStar(0.74, -0.2, 0.68), _ConstStar(0.68, -0.62, 0.62), _ConstStar(0.9, -0.42, 0.8)],
+      <_ConstEdge>[_ConstEdge(1, 2), _ConstEdge(2, 3), _ConstEdge(3, 1), _ConstEdge(3, 8), _ConstEdge(1, 0), _ConstEdge(0, 6), _ConstEdge(6, 4), _ConstEdge(4, 5), _ConstEdge(5, 7), _ConstEdge(4, 7), _ConstEdge(7, 8), _ConstEdge(0, 1), _ConstEdge(4, 9), _ConstEdge(9, 11), _ConstEdge(11, 10), _ConstEdge(10, 12), _ConstEdge(5, 10)]),
+  _Constellation('CAPRICORNUS', 'THE SEA GOAT', 0.56,
+      <_ConstStar>[_ConstStar(-0.72, -0.4, 0.52), _ConstStar(-0.54, -0.5, 0.64), _ConstStar(0.22, -0.32, 0.48), _ConstStar(0.42, -0.18, 0.32), _ConstStar(-0.24, -0.04, 0.72), _ConstStar(-0.46, 0.1, 0.62), _ConstStar(-0.04, 0.2, 0.52), _ConstStar(0.16, 0.42, 0.68), _ConstStar(0.46, 0.56, 0.72), _ConstStar(-0.36, 0.52, 0.68), _ConstStar(0.3, 0.06, 0.84)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 4), _ConstEdge(4, 5), _ConstEdge(5, 6), _ConstEdge(6, 8), _ConstEdge(8, 2), _ConstEdge(2, 3), _ConstEdge(6, 7), _ConstEdge(5, 9), _ConstEdge(9, 7), _ConstEdge(4, 10), _ConstEdge(10, 6)]),
+  _Constellation('AQUARIUS', 'THE WATER BEARER', 0.51,
+      <_ConstStar>[_ConstStar(-0.76, -0.2, 0.38), _ConstStar(-0.36, -0.3, 0.42), _ConstStar(-0.6, 0.38, 0.72), _ConstStar(-0.1, 0.68, 0.62), _ConstStar(-0.28, -0.56, 0.68), _ConstStar(-0.2, 0.02, 0.52), _ConstStar(0.12, -0.32, 0.68), _ConstStar(0.3, -0.48, 0.72), _ConstStar(0.55, -0.38, 0.68), _ConstStar(0.84, 0.04, 0.78), _ConstStar(0.56, 0.26, 0.72), _ConstStar(0.32, 0.52, 0.68), _ConstStar(0.86, 0.46, 0.86)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 4), _ConstEdge(1, 6), _ConstEdge(6, 7), _ConstEdge(7, 8), _ConstEdge(8, 9), _ConstEdge(1, 5), _ConstEdge(5, 0), _ConstEdge(5, 2), _ConstEdge(2, 3), _ConstEdge(5, 10), _ConstEdge(9, 10), _ConstEdge(10, 11), _ConstEdge(3, 11), _ConstEdge(9, 12)]),
+  _Constellation('PISCES', 'THE FISH', 0.49,
+      <_ConstStar>[_ConstStar(0.05, 0.45, 0.42), _ConstStar(-0.66, -0.42, 0.44), _ConstStar(-0.78, -0.15, 0.62), _ConstStar(-0.1, -0.68, 0.68), _ConstStar(-0.45, -0.72, 0.62), _ConstStar(0.28, 0.15, 0.68), _ConstStar(0.6, 0.25, 0.72), _ConstStar(0.78, 0.55, 0.68), _ConstStar(0.55, 0.82, 0.78), _ConstStar(0.15, 0.92, 0.68)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 2), _ConstEdge(1, 3), _ConstEdge(3, 4), _ConstEdge(0, 5), _ConstEdge(5, 6), _ConstEdge(6, 7), _ConstEdge(7, 8), _ConstEdge(8, 9)]),
+  _Constellation('ORION', 'THE HUNTER', 0.56,
+      <_ConstStar>[_ConstStar(-0.42, -0.62, 0.14), _ConstStar(0.42, -0.58, 0.34), _ConstStar(-0.18, 0, 0.44), _ConstStar(0, 0.02, 0.34), _ConstStar(0.18, 0.04, 0.44), _ConstStar(-0.36, 0.68, 0.4), _ConstStar(0.42, 0.72, 0.1), _ConstStar(0.02, -0.3, 0.58), _ConstStar(-0.3, 0.3, 0.52), _ConstStar(0.02, -0.78, 0.66), _ConstStar(0.64, -0.2, 0.78), _ConstStar(-0.76, -0.06, 0.8)],
+      <_ConstEdge>[_ConstEdge(0, 7), _ConstEdge(7, 1), _ConstEdge(0, 2), _ConstEdge(1, 4), _ConstEdge(2, 3), _ConstEdge(3, 4), _ConstEdge(2, 5), _ConstEdge(4, 6), _ConstEdge(5, 6), _ConstEdge(3, 8), _ConstEdge(2, 8), _ConstEdge(1, 7), _ConstEdge(7, 9), _ConstEdge(0, 11), _ConstEdge(1, 10)]),
+  _Constellation('URSA MAJOR', 'THE GREAT BEAR', 0.57,
+      <_ConstStar>[_ConstStar(-0.84, -0.42, 0.28), _ConstStar(-0.72, 0.1, 0.38), _ConstStar(-0.36, 0.2, 0.44), _ConstStar(-0.22, -0.18, 0.54), _ConstStar(0.12, -0.25, 0.28), _ConstStar(0.42, -0.2, 0.34), _ConstStar(0.8, -0.05, 0.34), _ConstStar(-0.96, 0.28, 0.74), _ConstStar(0.1, -0.62, 0.78), _ConstStar(0.08, -0.12, 0.84), _ConstStar(0.66, 0.42, 0.86), _ConstStar(-0.5, 0.6, 0.84), _ConstStar(0.36, -0.68, 0.72)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 2), _ConstEdge(2, 3), _ConstEdge(3, 0), _ConstEdge(3, 4), _ConstEdge(4, 5), _ConstEdge(5, 6), _ConstEdge(1, 7), _ConstEdge(4, 8), _ConstEdge(5, 12), _ConstEdge(6, 10), _ConstEdge(1, 11), _ConstEdge(2, 11), _ConstEdge(4, 9)]),
+  _Constellation('CASSIOPEIA', 'THE QUEEN', 0.78,
+      <_ConstStar>[_ConstStar(-0.78, -0.38, 0.48), _ConstStar(-0.36, 0.1, 0.24), _ConstStar(0.02, -0.38, 0.3), _ConstStar(0.42, 0.18, 0.48), _ConstStar(0.82, -0.3, 0.54), _ConstStar(-0.1, 0.56, 0.82), _ConstStar(0.52, 0.68, 0.82), _ConstStar(0.24, -0.08, 0.86)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 2), _ConstEdge(2, 3), _ConstEdge(3, 4), _ConstEdge(1, 5), _ConstEdge(3, 6), _ConstEdge(2, 7)]),
+  _Constellation('CYGNUS', 'THE SWAN', 0.56,
+      <_ConstStar>[_ConstStar(-0.2, -0.86, 0.14), _ConstStar(0.02, 0.02, 0.38), _ConstStar(0.68, -0.1, 0.44), _ConstStar(-0.62, -0.08, 0.54), _ConstStar(0.12, 0.88, 0.38), _ConstStar(-0.08, 0.52, 0.76), _ConstStar(0.56, 0.24, 0.72), _ConstStar(0.5, 0.5, 0.82), _ConstStar(-0.34, 0.74, 0.8)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 4), _ConstEdge(3, 1), _ConstEdge(1, 2), _ConstEdge(2, 6), _ConstEdge(6, 7), _ConstEdge(7, 4), _ConstEdge(1, 5), _ConstEdge(5, 8), _ConstEdge(8, 4)]),
+  _Constellation('LYRA', 'THE LYRE', 0.62,
+      <_ConstStar>[_ConstStar(0, -0.78, 0.1), _ConstStar(-0.28, -0.28, 0.62), _ConstStar(-0.22, 0.02, 0.58), _ConstStar(-0.05, 0.35, 0.62), _ConstStar(-0.35, 0.65, 0.52), _ConstStar(0.25, 0.55, 0.46), _ConstStar(0.18, 0.18, 0.62), _ConstStar(0.22, -0.2, 0.58), _ConstStar(0.44, -0.44, 0.82), _ConstStar(0.38, 0.74, 0.86)],
+      <_ConstEdge>[_ConstEdge(0, 1), _ConstEdge(1, 2), _ConstEdge(2, 3), _ConstEdge(2, 4), _ConstEdge(4, 3), _ConstEdge(3, 5), _ConstEdge(5, 6), _ConstEdge(6, 2), _ConstEdge(1, 7), _ConstEdge(7, 6), _ConstEdge(7, 8), _ConstEdge(5, 9)]),
+];
 
 class _WordInput {
   const _WordInput(this.word, this.chars);
@@ -100,6 +180,7 @@ class _ConstellationPainter extends CustomPainter {
   static const double _leave = 0.9;
   static const double _flare = 0.62;
   static final double _flareFloor = math.exp(-5.2 * _flare);
+  static const double _cyclePeriod = 8.5;
 
   static const Color _ice = Color(0xFF9ED7FF);
   static const Color _white = Color(0xFFF4FAFF);
@@ -113,9 +194,10 @@ class _ConstellationPainter extends CustomPainter {
     final W = size.width;
     final H = size.height;
 
-    _paintBackdrop(canvas, size, bg, t, reduce, preview);
     final current = args.lineIndex.clamp(0, args.lyrics.lines.length - 1);
 
+    // Lay out the lyric words first so the constellation's star-thread can end exactly
+    // above the words of the current line.
     final lines = <_LineFig>[];
     if (current > 0) {
       final prev = _layoutLine(args.lyrics.lines[current - 1], current - 1, size);
@@ -123,6 +205,18 @@ class _ConstellationPainter extends CustomPainter {
     }
     final cur = _layoutLine(args.lyrics.lines[current], current, size);
     if (cur != null) lines.add(cur);
+    double? lyricTop;
+    if (cur != null) {
+      for (final wf in cur.words) {
+        for (final node in wf.nodes) {
+          final y = node.base.dy - 5.0 * math.max(math.min(W / 1512.0, H / 560.0), 0.18);
+          if (lyricTop == null || y < lyricTop) lyricTop = y;
+        }
+      }
+    }
+
+    _paintBackdrop(canvas, size, bg, t, reduce, preview);
+    _paintConstellationCycle(canvas, size, t, reduce, lyricTop: lyricTop);
 
     for (final line in lines) {
       _paintLine(canvas, size, line, current, t, reduce);
@@ -357,14 +451,22 @@ class _ConstellationPainter extends CustomPainter {
       final wordAppear = appear * (0.30 + 0.70 * ignite);
       if (wordAppear <= 0.004) continue;
 
+      // Pop: grow from small to a springy overshoot on ignition, then stay larger and
+      // largest on the word currently being sung. Mirrors the Mac spring exactly.
+      final spring = reduce ? 1.0 : _spring(age + 0.10, response: 0.40, damping: 0.56);
+      final popScale = reduce
+          ? (1.0 + 0.05 * cur)
+          : math.min(1.34, math.max(0.42, 0.56 + 0.48 * spring) * (1 + 0.12 * cur + 0.10 * flare));
+      final centerX = wf.center.dx + dx;
+      final centerY = wf.center.dy + dy;
+
       Offset pointOf(int index) {
         final n = wf.nodes[index];
         final angle = n.seed * math.pi * 2 + wi * 0.71;
         final float = (0.55 + 0.8 * math.sin(t * 0.55 + n.seed * 12.0)) * scatter * cell * 2.4;
-        return Offset(
-          n.base.dx + dx + math.cos(angle) * float,
-          n.base.dy + dy + math.sin(angle) * float * 0.72,
-        );
+        final lx = n.base.dx + math.cos(angle) * float - wf.center.dx;
+        final ly = n.base.dy + math.sin(angle) * float * 0.72 - wf.center.dy;
+        return Offset(centerX + lx * popScale, centerY + ly * popScale);
       }
 
       // Faint chart lines that anticipate the whole word before it lights.
@@ -428,7 +530,7 @@ class _ConstellationPainter extends CustomPainter {
         final delay = ((node.base.dx - wf.center.dx) / math.max(wf.width, 1) + 0.5) * 0.16;
         final lit = _smoothstep(-0.14 + delay, 0.20 + delay, age);
         final twinkle = reduce ? 0.86 : 0.80 + 0.20 * math.sin(t * 1.9 + node.seed * 9.0 + wi);
-        final baseR = (node.junction ? 0.19 : 0.115) * cell * (0.84 + 0.22 * (node.seed - 0.5) * 2);
+        final baseR = (node.junction ? 0.19 : 0.115) * cell * popScale * (0.84 + 0.22 * (node.seed - 0.5) * 2);
         final r = baseR * (0.72 + 0.46 * lit) * (0.90 + 0.28 * cur) * twinkle;
         final tint = Color.lerp(Color.lerp(textTint, accent, (0.35 + 0.4 * cur).clamp(0.0, 1.0)), _white, 0.25)!;
         final alpha = (wordAppear * fade * (0.52 + 0.48 * lit)).clamp(0.0, 1.0);
@@ -460,9 +562,9 @@ class _ConstellationPainter extends CustomPainter {
 
       // Active word astrolabe orbit and nova arc.
       if (cur > 0.01 && !reduce) {
-        final orbit = math.max(wf.width * 0.62, wf.height * 0.72);
+        final orbit = math.max(wf.width * 0.62, wf.height * 0.72) * popScale;
         canvas.save();
-        canvas.translate(wf.center.dx + dx, wf.center.dy + dy);
+        canvas.translate(centerX, centerY);
         canvas.rotate(-0.24 + 0.07 * math.sin(t * 0.8 + wi));
         canvas.drawOval(
           Rect.fromCenter(center: Offset.zero, width: orbit * 2, height: orbit * 0.92),
@@ -483,9 +585,9 @@ class _ConstellationPainter extends CustomPainter {
         }
         canvas.restore();
 
-        final novaR = math.max(wf.width, wf.height) * (0.42 + 0.30 * flare);
+        final novaR = math.max(wf.width, wf.height) * (0.42 + 0.30 * flare) * popScale;
         canvas.save();
-        canvas.translate(wf.center.dx + dx, wf.center.dy + dy);
+        canvas.translate(centerX, centerY);
         canvas.rotate(0.22);
         final nova = Paint()
           ..style = PaintingStyle.stroke
@@ -515,14 +617,14 @@ class _ConstellationPainter extends CustomPainter {
       if (!reduce && age >= 0 && age < _flare) {
         final a = (age / _flare).clamp(0.0, 1.0);
         final decay = (1 - a) * (1 - a) * fade;
-        final reach = _easeOutCubic(a) * math.max(wf.width * 0.62, wf.height * 1.2);
+        final reach = _easeOutCubic(a) * math.max(wf.width * 0.62, wf.height * 1.2) * popScale;
         for (var k = 0; k < 18; k++) {
           final phase = k * 2.399963 + wi * 1.3;
           final speed = 0.55 + 0.45 * math.sin(k * 1.7 + wi).abs();
           final rr = reach * speed;
           final p = Offset(
-            wf.center.dx + dx + math.cos(phase) * rr,
-            wf.center.dy + dy + math.sin(phase) * rr * 0.72,
+            centerX + math.cos(phase) * rr,
+            centerY + math.sin(phase) * rr * 0.72,
           );
           final pr = (k % 4 == 0 ? 0.18 : 0.085) * cell;
           canvas.drawCircle(
@@ -531,6 +633,273 @@ class _ConstellationPainter extends CustomPainter {
             Paint()..color = Color.lerp(_white, accent, 0.36)!.withValues(alpha: decay.clamp(0.0, 1.0)),
           );
         }
+      }
+    }
+  }
+
+
+  // MARK: Real constellations above the words
+
+  void _paintConstellationCycle(Canvas canvas, Size size, double t, bool reduce, {double? lyricTop}) {
+    final W = size.width;
+    final H = size.height;
+    final count = _catalog.length;
+    if (count == 0 || W <= 0 || H <= 0) return;
+    final unit = math.max(math.min(W / 1512.0, H / 560.0), 0.18);
+    final raw = math.max(t, 0.0) / _cyclePeriod;
+    final idx = ((raw.floor() % count) + count) % count;
+    final local = (raw - raw.floorToDouble()) * _cyclePeriod;
+    final prevIdx = ((idx - 1) % count + count) % count;
+    final cross = reduce ? 1.0 : _smoothstep(0.0, 1.05, local);
+    final energy = reduce ? 0.0 : 0.55 + 0.45 * math.sin(t * 2.2);
+    final center = Offset(W * 0.5, H * 0.29);
+    final radius = math.min(W * 0.36, H * 0.28);
+    final baseRot = -0.16 + 0.025 * math.sin(t * 0.06);
+
+    if (cross < 0.999) {
+      _paintRealConstellation(canvas, _catalog[prevIdx], prevIdx, center, radius,
+          baseRot - 0.04 - cross * 0.03, (1 - cross) * 0.82, 1.0, t, energy, reduce, unit);
+    }
+    final edgeDraw = _smoothstep(0.12, 2.3, local);
+    _paintRealConstellation(canvas, _catalog[idx], idx, center, radius,
+        baseRot + (1 - cross) * 0.04, cross, edgeDraw, t, energy, reduce, unit);
+    if (cross <= 0.01) return;
+    final c = _catalog[idx];
+    if (c.stars.length <= 1) return;
+
+    // Terminal star: lowest star of the current figure. A bright star-thread runs from that
+    // end of the constellation down to the lyric words below.
+    final cr = math.cos(baseRot), sr = math.sin(baseRot);
+    const squash = 0.60;
+    var terminal = center;
+    var bestY = -double.infinity;
+    for (final star in c.stars) {
+      final x = star.x * radius;
+      final y = star.y * radius * squash;
+      final pt = Offset(center.dx + x * cr - y * sr, center.dy + x * sr + y * cr);
+      if (pt.dy > bestY) {
+        bestY = pt.dy;
+        terminal = pt;
+      }
+    }
+    final lyricY = H * 0.72;
+    final topY = lyricTop ?? (lyricY - 54.0 * unit);
+    final targetY = math.max(terminal.dy + 24.0 * unit, math.min(topY - 8.0 * unit, H - 12.0 * unit));
+    final target = Offset(W * 0.5, targetY);
+    final accent = Color.lerp(_rgba(args.colors.highlight), _ice, 0.40)!;
+    final mid = Offset(
+      (terminal.dx + target.dx) * 0.5 + 12 * unit * math.sin(t * 0.7),
+      (terminal.dy + target.dy) * 0.5,
+    );
+    final thread = Path()
+      ..moveTo(terminal.dx, terminal.dy)
+      ..quadraticBezierTo(mid.dx, mid.dy, target.dx, target.dy);
+    canvas.drawPath(
+      thread,
+      Paint()
+        ..color = accent.withValues(alpha: (_clamp(0.32 * cross)).clamp(0.0, 1.0))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.8, 3.4 * unit)
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(2.0, 4.0 * unit)),
+    );
+    canvas.drawPath(
+      thread,
+      Paint()
+        ..shader = LinearGradient(colors: [
+          _white.withValues(alpha: _clamp(0.78 * cross)),
+          accent.withValues(alpha: _clamp(0.60 * cross)),
+        ]).createShader(Rect.fromPoints(terminal, target))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(0.9, 1.35 * unit)
+        ..strokeCap = StrokeCap.round,
+    );
+    if (!reduce) {
+      final bead = ((t * 0.24) % 1.0);
+      final inv = 1 - bead;
+      final bx = inv * inv * terminal.dx + 2 * inv * bead * mid.dx + bead * bead * target.dx;
+      final by = inv * inv * terminal.dy + 2 * inv * bead * mid.dy + bead * bead * target.dy;
+      final bp = Offset(bx, by);
+      final br = math.max(2.0, 3.0 * unit);
+      canvas.drawCircle(
+        bp,
+        br * 2.4,
+        Paint()
+          ..shader = RadialGradient(colors: [
+            _white.withValues(alpha: _clamp(0.95 * cross)),
+            accent.withValues(alpha: _clamp(0.35 * cross)),
+            Colors.transparent,
+          ]).createShader(Rect.fromCircle(center: bp, radius: br * 2.4)),
+      );
+    }
+    final tipR = math.max(1.8, 2.6 * unit);
+    canvas.drawCircle(target, tipR, Paint()..color = _white.withValues(alpha: _clamp(0.85 * cross)));
+
+    // Atlas label: real constellation name and meaning.
+    final labelAlpha = _clamp(0.86 * cross);
+    final accentText = Color.lerp(_rgba(args.colors.highlight), _ice, 0.48)!;
+    final labelY = math.max(16.0 * unit, 12.0) + 6.0 * unit;
+    final namePainter = TextPainter(
+      text: TextSpan(
+        text: '${c.name}  ·  ${c.subtitle}',
+        style: TextStyle(
+          color: Color.fromARGB((labelAlpha * 255).round(), 230, 242, 255),
+          fontSize: math.max(9.5, 12.4 * unit),
+          fontWeight: FontWeight.w600,
+          letterSpacing: 2.0 * unit,
+          fontFamily: 'monospace',
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    namePainter.paint(canvas, Offset(W * 0.5 - namePainter.width / 2, labelY));
+    namePainter.dispose();
+    final subPainter = TextPainter(
+      text: TextSpan(
+        text: '${(idx + 1).toString().padLeft(2, '0')} / ${count.toString().padLeft(2, '0')}',
+        style: TextStyle(
+          color: accentText.withValues(alpha: labelAlpha * 0.76),
+          fontSize: math.max(7.0, 8.6 * unit),
+          fontWeight: FontWeight.w500,
+          letterSpacing: 1.5 * unit,
+          fontFamily: 'monospace',
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    subPainter.paint(canvas, Offset(W * 0.5 - subPainter.width / 2, labelY + 14.0 * unit));
+    subPainter.dispose();
+  }
+
+  void _paintRealConstellation(Canvas canvas, _Constellation c, int index, Offset center,
+      double radius, double rotation, double alpha, double edgeProgress, double t, double energy,
+      bool reduce, double unit) {
+    if (alpha <= 0.004 || c.stars.length <= 1) return;
+    final cr = math.cos(rotation), sr = math.sin(rotation);
+    const squash = 0.60;
+    final accentBase = Color.lerp(
+      HSVColor.fromAHSV(1, (c.hue * 360.0).clamp(0.0, 360.0), 0.52, 1).toColor(),
+      _rgba(args.colors.highlight),
+      0.34,
+    )!;
+
+    // Faint field stars around the stick figure give the chart depth.
+    final fieldCount = reduce ? 10 : 20;
+    for (var i = 0; i < fieldCount; i++) {
+      final a = _hash(i * 3 + 17, 617 + index);
+      final b = _hash(i * 3 + 18, 619 + index);
+      final d = _hash(i * 3 + 19, 623 + index);
+      final ang = a * math.pi * 2;
+      final dist = (0.28 + 0.95 * math.sqrt(b)) * radius;
+      final fx = center.dx + math.cos(ang) * dist;
+      final fy = center.dy + math.sin(ang) * dist * squash * 0.88;
+      final r = (0.36 + 1.0 * d * d) * math.max(unit, 0.55);
+      final pt = Offset(fx, fy);
+      if (d > 0.66) {
+        canvas.drawCircle(pt, r, Paint()..color = accentBase.withValues(alpha: _clamp(0.28 * alpha)));
+      } else {
+        canvas.drawCircle(pt, r, Paint()..color = _ice.withValues(alpha: _clamp(0.16 * alpha)));
+      }
+    }
+
+    final points = <Offset>[];
+    for (final s in c.stars) {
+      final x = s.x * radius;
+      final y = s.y * radius * squash;
+      points.add(Offset(center.dx + x * cr - y * sr, center.dy + x * sr + y * cr));
+    }
+
+    // Star links trace in progressively with an additive glow.
+    final visible = <(Offset, Offset, double)>[];
+    final edgeCount = math.max(c.edges.length, 1);
+    for (var ei = 0; ei < c.edges.length; ei++) {
+      final e = c.edges[ei];
+      if (e.a >= points.length || e.b >= points.length) continue;
+      final delay = 0.12 + ei / edgeCount * 1.30;
+      final q = _clamp((edgeProgress * 2.4 - delay) / 0.72);
+      if (q <= 0.01) continue;
+      final eased = _easeOutCubic(q);
+      final a = points[e.a];
+      final b = points[e.b];
+      final tip = Offset(a.dx + (b.dx - a.dx) * eased, a.dy + (b.dy - a.dy) * eased);
+      visible.add((a, tip, eased));
+    }
+    if (visible.isNotEmpty) {
+      final glow = Paint()
+        ..color = accentBase.withValues(alpha: _clamp(0.28 * alpha * (1 + 0.24 * energy)))
+        ..strokeWidth = math.max(2.0, 3.4 * unit)
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(1.8, 3.4 * unit));
+      for (final v in visible) {
+        canvas.drawLine(v.$1, v.$2, glow);
+      }
+      final core = Paint()
+        ..strokeWidth = math.max(0.75, 1.15 * unit)
+        ..strokeCap = StrokeCap.round;
+      for (final v in visible) {
+        final q = v.$3;
+        core.shader = LinearGradient(colors: [
+          _ice.withValues(alpha: _clamp(0.68 * alpha)),
+          accentBase.withValues(alpha: _clamp((0.94 + 0.08 * energy) * alpha * q)),
+        ]).createShader(Rect.fromPoints(v.$1, v.$2));
+        canvas.drawLine(v.$1, v.$2, core);
+        if (q < 0.999 && !reduce) {
+          final r = math.max(1.4, 2.2 * unit) * math.sin(q * math.pi);
+          canvas.drawCircle(v.$2, r, Paint()..color = _white.withValues(alpha: _clamp(0.88 * alpha)));
+        }
+      }
+    }
+
+    // Stars: magnitude drives size, halo and cross flare; lyric energy makes them sparkle.
+    for (var si = 0; si < c.stars.length; si++) {
+      final star = c.stars[si];
+      final pt = points[si];
+      final bright = math.pow(1 - star.mag.clamp(0.0, 1.0), 1.55).toDouble();
+      final seed = si * 1.618 + index * 2.37;
+      final tw = reduce ? 0.86 : 0.78 + 0.22 * math.sin(t * (1.2 + 0.9 * bright) + seed * 5.1);
+      final lit = _smoothstep(0.12 + si / math.max(c.stars.length, 1) * 0.75, 1.2, edgeProgress * 2.4);
+      final appear = 0.28 + 0.72 * lit;
+      final r = (1.0 + 3.9 * bright) *
+          math.max(unit, 0.68) *
+          (0.78 + 0.30 * tw) *
+          (0.80 + 0.22 * appear);
+      final tint = Color.lerp(_ice, accentBase, 0.34)!;
+      final a = _clamp(alpha * appear * (0.72 + 0.28 * bright) * (1 + 0.14 * energy));
+      final haloR = r * (4.2 + 3.2 * bright + 1.6 * energy);
+      canvas.drawCircle(
+        pt,
+        haloR,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              tint.withValues(alpha: _clamp(0.34 * a)),
+              accentBase.withValues(alpha: _clamp(0.12 * a)),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.5, 1.0],
+          ).createShader(Rect.fromCircle(center: pt, radius: haloR)),
+      );
+      canvas.drawCircle(
+        pt,
+        r,
+        Paint()
+          ..color = Color.lerp(_white, tint, 0.20 + 0.15 * (1 - bright))!
+              .withValues(alpha: _clamp(a * 1.15)),
+      );
+      if (bright > 0.42) {
+        final arm = r * (3.0 + 4.2 * bright + 1.4 * energy * (0.4 + 0.6 * tw));
+        final cross = Paint()
+          ..color = Color.lerp(_white, tint, 0.25)!.withValues(alpha: _clamp(0.58 * a))
+          ..strokeWidth = math.max(0.7, 0.85 * unit)
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(Offset(pt.dx - arm, pt.dy), Offset(pt.dx + arm, pt.dy), cross);
+        final vert = Paint()
+          ..color = Color.lerp(_white, tint, 0.30)!.withValues(alpha: _clamp(0.48 * a))
+          ..strokeWidth = math.max(0.65, 0.72 * unit)
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(Offset(pt.dx, pt.dy - arm * 0.82), Offset(pt.dx, pt.dy + arm * 0.82), vert);
       }
     }
   }
@@ -574,7 +943,7 @@ class _ConstellationPainter extends CustomPainter {
     final W = size.width;
     final H = size.height;
     final maxW = W * 0.86;
-    final maxH = H * 0.56;
+    final maxH = H * 0.40;
     final widths = words.map((w) => w.chars.isEmpty ? 0 : w.chars.length * 6 - 1).toList();
     final longest = math.max(1, widths.fold<int>(1, math.max));
     final scale = args.preview ? 1.0 : args.settings.textScale.clamp(0.75, 1.6);
@@ -615,7 +984,8 @@ class _ConstellationPainter extends CustomPainter {
     final rowHeight = 8.0 * cell;
     final blockH = rowCount * rowHeight - cell;
     final topLimit = 18.0 + blockH / 2;
-    final centerY = math.min(math.max(H * 0.48, topLimit), math.max(topLimit, H - 18 - blockH / 2));
+    // Words sit at the lower tip/end of the real constellation hanging above them.
+    final centerY = math.min(math.max(H * 0.72, topLimit), math.max(topLimit, H - 18 - blockH / 2));
     final figures = <_WordFig>[];
 
     for (final p in placements) {
@@ -822,6 +1192,13 @@ class _ConstellationPainter extends CustomPainter {
     if (e1 == e0) return x < e0 ? 0 : 1;
     final t = _clamp((x - e0) / (e1 - e0));
     return t * t * (3 - 2 * t);
+  }
+
+  static double _spring(double age, {double response = 0.42, double damping = 0.72}) {
+    if (age <= 0) return 0;
+    final w0 = 2 * math.pi / response;
+    final wd = w0 * math.sqrt(math.max(1 - damping * damping, 1e-6));
+    return 1 - math.exp(-damping * w0 * age) * (math.cos(wd * age) + damping * w0 / wd * math.sin(wd * age));
   }
 
   static double _easeOutCubic(double t) {

@@ -92,6 +92,9 @@ struct StyleEnvironment: Sendable, Hashable {
     var lowPower = false
     var lyricPlaybackRange: Range<Double>?
     var seed: UInt64 = 0               // from the song ID, so layouts differ per song but never per frame
+    /// Render scale for the live stage from RenderResolution. 0 uses the window's backing scale
+    /// (Native); previews keep 0 so window tiles stay at display resolution.
+    var renderScale: CGFloat = 0
 
     /// A full-screen scene fills the display while keeping its typography comfortably sized.
     var maxContentScale: CGFloat {
