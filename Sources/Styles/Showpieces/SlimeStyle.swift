@@ -91,8 +91,8 @@ struct SlimeStyle: LyricStyle {
         }
     }
 
-    static let enterLead = 0.55
-    static let exitTail = 0.85
+    static let enterLead = 0.42
+    static let exitTail = 0.62
     static let bpm = 116.0
 
     // MARK: - Preparation
@@ -596,45 +596,63 @@ struct SlimeStyle: LyricStyle {
             let line = stage.line
             let alpha = stage.presence
             guard alpha > 0.004, !line.words.isEmpty else { continue }
-            let rise = stage.shift(p.layout.lineHeight * 0.88)
+            let rise = stage.shift(p.layout.lineHeight * 1.38)
 
             struct WordFrame {
                 let index: Int
                 let word: EWord
                 let age: Double
                 let enter: Double
+                let melt: Double
+                let splotchStrength: Double
                 let active: Double
                 let activeGlow: Double
                 let scaleX: Double
                 let scaleY: Double
                 let rot: Double
                 let bob: Double
+                let gravityDrop: Double
+                let morphWidth: Double
                 var shiftX: Double
             }
 
+            let stageMelt = clamp01(stage.leave * 1.55)
             var frames: [WordFrame] = []
             frames.reserveCapacity(line.words.count)
             for (wi, word) in line.words.enumerated() {
                 let age = t - word.start
-                let enter = smoothstep(-0.38, 0.10, age)
+                let enter = smoothstep(-0.42, 0.12, age)
+                let melt = reduce ? stage.leave : clamp01(stageMelt - Double(wi) * 0.03)
+                let coag = Ease.outCubic(enter)
+                let spawnSplotch = sin(clamp01((age + 0.42) / 0.58) * .pi)
+                let meltSplotch = sin(melt * .pi)
+                let splotchStrength = max(spawnSplotch * 0.95, meltSplotch * 1.05)
+
                 let activeEnd = max(word.end, word.start + 0.16)
-                let active = smoothstep(-0.06, 0.09, age) * (1 - smoothstep(activeEnd - 0.05, activeEnd + 0.24, t))
-                let wordBurst = smoothstep(0, 0.07, age) * exp(-max(age, 0) / 0.28)
-                let spring = Ease.spring(age + 0.05, response: 0.34, damping: 0.54)
+                let active = smoothstep(-0.06, 0.09, age) * (1 - smoothstep(activeEnd - 0.05, activeEnd + 0.24, t)) * (1 - melt)
+                let wordBurst = smoothstep(0, 0.07, age) * exp(-max(age, 0) / 0.28) * (1 - melt)
+                let spring = Ease.spring(age + 0.06, response: 0.34, damping: 0.54)
                 let stretch = reduce ? 0 : sin(t * 5.0 + Double(wi) * 1.35 + Double(line.index) * 0.7)
                     * (0.018 + 0.024 * active + 0.016 * hit)
-                let basePop = 0.68 + 0.32 * spring
-                // Bias growth vertically (+12% height vs +4% width) so words feel gelatinous without colliding.
-                let sx = min(1.12, max(0.45, basePop * (1 + 0.042 * active + 0.025 * hit + stretch * 0.45)))
-                let sy = min(1.24, max(0.45, basePop * (1 + 0.105 * active + 0.045 * hit - stretch * 0.75)))
-                let enterRot = reduce ? 0 : (1 - smoothstep(-0.38, 0.26, age)) * -0.048
+
+                // Words crystallize upward out of stretched molten slime splotches (`coag`: wider -> crisp)
+                // and liquefy/slump downward back into amorphous splotches when leaving (`melt`).
+                let basePop = 0.74 + 0.26 * spring
+                let coagX = 1.18 - 0.18 * coag + 0.26 * Ease.inOutCubic(melt)
+                let coagY = (0.72 + 0.28 * coag) * (1 - 0.24 * Ease.inOutCubic(melt))
+                let sx = min(1.26, max(0.42, basePop * coagX * (1 + 0.042 * active + 0.025 * hit + stretch * 0.45)))
+                let sy = min(1.24, max(0.36, basePop * coagY * (1 + 0.105 * active + 0.045 * hit - stretch * 0.75)))
+                let enterRot = reduce ? 0 : (1 - smoothstep(-0.55, 0.24, age)) * -0.048
                 let wobbleRot = reduce ? 0 : sin(t * 2.3 + Double(wi) * 1.8) * 0.014 * (0.35 + 0.65 * drive + 0.5 * active)
                 let bob = sin(t * 2.1 + Double(wi) * 1.65 + Double(line.index) * 0.6)
                     * fs * 0.018 * (0.35 + 0.65 * drive) * (reduce ? 0.2 : 1)
+                let gravityDrop = reduce ? 0 : melt * melt * melt * fs * 0.88
+                let morphWidth = ((1 - coag) * 0.44 + Ease.outCubic(melt) * 0.42) * fs
                 frames.append(WordFrame(
-                    index: wi, word: word, age: age, enter: enter, active: active,
-                    activeGlow: max(active, wordBurst),
-                    scaleX: sx, scaleY: sy, rot: enterRot + wobbleRot, bob: bob, shiftX: 0
+                    index: wi, word: word, age: age, enter: enter, melt: melt, splotchStrength: splotchStrength,
+                    active: active, activeGlow: max(active, wordBurst),
+                    scaleX: sx, scaleY: sy, rot: enterRot + wobbleRot, bob: bob,
+                    gravityDrop: gravityDrop, morphWidth: morphWidth, shiftX: 0
                 ))
             }
 
@@ -665,18 +683,44 @@ struct SlimeStyle: LyricStyle {
             }
 
             for wf in frames {
-                guard wf.enter > 0.002 else { continue }
+                guard wf.enter > 0.002 || wf.splotchStrength > 0.02 else { continue }
                 let wi = wf.index
                 let word = wf.word
                 guard let shape = p.layout.shape(line, wi) else { continue }
                 var origin = p.layout.origin(line, word, cx: W * 0.5, cy: cy)
                 origin.x += wf.shiftX
                 origin.y += rise
-                let wordCenter = CGPoint(x: origin.x + word.width * 0.5, y: origin.y)
-                let wordAlpha = alpha * (0.36 + 0.64 * wf.enter)
+                let wordCenter = CGPoint(x: origin.x + word.width * 0.5, y: origin.y + wf.gravityDrop)
+                let wordAlpha = alpha * smoothstep(0.0, 0.35, wf.enter) * (1 - Ease.inOutCubic(wf.melt))
                 let localGlyphs = shape.glyphs.applying(CGAffineTransform(translationX: -word.width * 0.5, y: 0))
 
-                // Soft warm translucent aura glow behind the active word (plusLighter, properly normalized unit ellipse).
+                // Per-word spawning / dissolving organic slime splotch directly behind & feeding the word!
+                if wf.splotchStrength > 0.02 {
+                    let sRx = max(word.width * 0.64, fs * 0.92) * (0.58 + 0.52 * wf.splotchStrength)
+                    let sRy = fs * 0.72 * (0.52 + 0.58 * wf.splotchStrength)
+                    let splotchPath = fluidGlobPath(
+                        center: wordCenter, rx: sRx, ry: sRy,
+                        rot: Double(wi % 3 - 1) * 0.14, lobes: 5,
+                        t: t * 1.15, phase: Double(wi) * 1.9 + Double(line.index) * 0.7, wobbleAmp: 0.18 * motion
+                    )
+                    ctx.drawLayer { spl in
+                        spl.blendMode = .plusLighter
+                        spl.fill(splotchPath, with: .radialGradient(
+                            Gradient(colors: [pal.gooA.alpha(0.32 * wf.splotchStrength * alpha).color,
+                                              pal.gooCore.alpha(0.14 * wf.splotchStrength * alpha).color, .clear]),
+                            center: wordCenter, startRadius: 0, endRadius: sRx * 1.1))
+                    }
+                    ctx.fill(splotchPath, with: .radialGradient(
+                        Gradient(colors: [pal.gooBright.alpha(0.42 * wf.splotchStrength * alpha).color,
+                                          pal.gooA.alpha(0.34 * wf.splotchStrength * alpha).color,
+                                          pal.gooDeep.alpha(0.08 * wf.splotchStrength * alpha).color]),
+                        center: CGPoint(x: wordCenter.x - sRx * 0.2, y: wordCenter.y - sRy * 0.2),
+                        startRadius: 0, endRadius: sRx * 1.05))
+                }
+
+                guard wordAlpha > 0.004 else { continue }
+
+                // Soft warm translucent aura glow behind the active word (plusLighter, normalized unit ellipse).
                 if wf.activeGlow > 0.03 {
                     let auraRx = max(word.width * 0.85, fs * 1.35)
                     let auraRy = fs * 1.05
@@ -697,14 +741,27 @@ struct SlimeStyle: LyricStyle {
                 wc.rotate(by: .radians(wf.rot))
                 wc.scaleBy(x: wf.scaleX, y: wf.scaleY)
 
-                // Elastic melted slime tendrils stretching down from word underside.
+                // Viscous gooey outer morph coat: wraps emerging/melting letters in thick liquid surface tension
+                // so words visibly solidify out of slime globs on arrival and liquefy back into blobs on exit.
+                if wf.morphWidth > fs * 0.03 {
+                    let morphAlpha = wordAlpha * clamp01(wf.morphWidth / (fs * 0.28)) * 0.92
+                    wc.stroke(localGlyphs, with: .linearGradient(
+                        Gradient(colors: [pal.gooBright.mix(pal.gooCore, 0.26).alpha(morphAlpha).color,
+                                          pal.gooA.alpha(morphAlpha).color,
+                                          pal.gooDeep.alpha(morphAlpha).color]),
+                        startPoint: CGPoint(x: 0, y: -fs * 0.6), endPoint: CGPoint(x: 0, y: fs * 0.6)),
+                        style: StrokeStyle(lineWidth: wf.morphWidth, lineCap: .round, lineJoin: .round))
+                }
+
+                // Elastic melted slime tendrils stretching down (heavy liquefying runoff on melt).
                 let dripN = reduce || p.lowPower ? 2 : 4
                 let yAnchor = fs * 0.27
                 for k in 0..<dripN {
                     let (h0, h1, h2) = hash3(wi, k, line.index + 17, 0x511AE)
                     let dx = (h0 - 0.5) * word.width * 0.80
-                    let topW = fs * (0.065 + 0.065 * h2)
-                    let sag = fs * (0.20 + 0.46 * h1) * (0.55 + 0.45 * drive + 0.35 * hit + 0.25 * wf.activeGlow)
+                    let topW = fs * (0.065 + 0.065 * h2) * (1 + 0.65 * wf.melt)
+                    let sag = fs * (0.20 + 0.46 * h1)
+                        * (0.55 + 0.45 * drive + 0.35 * hit + 0.25 * wf.activeGlow + 2.1 * wf.melt + 0.6 * (1 - wf.enter))
                         * (reduce ? 0.35 : 1.0)
                     let sway = reduce ? 0 : sin(t * 2.5 + h0 * 6.28) * fs * 0.045
                     drawLetterDrip(&wc, x: dx, y: yAnchor, length: sag, topWidth: topW,

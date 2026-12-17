@@ -68,8 +68,22 @@ struct StainedGlassStyle: LyricStyle {
         }
     }
 
+    struct MosaicPane: Sendable {
+        let path: Path
+        let center: CGPoint
+        let slot: Int
+        let xNorm: Double
+        let tone: Double
+    }
+
+    struct WordMosaic: Sendable {
+        let panes: [MosaicPane]
+        let leadPath: Path
+    }
+
     struct Prepared: Sendable {
         let layout: EffectLayout
+        let wordMosaics: [[WordMosaic]]
         let palette: Palette
         let shards: [Shard]
         let dimPaths: [Path]
@@ -103,12 +117,72 @@ struct StainedGlassStyle: LyricStyle {
         let radius = sqrt(dx * dx + dy * dy) * 1.06
         let palette = Palette(env)
 
-        // Lyrics ride in the heart of the rose window. Wrapping and glyph outlines are measured
-        // once, exactly like the other Showpieces.
-        let base: Double = full ? 78 : 64
-        let layout = EffectBuilder.build(.aurora, tl, env: env,
-                                         options: .init(baseSize: base, wrap: 0.72, lineSpacing: 1.18),
+        // Sculpted Roman serif words rendered directly as backlit leaded stained-glass mosaics.
+        var fontEnv = env
+        if fontEnv.font == .sfPro { fontEnv.font = .newYork }
+        let base: Double = full ? 92 : 76
+        let layout = EffectBuilder.build(.aurora, tl, env: fontEnv,
+                                         options: .init(baseSize: base, wrap: 0.74, lineSpacing: 1.16),
                                          spans: { _ in [] })
+
+        // Build per-word stained-glass triangular/diamond mosaic cells + internal lead cames.
+        let fsLayout = layout.fontSize
+        var wordMosaics: [[WordMosaic]] = []
+        wordMosaics.reserveCapacity(layout.lines.count)
+        for line in layout.lines {
+            var list: [WordMosaic] = []
+            list.reserveCapacity(line.words.count)
+            for (wi, w) in line.words.enumerated() {
+                let shape = layout.shape(line, wi)
+                var panes: [MosaicPane] = []
+                var leads = Path()
+                let totalW = max(1, w.width)
+                let halfH = fsLayout * 0.56
+                let letters = shape?.letters ?? []
+                if letters.isEmpty {
+                    var fullQuad = Path()
+                    fullQuad.addRect(CGRect(x: 0, y: -halfH, width: totalW, height: halfH * 2))
+                    panes.append(MosaicPane(path: fullQuad, center: CGPoint(x: totalW * 0.5, y: 0), slot: wi % 6, xNorm: 0.5, tone: 0.7))
+                } else {
+                    for (li, letter) in letters.enumerated() {
+                        let x0 = letter.x0 - fsLayout * 0.04
+                        let x1 = letter.x1 + fsLayout * 0.04
+                        let (ha, hb, hc) = hash3(line.index, wi * 29 + li, 0x91A5, env.seed)
+                        let midX = x0 + (x1 - x0) * (0.38 + 0.24 * ha)
+                        let midY = (hb - 0.5) * halfH * 0.55
+                        let topPt = CGPoint(x: midX + (hc - 0.5) * (x1 - x0) * 0.22, y: -halfH)
+                        let botPt = CGPoint(x: midX - (hc - 0.5) * (x1 - x0) * 0.22, y: halfH)
+                        let leftMid = CGPoint(x: x0, y: midY - (ha - 0.5) * halfH * 0.30)
+                        let rightMid = CGPoint(x: x1, y: midY + (ha - 0.5) * halfH * 0.30)
+                        let tlCorner = CGPoint(x: x0, y: -halfH)
+                        let trCorner = CGPoint(x: x1, y: -halfH)
+                        let blCorner = CGPoint(x: x0, y: halfH)
+                        let brCorner = CGPoint(x: x1, y: halfH)
+                        let centerPt = CGPoint(x: midX, y: midY)
+                        let quads: [[CGPoint]] = [
+                            [tlCorner, topPt, centerPt, leftMid],
+                            [topPt, trCorner, rightMid, centerPt],
+                            [centerPt, rightMid, brCorner, botPt],
+                            [leftMid, centerPt, botPt, blCorner],
+                        ]
+                        for (qi, pts) in quads.enumerated() {
+                            var p = Path()
+                            p.move(to: pts[0])
+                            for pt in pts.dropFirst() { p.addLine(to: pt) }
+                            p.closeSubpath()
+                            leads.addPath(p)
+                            let box = p.boundingRect
+                            let slot = (li * 2 + qi * 3 + wi) % 6
+                            panes.append(MosaicPane(path: p, center: CGPoint(x: box.midX, y: box.midY),
+                                                    slot: slot, xNorm: clamp01(box.midX / totalW),
+                                                    tone: 0.45 + 0.55 * hash3(li, qi, line.index, env.seed).0))
+                        }
+                    }
+                }
+                list.append(WordMosaic(panes: panes, leadPath: leads))
+            }
+            wordMosaics.append(list)
+        }
 
         var rng = SeededRandom(env.seed, 0x57A1ED)
         var shards = [Shard](), glints = [Glint]()
@@ -226,7 +300,7 @@ struct StainedGlassStyle: LyricStyle {
                               size: rng.range(0.55, 1.85), tone: rng.unit()))
         }
 
-        return Prepared(layout: layout, palette: palette, shards: shards, dimPaths: dimPaths,
+        return Prepared(layout: layout, wordMosaics: wordMosaics, palette: palette, shards: shards, dimPaths: dimPaths,
                         leadPath: leadPath, rings: rings, beams: beams, motes: motes, glints: glints,
                         width: W, height: H, unit: unit, center: center, radius: radius,
                         fontSize: layout.fontSize, seed: env.seed)
@@ -444,7 +518,28 @@ struct StainedGlassStyle: LyricStyle {
                 .init(color: pal.deep.alpha(0.68).color, location: 1.0),
             ]), center: p.center, startRadius: 0, endRadius: max(W, H) * 0.78))
 
-        // 7. Words in embossed leaded glass.
+        // 7. Focused cathedral sunbeams aiming from the rose heart onto active words, tying the window
+        //    lighting directly into the stained-glass letters (drawn with soft radial shafts + halos).
+        let flatLights = lights.flatMap { $0 }
+        let litWords = flatLights.filter { ($0.active > 0.04 || $0.burst > 0.04) && $0.presence > 0.01 }
+        for l in litWords {
+            let s = min(1, l.active * 0.22 + l.burst * 0.30) * l.presence
+            let dx = l.center.x - p.center.x, dy = l.center.y - p.center.y
+            let baseAng = atan2(dy, dx)
+            let span = max(0.22, min(0.55, l.word.width / max(40, hypot(dx, dy) + 120)))
+            let len = max(hypot(dx, dy) + p.fontSize * 3.5, p.radius * 0.85)
+            var cone = Path()
+            cone.move(to: p.center)
+            cone.addLine(to: CGPoint(x: p.center.x + cos(baseAng - span) * len, y: p.center.y + sin(baseAng - span) * len))
+            cone.addLine(to: CGPoint(x: p.center.x + cos(baseAng + span) * len, y: p.center.y + sin(baseAng + span) * len))
+            cone.closeSubpath()
+            ctx.fill(cone, with: .radialGradient(
+                Gradient(colors: [pal.gold.mix(pal.white, 0.35).alpha(min(1, s * 0.54)).color,
+                                  pal.primary.alpha(min(1, s * 0.28)).color, .clear]),
+                center: p.center, startRadius: 0, endRadius: len))
+        }
+
+        // 8. Words crafted out of faceted backlit cathedral stained glass & soldered lead cames.
         let fs = p.fontSize
         var glows: [(Path, RGBA, Double)] = []
         for si in 0..<lights.count {
@@ -453,32 +548,33 @@ struct StainedGlassStyle: LyricStyle {
             guard !lineLights.isEmpty else { continue }
             let presence = LineHandoff.show(appear: st.appear, leave: st.leave)
             guard presence > 0.004 else { continue }
+            let lineMosaics = st.line.index < p.wordMosaics.count ? p.wordMosaics[st.line.index] : []
 
-            // A soft translucent shadow pool behind the line keeps words crisp without hiding the center rose.
-            let blockW = lineLights.reduce(0.0) { max($0, $1.word.x + $1.word.width) } + fs * 1.35
-            let blockH = fs * 0.62 + Double(st.line.rows) * p.layout.lineHeight * 0.44
+            // Soft cathedral stone halo preserves lead contrast while keeping rose petals luminous.
+            let blockW = lineLights.reduce(0.0) { max($0, $1.word.x + $1.word.width) } + fs * 1.25
+            let blockH = fs * 0.60 + Double(st.line.rows) * p.layout.lineHeight * 0.44
             var pool = ctx
             pool.translateBy(x: W * 0.5, y: cy + lineLights[0].shift)
             pool.scaleBy(x: blockW, y: blockH)
             pool.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
-                      with: .radialGradient(Gradient(colors: [pal.deep.alpha(0.62 * presence).color, .clear]),
-                                            center: .zero, startRadius: 0.35, endRadius: 1))
+                      with: .radialGradient(Gradient(colors: [pal.deep.alpha(0.64 * presence).color, .clear]),
+                                            center: .zero, startRadius: 0.32, endRadius: 1))
 
-            // Caustic halos behind each word.
+            // Caustic halos behind each lit stained-glass word.
             for l in lineLights {
-                let strength = l.burst * 0.26 + l.active * 0.10
+                let strength = l.burst * 0.32 + l.active * 0.14
                 guard strength > 0.01 else { continue }
-                let haloR = max(l.word.width * 0.92, fs * 2.15)
-                let litCol = pal.primary.mix(pal.white, 0.22 + 0.18 * l.active)
-                ctx.fill(Path(ellipseIn: CGRect(x: l.center.x - haloR, y: l.center.y - haloR * 0.72,
-                                                width: haloR * 2, height: haloR * 1.44)),
-                         with: .radialGradient(Gradient(colors: [litCol.alpha(min(1, strength * 0.62)).color,
-                                                                 pal.gold.alpha(min(1, strength * 0.20)).color, .clear]),
-                                               center: l.center, startRadius: 0, endRadius: haloR))
+                let haloRx = max(l.word.width * 0.95, fs * 2.1)
+                let haloRy = fs * 1.35
+                let litCol = pal.primary.mix(pal.white, 0.25 + 0.18 * l.active)
+                var halo = ctx
+                halo.translateBy(x: l.center.x, y: l.center.y)
+                halo.scaleBy(x: haloRx, y: haloRy)
+                halo.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
+                          with: .radialGradient(Gradient(colors: [litCol.alpha(min(1, strength * 0.50)).color,
+                                                                  pal.gold.alpha(min(1, strength * 0.22)).color, .clear]),
+                                                center: .zero, startRadius: 0, endRadius: 1))
             }
-
-            let unlitInk = pal.white.mix(pal.primary, 0.20).alpha(1)
-            let litColor = pal.primary.mix(pal.white, 0.76).mix(pal.gold, 0.18)
 
             for l in lineLights {
                 let alpha = l.presence
@@ -493,36 +589,70 @@ struct StainedGlassStyle: LyricStyle {
                     .scaledBy(x: scale, y: scale)
                     .translatedBy(x: -centerX, y: -centerY)
                 glyphs = glyphs.applying(tf)
-                let scaledWidth = w.width * scale
-                let x0 = centerX - scaledWidth * 0.5
 
-                // Soft contact shadow and embossed glass body.
-                ctx.fill(glyphs.offsetBy(dx: 0, dy: fs * 0.06),
-                         with: .color(pal.deep.alpha(0.62 * alpha).color))
-
+                // Deep architectural lead drop shadow + sculpted dark outer lead frame.
+                ctx.fill(glyphs.offsetBy(dx: 0, dy: fs * 0.055),
+                         with: .color(pal.deep.alpha(0.76 * alpha).color))
                 ctx.stroke(glyphs, with: .color(pal.deep.alpha(0.98 * alpha).color),
-                           style: StrokeStyle(lineWidth: max(1.6, fs * 0.096), lineJoin: .round))
+                           style: StrokeStyle(lineWidth: max(1.8, fs * 0.105), lineJoin: .round))
 
-                let on = smoothstep(-0.12, 0.08, l.age)
-                if on <= 0.005 { ctx.fill(glyphs, with: .color(unlitInk.alpha(0.70 * alpha).color)) }
-                if on > 0.005 {
-                    let lit = litColor.mix(pal.white, 0.16 * l.active + 0.10 * l.burst)
-                    FX.wipe(&ctx, glyphs, x: x0, width: scaledWidth, progress: l.progress,
-                            unlit: unlitInk.alpha((0.70 + 0.26 * on) * alpha), lit: lit.alpha(min(1, alpha * 1.04)),
-                            feather: max(4, fs * 0.15))
-                    // Bright glass bevel and leaded rim.
-                    ctx.stroke(glyphs, with: .color(lit.mix(pal.white, 0.35).alpha(min(1, (0.22 + 0.40 * l.active + 0.32 * l.burst) * alpha)).color),
-                               style: StrokeStyle(lineWidth: max(0.55, fs * 0.026), lineJoin: .round))
-                    let glowStrength = (l.burst * 0.54 + l.active * 0.15) * alpha
-                    if glowStrength > 0.012 {
-                        glows.append((glyphs, lit, glowStrength))
+                let on = smoothstep(-0.14, 0.08, l.age)
+                let mosaic = l.wordIndex < lineMosaics.count ? lineMosaics[l.wordIndex] : nil
+
+                var inside = ctx
+                inside.clip(to: glyphs)
+
+                if let mosaic {
+                    let wordPlace = CGAffineTransform(translationX: l.origin.x, y: l.origin.y)
+                    let fullTf = wordPlace.concatenating(tf)
+                    // Draw faceted colored stained-glass cells inside the glyph outlines.
+                    for pane in mosaic.panes {
+                        let cellLit = on * clamp01((l.progress * 1.15 - pane.xNorm * 0.55 + 0.12) / 0.45)
+                        let baseJewel = pal.jewels[pane.slot % pal.jewels.count]
+                        let dormant = baseJewel.mix(pal.white, 0.32 + 0.14 * pane.tone).mix(pal.gold, 0.08)
+                        let glowing = baseJewel.mix(pal.white, 0.62 + 0.16 * l.active + 0.14 * l.burst)
+                            .mix(pal.gold, 0.20 + 0.12 * l.active)
+                        let cellCol = dormant.mix(glowing, min(1, 0.24 * on + 0.76 * cellLit))
+                        let transformedPane = pane.path.applying(fullTf)
+                        inside.fill(transformedPane, with: .color(cellCol.mix(pal.white, 0.18 * cellLit).alpha(alpha).color))
                     }
+                    // Internal soldered lead cames dividing glass shards INSIDE every letter!
+                    let leads = mosaic.leadPath.applying(fullTf)
+                    inside.stroke(leads, with: .color(pal.deep.alpha(0.84 * alpha).color),
+                                  style: StrokeStyle(lineWidth: max(0.75, fs * 0.020), lineJoin: .round))
+                    inside.stroke(leads, with: .color(pal.gold.mix(pal.white, 0.4).alpha((0.20 + 0.35 * on) * alpha).color),
+                                  style: StrokeStyle(lineWidth: max(0.35, fs * 0.008), lineJoin: .round))
+                } else {
+                    let dormantCol = pal.deep.mix(pal.primary, 0.55).alpha(alpha)
+                    let glowingCol = pal.primary.mix(pal.white, 0.76).alpha(alpha)
+                    FX.wipe(&inside, glyphs, x: centerX - w.width * scale * 0.5, width: w.width * scale,
+                            progress: l.progress, unlit: dormantCol, lit: glowingCol, feather: max(4, fs * 0.15))
                 }
 
-                // Ignition sparks fan out gently from the word when sung.
+                // Bright backlit top specular glaze across active cathedral glass letters.
+                if on > 0.01 {
+                    let specBar = CGRect(x: centerX - w.width * scale * 0.52, y: centerY - fs * scale * 0.58,
+                                         width: w.width * scale * 1.04, height: fs * scale * 0.48)
+                    inside.fill(Path(specBar), with: .linearGradient(
+                        Gradient(colors: [pal.white.alpha((0.30 + 0.24 * l.active) * on * alpha).color, .clear]),
+                        startPoint: CGPoint(x: centerX, y: specBar.minY),
+                        endPoint: CGPoint(x: centerX, y: specBar.maxY)))
+                }
+
+                // Outer pewter lead bevel edge catching cathedral backlight.
+                ctx.stroke(glyphs, with: .color(pal.gold.mix(pal.white, 0.45).alpha(min(1, (0.20 + 0.45 * l.active + 0.30 * l.burst) * alpha)).color),
+                           style: StrokeStyle(lineWidth: max(0.55, fs * 0.024), lineJoin: .round))
+
+                let glowStrength = (l.burst * 0.58 + l.active * 0.20) * alpha
+                if glowStrength > 0.012 {
+                    glows.append((glyphs, pal.primary.mix(pal.white, 0.55).mix(pal.gold, 0.22), glowStrength))
+                }
+
+                // Gentle golden star sparkles fanning off ignited glass letters.
                 if !reduce, l.age >= 0, l.age < 0.68 {
                     let a = clamp01(l.age / 0.68)
                     let fade = (1 - a) * (1 - a) * alpha
+                    let scaledWidth = w.width * scale
                     let reach = Ease.outCubic(a) * max(scaledWidth * 0.58, fs * 1.15)
                     for k in 0..<8 {
                         let (ha, hb, hc) = hash3(k, l.wordIndex + l.line.index * 17, 151, p.seed)
@@ -537,13 +667,16 @@ struct StainedGlassStyle: LyricStyle {
             }
         }
 
-        // One bloom pass for every lit word keeps the glass glowing without per-word blur cost.
+        // One deterministic soft backlit bloom pass keeps cathedral glass glowing cleanly across CPU and GPU.
         if !glows.isEmpty && !env.lowPower && !reduce {
             ctx.drawLayer { layer in
                 layer.blendMode = .plusLighter
-                layer.addFilter(.blur(radius: max(5, fs * 0.24)))
                 for (path, color, amount) in glows {
-                    layer.fill(path, with: .color(color.mix(pal.white, 0.16).alpha(min(1, 0.55 * amount)).color))
+                    let litCol = color.mix(pal.white, 0.20)
+                    layer.stroke(path, with: .color(litCol.alpha(min(1, 0.16 * amount)).color),
+                                 style: StrokeStyle(lineWidth: max(4, fs * 0.28), lineJoin: .round))
+                    layer.stroke(path, with: .color(litCol.alpha(min(1, 0.26 * amount)).color),
+                                 style: StrokeStyle(lineWidth: max(2, fs * 0.12), lineJoin: .round))
                 }
             }
         }
