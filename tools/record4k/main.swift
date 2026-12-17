@@ -391,7 +391,7 @@ struct WallView: View {
                             } else if idx == tiles.count {
                                 WallTile(entry: tiles[0], time: time, size: tileSize, brand: BrandTile(big: "40", lines: ["styles", "5 families", "word by word"]))
                             } else {
-                                WallTile(entry: tiles[0], time: time, size: tileSize, brand: BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.23", "Mac · phone · desktop"]))
+                                WallTile(entry: tiles[0], time: time, size: tileSize, brand: BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.24", "Mac · phone · desktop"]))
                             }
                         }
                     }
@@ -460,7 +460,7 @@ func posterSpecs() -> [PosterSpec] {
             brandTiles: [
                 BrandTile(big: "40", lines: ["styles", "5 families", "60 fps"]),
                 BrandTile(big: "13", lines: ["visualizers", "glass · light", "audio reactive"]),
-                BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.23", "Mac · phone · desktop"]),
+                BrandTile(big: "4K", lines: ["3840 × 2160", "LyricScreen 1.1.24", "Mac · phone · desktop"]),
             ]
         ),
         PosterSpec(
@@ -468,8 +468,8 @@ func posterSpecs() -> [PosterSpec] {
             title: "Showpieces",
             subtitle: "11 of 40 styles · full scenes that move with every word",
             ids: shows,
-            columns: 3,
-            tile: CGSize(width: 1000, height: 562),
+            columns: 4,
+            tile: CGSize(width: 880, height: 495),
             brandTiles: []
         ),
     ]
@@ -862,14 +862,14 @@ final class VideoWriter {
     let outroFrames = Int(1.8 * Double(fps))
     let perStyle = Int((secondsPerStyle * Double(fps)).rounded())
     let introCard = renderImage(TitleCardView(
-        eyebrow: "LYRICSCREEN 1.1.23",
+        eyebrow: "LYRICSCREEN 1.1.24",
         title: badge == "SHOWPIECES" ? "Eleven Showpieces" : "\(ids.count) Styles",
         subtitle: badge == "SHOWPIECES" ? "Construction, Snakes, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass." : "Word-by-word lyrics for Spotify and Apple Music, in 4K.",
         footer: "3840 × 2160  ·  \(fps) fps  ·  Style preview",
         mark: badge == "SHOWPIECES" ? "11" : "\(ids.count)"
     ))!
     let outroCard = renderImage(TitleCardView(
-        eyebrow: "LYRICSCREEN 1.1.23",
+        eyebrow: "LYRICSCREEN 1.1.24",
         title: "LyricScreen",
         subtitle: "40 styles for Mac, Android, Windows and Linux.\nFree on GitHub.",
         footer: "github.com/johansimn/LyricScreen",
@@ -969,7 +969,7 @@ final class VideoWriter {
 @MainActor func renderAllImages(_ outDir: String) throws {
     try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
     guard let wall = wallImage(time: 5.2) else { return }
-    let wallBase = "\(outDir)/lyricscreen-38-styles-wall-4k"
+    let wallBase = "\(outDir)/lyricscreen-40-styles-wall-4k"
     try writePNG(wall, to: "\(wallBase).png")
     try writeJPEG(wall, to: "\(wallBase).jpg")
     print("wrote \(wallBase).png and .jpg")

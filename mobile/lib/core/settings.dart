@@ -107,8 +107,28 @@ enum RenderResolution {
     return (edge / physicalLong).clamp(0.2, 8.0).toDouble();
   }
 
-  static RenderResolution fromName(String? name) =>
-      RenderResolution.values.firstWhere((r) => r.name == name, orElse: () => RenderResolution.native);
+  static RenderResolution fromName(String? name) {
+    final key = name?.trim().toLowerCase();
+    if (key == null || key.isEmpty) return RenderResolution.native;
+    const aliases = {
+      'native': 'native',
+      'display': 'native',
+      '360p': 'p360',
+      '480p': 'p480',
+      '720p': 'p720',
+      '1080p': 'p1080',
+      '2k': 'k2',
+      '4k': 'k4',
+      '5k': 'k5',
+      '6k': 'k6',
+      '8k': 'k8',
+    };
+    final target = aliases[key] ?? key;
+    for (final r in RenderResolution.values) {
+      if (r.name.toLowerCase() == target || r.title.toLowerCase() == key) return r;
+    }
+    return RenderResolution.native;
+  }
 }
 
 /// User settings, matching the macOS defaults and persisted as JSON.

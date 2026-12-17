@@ -55,11 +55,11 @@ iOS versions are standalone lyric players and LRCLIB browsers.
 
 ## Status
 
-- **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (86 tests,
-  including a chaos pass over all 40 styles),
-  including all 40 styles, the new Showpiece stages at preview and phone sizes, and reduce
-  motion.
-- **Android:** release APK is built from this tree and attached to the GitHub release.
+- **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (93 tests
+  including a chaos pass over all 40 styles plus the new Showpiece stages at preview and phone
+  sizes and reduce motion).
+- **Android:** the newest attached APK is from v1.1.23 because this workspace has no Android SDK.
+  Run `flutter build apk --release` from this tree to build the current version.
 - **Windows and Linux:** desktop runner projects are included and customised with the LyricScreen
   name and desktop window sizes. They were not compiled in this workspace.
 - **iOS:** the Flutter iOS project is included, but it was not built here because this Mac has no

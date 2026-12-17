@@ -4,43 +4,15 @@ Word-by-word lyrics for Spotify and Apple Music on your Mac. Show them on your l
 
 I made LyricScreen because I wanted lyrics that feel like part of the song. It sits in your menu bar and stays out of the way until you hit play.
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![40 styles](https://img.shields.io/badge/styles-40-7c3aed?style=flat-square)](#the-40-styles) [![4K 60 fps](https://img.shields.io/badge/4K-60%20fps-0284c7?style=flat-square)](#watch-the-4k-clips) [![Android app](https://img.shields.io/badge/Android-app-16a34a?style=flat-square)](#android-and-desktop)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![40 styles](https://img.shields.io/badge/styles-40-7c3aed?style=flat-square)](#the-40-styles) [![4K 60 fps](https://img.shields.io/badge/4K-60%20fps-0284c7?style=flat-square)](#4k-stills) [![Android app](https://img.shields.io/badge/Android-app-16a34a?style=flat-square)](#android-and-desktop)
 
-[![LyricScreen styles wall in 4K](docs/media/4k/lyricscreen-38-styles-wall-4k.jpg)](../../releases/download/v1.1.23/LyricScreen-38-Styles-Wall-4K.mp4)
+[![LyricScreen 40 styles wall in 4K](docs/media/4k/lyricscreen-40-styles-wall-4k.jpg)](../../releases/download/v1.1.24/LyricScreen-4K-Screenshots.zip)
 
-Jump to: [4K clips](#watch-the-4k-clips) · [Download](#download) · [Android and desktop](#android-and-desktop) · [Using it](#using-it) · [Styles](#the-40-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
+Jump to: [4K stills](#4k-stills) · [Download](#download) · [Android and desktop](#android-and-desktop) · [Using it](#using-it) · [Styles](#the-40-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
 
-## Watch the 4K clips
+## 4K stills
 
-I rendered these from the real style engine at 3840 × 2160 and 60 fps. They're silent. Press play on any clip below. Each one is the full 4K 60 fps file so you can watch it right here without downloading it.
-
-### 38 Styles Wall (v1.1.23) — 4K 60 fps (18 s)
-
-Every style moving together.
-
-https://github.com/user-attachments/assets/11e5140e-69b0-4071-a401-8496453b40dd
-
-[Download the 4K 60 fps MP4](../../releases/download/v1.1.23/LyricScreen-38-Styles-Wall-4K.mp4)
-
-### Showpieces — 4K 60 fps (31 s)
-
-All nine original Showpieces one after another.
-
-https://github.com/user-attachments/assets/e402e872-a8f3-42df-8676-59f58ff70ea9
-
-[Download the 4K 60 fps MP4](../../releases/download/v1.1.23/LyricScreen-Showpieces-4K.mp4)
-
-### All 38 Styles (v1.1.23) — 4K 60 fps (58 s)
-
-Every style full screen with its name and a short note.
-
-https://github.com/user-attachments/assets/48319bf4-4bdd-4404-9f36-95e42215ea62
-
-[Download the 4K 60 fps MP4](../../releases/download/v1.1.23/LyricScreen-38-Styles-4K.mp4)
-
-### 4K stills
-
-Click any still to open the lossless PNG pack. Every still here is 3840 × 2160.
+I rendered these from the real style engine at 3840 × 2160. They're silent. Click any still to open the lossless PNG pack. Every still here is 3840 × 2160. The older v1.1.23 clips are still on the [v1.1.23 release](../../releases/releases/tag/v1.1.23).
 
 <table>
 <tr>
@@ -90,7 +62,7 @@ Get **LyricScreen.zip** from the [latest release](../../releases/latest). It's f
 
 I also made a Flutter companion app in [`mobile/`](mobile/README.md). It has the same 40 styles in the same order. You can look up lyrics from LRCLIB and play a word-by-word demo without a Mac. It's a standalone player though. The Mac app is still the one with the lock screen overlay and the audio tap.
 
-- **Android:** grab the [v1.1.23 APK](../../releases/download/v1.1.23/LyricScreen-Android.apk). You can also build it with `cd mobile && flutter build apk --release`.
+- **Android:** grab the [v1.1.23 APK](../../releases/download/v1.1.23/LyricScreen-Android.apk) (last APK built here) or build the current one with `cd mobile && flutter build apk --release`.
 - **Windows and Linux:** GitHub Actions builds both on every push. You can grab the build artifacts from the [Actions page](../../actions/workflows/build.yml) or build them yourself with `flutter build windows --release` and `flutter build linux --release`.
 - **iOS:** the project is in `mobile/ios`. I haven't built it here because my Mac doesn't have full Xcode. On a Mac with Xcode run `cd mobile && flutter build ios --no-codesign`.
 

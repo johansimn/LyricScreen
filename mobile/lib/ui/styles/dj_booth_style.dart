@@ -48,7 +48,7 @@ class _DJBoothPainter extends CustomPainter {
     final bg = args.albumBackground;
     final reduce = args.settings.reduceMotion;
     final motion = reduce ? 0.22 : 1.0;
-    final quality = args.preview ? 0.82 : (reduce ? 0.55 : 1.0);
+    final quality = args.preview ? 0.68 : (reduce ? 0.55 : 1.0);
     final fontFamily = args.settings.font.family;
 
     final beats = _t * (bpm / 60.0);
@@ -86,12 +86,12 @@ class _DJBoothPainter extends CustomPainter {
             (move == 1 ? math.sin(beatPhase * 0.5) * 0.045 : 0));
 
     // Palette: album-tinted deep club wall with hot pink, violet and cyan club lights.
-    final bgTop = mixColor(const Color(0xFF080512), bg?.shadow.color ?? const Color(0xFF12081E), 0.52);
-    final bgMid = mixColor(const Color(0xFF1B1030), bg?.surface.color ?? const Color(0xFF291247), 0.52);
-    final bgBottom = mixColor(const Color(0xFF050309), bg?.shadow.color ?? const Color(0xFF000000), 0.55);
-    final hot = mixColor(const Color(0xFFFF4FD8), c.highlight.color, 0.68);
-    final violet = mixColor(const Color(0xFF8B5CF6), c.secondary.color, 0.56);
-    final cyan = mixColor(const Color(0xFF36E7FF), mixColor(c.secondary.color, c.text.color, 0.30), 0.48);
+    final bgTop = mixColor(const Color(0xFF080512), bg?.shadow.color ?? const Color(0xFF12081E), 0.40);
+    final bgMid = mixColor(const Color(0xFF1B1030), bg?.surface.color ?? const Color(0xFF291247), 0.36);
+    final bgBottom = mixColor(const Color(0xFF050309), bg?.shadow.color ?? const Color(0xFF000000), 0.45);
+    final hot = mixColor(const Color(0xFFFF4FD8), c.highlight.color, 0.35);
+    final violet = mixColor(const Color(0xFF8B5CF6), c.secondary.color, 0.28);
+    final cyan = mixColor(const Color(0xFF36E7FF), c.text.color, 0.18);
     final gold = const Color(0xFFFFD166);
     final rect = Rect.fromLTWH(0, 0, w, h);
 
