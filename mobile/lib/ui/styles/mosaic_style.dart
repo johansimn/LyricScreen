@@ -1,19 +1,19 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/album_colors.dart';
-import '../../core/models.dart';
 import 'effect_stage.dart';
+import 'glyph_fx.dart';
 
-/// Mosaic: luminous glass tiles fly in on curved, spinning paths and settle onto a
-/// grout grid inside the letterforms. Sung words lift in a ripple of light, and
-/// finished lines dissolve into an undulating tile wave while the next line forms.
+/// Mosaic: tesserae cut from the typeset letters. A compact rosette opens into the lyric, sung
+/// words glint, and at the end of the line the tiles turn inward and rejoin at the centre.
 ///
-/// This is the mobile twin of the macOS `MosaicStyle`: the same 5x7 tile
-/// letterforms, wrapping rules, arrival choreography, ripples, glints and exit
-/// wave. Layout is cached per lyric timeline and canvas; frames are a pure
-/// function of song time.
+/// Flutter twin of the macOS `MosaicStyle` (1.1.27). The Mac intersects each glyph outline with a
+/// grid of cells; Flutter has no glyph outlines, so each letter is rendered once into a white
+/// mask atlas and every tile is a textured quad that samples its cell of that mask. All the tiles
+/// of a line go to the GPU in one `drawVertices` call. Frames are a pure function of song time.
 class MosaicStage extends StatelessWidget {
   const MosaicStage({super.key, required this.args});
 
@@ -21,729 +21,390 @@ class MosaicStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final layout = _layoutFor(args);
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final p = _mosaicPrepared(args, dpr);
     return SizedBox(
       width: args.canvas.width,
       height: args.canvas.height,
       child: CustomPaint(
-        painter: _MosaicPainter(
-          layout: layout,
-          time: args.time,
-          colors: args.colors,
-          reduceMotion: args.settings.reduceMotion,
-          preview: args.preview,
-        ),
+        size: args.canvas,
+        painter: _MosaicPainter(p, args.time, args.settings.reduceMotion),
       ),
     );
   }
 }
 
-const int _glyphRows = 7;
-const int _glyphCols = 5;
-
-/// Compact 5x7 tiled alphabet shared with the macOS renderer.
-const Map<String, List<int>> _glyphs = {
-  'A': [14, 17, 17, 31, 17, 17, 17],
-  'B': [30, 17, 17, 30, 17, 17, 30],
-  'C': [15, 16, 16, 16, 16, 16, 15],
-  'D': [30, 17, 17, 17, 17, 17, 30],
-  'E': [31, 16, 16, 30, 16, 16, 31],
-  'F': [31, 16, 16, 30, 16, 16, 16],
-  'G': [15, 16, 16, 23, 17, 17, 15],
-  'H': [17, 17, 17, 31, 17, 17, 17],
-  'I': [31, 4, 4, 4, 4, 4, 31],
-  'J': [7, 2, 2, 2, 2, 18, 12],
-  'K': [17, 18, 20, 24, 20, 18, 17],
-  'L': [16, 16, 16, 16, 16, 16, 31],
-  'M': [17, 27, 21, 21, 17, 17, 17],
-  'N': [17, 25, 21, 19, 17, 17, 17],
-  'O': [14, 17, 17, 17, 17, 17, 14],
-  'P': [30, 17, 17, 30, 16, 16, 16],
-  'Q': [14, 17, 17, 17, 21, 18, 13],
-  'R': [30, 17, 17, 30, 20, 18, 17],
-  'S': [15, 16, 16, 14, 1, 1, 30],
-  'T': [31, 4, 4, 4, 4, 4, 4],
-  'U': [17, 17, 17, 17, 17, 17, 14],
-  'V': [17, 17, 17, 17, 17, 10, 4],
-  'W': [17, 17, 17, 21, 21, 21, 10],
-  'X': [17, 17, 10, 4, 10, 17, 17],
-  'Y': [17, 17, 10, 4, 4, 4, 4],
-  'Z': [31, 1, 2, 4, 8, 16, 31],
-  '0': [14, 17, 19, 21, 25, 17, 14],
-  '1': [4, 12, 4, 4, 4, 4, 14],
-  '2': [14, 17, 1, 2, 4, 8, 31],
-  '3': [30, 1, 1, 14, 1, 1, 30],
-  '4': [2, 6, 10, 18, 31, 2, 2],
-  '5': [31, 16, 30, 1, 1, 17, 14],
-  '6': [6, 8, 16, 30, 17, 17, 14],
-  '7': [31, 1, 2, 4, 8, 8, 8],
-  '8': [14, 17, 17, 14, 17, 17, 14],
-  '9': [14, 17, 17, 15, 1, 2, 12],
-  "'": [4, 4, 8, 0, 0, 0, 0],
-  ',': [0, 0, 0, 0, 4, 4, 8],
-  '.': [0, 0, 0, 0, 0, 6, 6],
-  '!': [4, 4, 4, 4, 4, 0, 4],
-  '?': [14, 17, 1, 2, 4, 0, 4],
-  '-': [0, 0, 0, 31, 0, 0, 0],
-  ':': [0, 6, 6, 0, 6, 6, 0],
-  ';': [0, 6, 6, 0, 6, 8, 0],
-  '&': [12, 18, 20, 8, 21, 18, 13],
-  '/': [1, 2, 2, 4, 8, 8, 16],
-  '+': [0, 4, 4, 31, 4, 4, 0],
-  '"': [10, 10, 0, 0, 0, 0, 0],
-  '(': [2, 4, 8, 8, 8, 4, 2],
-  ')': [8, 4, 2, 2, 2, 4, 8],
-  '=': [0, 0, 31, 0, 31, 0, 0],
-  '_': [0, 0, 0, 0, 0, 0, 31],
-  '*': [0, 21, 14, 31, 14, 21, 0],
-};
-
 class _Tile {
-  const _Tile({
-    required this.x,
-    required this.y,
-    required this.size,
-    required this.word,
-    required this.tone,
-    required this.phase,
-    required this.spinStart,
-    required this.startDistance,
-    required this.startAngle,
-    required this.curve,
-    required this.arriveStart,
-    required this.arriveDuration,
-  });
+  const _Tile(this.src, this.center, this.half, this.tone, this.seed, this.spin);
 
-  final double x, y, size;
-  final int word;
-  final double tone, phase, spinStart, startDistance, startAngle, curve;
-  final double arriveStart, arriveDuration;
+  /// The tile's cell in the mask atlas, in atlas pixels.
+  final Rect src;
+
+  /// Cell centre relative to the word's left edge and its row's centre line.
+  final Offset center;
+
+  /// Half the cell's size, in points.
+  final Size half;
+  final int tone;
+  final double seed, spin;
 }
 
-class _MosaicWord {
-  const _MosaicWord({
-    required this.index,
-    required this.start,
-    required this.end,
-    required this.centerX,
-    required this.centerY,
-    required this.glowRadius,
-    required this.tiles,
-  });
-
-  final int index;
-  final double start, end;
-  final double centerX, centerY, glowRadius;
-  final List<_Tile> tiles;
-}
-
-class _MosaicLine {
-  const _MosaicLine({
-    required this.start,
-    required this.end,
-    required this.enter,
-    required this.exitStart,
-    required this.exitDuration,
+class _MosaicPrepared {
+  const _MosaicPrepared({
+    required this.score,
     required this.words,
+    required this.atlas,
+    required this.atlasScale,
+    required this.background,
+    required this.stone,
+    required this.lit,
+    required this.flecks,
+    required this.W,
+    required this.H,
   });
 
-  final double start, end, enter, exitStart, exitDuration;
-  final List<_MosaicWord> words;
+  final MaterialScore score;
+  final Map<String, List<_Tile>> words;
+  final ui.Image? atlas;
+  final double atlasScale;
+  final Color background;
+  final List<Color> stone, lit;
+  final List<Path> flecks;
+  final double W, H;
 }
 
-class _Shard {
-  const _Shard({
-    required this.x,
-    required this.y,
-    required this.size,
-    required this.angle,
-    required this.tone,
-    required this.phase,
-    required this.driftX,
-    required this.driftY,
-  });
+final Map<String, _MosaicPrepared> _mosaicCache = <String, _MosaicPrepared>{};
 
-  final double x, y, size, angle, tone, phase, driftX, driftY;
-}
-
-class _MosaicLayout {
-  const _MosaicLayout({
-    required this.lines,
-    required this.shards,
-    required this.unit,
-    required this.canvas,
-  });
-
-  final List<_MosaicLine> lines;
-  final List<_Shard> shards;
-  final double unit;
-  final Size canvas;
-}
-
-class _Rng {
-  _Rng(int seed) : _state = (seed & 0x7FFFFFFF) == 0 ? 0x1234567 : seed & 0x7FFFFFFF;
-
-  int _state;
-
-  double unit() {
-    _state = (1103515245 * _state + 12345) & 0x7FFFFFFF;
-    return _state / 0x80000000;
+_MosaicPrepared _mosaicPrepared(EffectStageArgs a, double dpr) {
+  final c = a.colors, bg = a.albumBackground;
+  final key = '${identityHashCode(a.lyrics)}|${a.lyrics.lines.length}|${a.canvas.width.toStringAsFixed(1)}x'
+      '${a.canvas.height.toStringAsFixed(1)}|${a.settings.textScale.toStringAsFixed(3)}|${a.preview}|'
+      '${a.settings.font.name}|$dpr|${c.highlight.argb}|${c.secondary.argb}|${bg?.shadow.argb}';
+  final hit = _mosaicCache[key];
+  if (hit != null) return hit;
+  final built = _prepareMosaic(a, dpr);
+  if (_mosaicCache.length >= 3) {
+    final old = _mosaicCache.remove(_mosaicCache.keys.first);
+    old?.atlas?.dispose();
   }
-
-  double range(double a, double b) => a + (b - a) * unit();
+  _mosaicCache[key] = built;
+  return built;
 }
 
-int _stableHash(String s) {
-  var h = 0x811C9DC5;
-  for (final rune in s.runes) {
-    h ^= rune;
-    h = (h * 0x01000193) & 0x7FFFFFFF;
-  }
-  return h;
+class _Cut {
+  const _Cut(this.box, this.cells);
+  final Rect box; // the letter's ink box, letter-local
+  final List<Rect> cells; // inset cells, letter-local
 }
 
-int _wordColumns(String text) {
-  var cols = 0;
-  for (final rune in text.toUpperCase().runes) {
-    final ch = String.fromCharCode(rune);
-    if (ch == ' ') {
-      cols += 2;
-    } else if (_glyphs.containsKey(ch)) {
-      cols += _glyphCols + 1;
-    } else {
-      cols += 2;
-    }
-  }
-  return math.max(1, cols - 1);
-}
+_MosaicPrepared _prepareMosaic(EffectStageArgs args, double dpr) {
+  final W = math.max(args.canvas.width, 1.0), H = math.max(args.canvas.height, 1.0);
+  final lowPower = args.preview;
+  final fs = macEffectFontSize(90, args.canvas, preview: args.preview, sizeScale: args.settings.textScale);
+  final font = macLyricFont(fs, args.settings.font.family);
+  final layout = buildGlyphLayout(args.lyrics, font, maxRow: W * 0.81, lineSpacing: 1.24);
+  final score = MaterialScore.build(args.lyrics, layout, args.canvas);
+  final songSeed = fxSongSeed(args.lyrics);
+  final pitch = fs * (lowPower ? 0.183 : 0.123);
 
-List<(int, int)> _wordCells(String text) {
-  final cells = <(int, int)>[];
-  var cursor = 0;
-  for (final rune in text.toUpperCase().runes) {
-    final ch = String.fromCharCode(rune);
-    if (ch == ' ') {
-      cursor += 2;
-      continue;
-    }
-    final rows = _glyphs[ch];
-    if (rows == null) {
-      cursor += 2;
-      continue;
-    }
-    for (var r = 0; r < rows.length; r++) {
-      final mask = rows[r];
-      for (var c = 0; c < _glyphCols; c++) {
-        if ((mask & (1 << (_glyphCols - 1 - c))) != 0) {
-          cells.add((cursor + c, r));
-        }
-      }
-    }
-    cursor += _glyphCols + 1;
-  }
-  return cells;
-}
-
-class _WordSource {
-  const _WordSource(this.text, this.start, this.end);
-  final String text;
-  final double start, end;
-}
-
-_MosaicLayout _layoutFor(EffectStageArgs args) {
-  final key = _LayoutKey(
-    lyrics: identityHashCode(args.lyrics),
-    lineCount: args.lyrics.lines.length,
-    firstText: args.lyrics.lines.isEmpty ? '' : args.lyrics.lines.first.text,
-    width: args.canvas.width,
-    height: args.canvas.height,
-    textScale: args.settings.textScale,
-    preview: args.preview,
-  );
-  final existing = _layoutCache[key];
-  if (existing != null) return existing;
-  final layout = _buildLayout(args);
-  if (_layoutCache.length >= 4) {
-    _layoutCache.remove(_layoutCache.keys.first);
-  }
-  _layoutCache[key] = layout;
-  return layout;
-}
-
-class _LayoutKey {
-  const _LayoutKey({
-    required this.lyrics,
-    required this.lineCount,
-    required this.firstText,
-    required this.width,
-    required this.height,
-    required this.textScale,
-    required this.preview,
-  });
-
-  final int lyrics, lineCount;
-  final double width, height, textScale;
-  final String firstText;
-  final bool preview;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _LayoutKey &&
-      other.lyrics == lyrics &&
-      other.lineCount == lineCount &&
-      other.firstText == firstText &&
-      other.width == width &&
-      other.height == height &&
-      other.textScale == textScale &&
-      other.preview == preview;
-
-  @override
-  int get hashCode => Object.hash(lyrics, lineCount, firstText, width, height, textScale, preview);
-}
-
-final Map<_LayoutKey, _MosaicLayout> _layoutCache = {};
-
-const double _enterLead = 0.78;
-const double _exitLead = 0.22;
-const double _exitDuration = 0.86;
-const double _rowGapCols = 2.2;
-
-_MosaicLayout _buildLayout(EffectStageArgs args) {
-  final W = args.canvas.width;
-  final H = args.canvas.height;
-  final unit = math.max(math.min(W / 1512, H / 560), 0.18);
-  final quality = args.settings.reduceMotion ? 0.62 : 1.0;
-  final sizeScale = args.settings.textScale.clamp(0.65, 1.45).toDouble();
-  final basePitch = math.max(3.0, math.min(W, H) * 0.0255 * sizeScale);
-  final usableW = W * 0.82;
-
-  final shards = <_Shard>[];
-  final shardCount = args.preview ? 14 : math.max(8, ((W < 520 ? 32 : 52) * quality).round());
-  final seed = _stableHash(args.lyrics.lines.map((l) => l.text).join('|'));
-  final shardRng = _Rng(seed ^ 0x4D4F5341);
-  for (var i = 0; i < shardCount; i++) {
-    shards.add(_Shard(
-      x: shardRng.range(-0.04, 1.04),
-      y: shardRng.range(-0.04, 1.04),
-      size: shardRng.range(5, 19) * math.max(unit, 0.55),
-      angle: shardRng.range(-0.9, 0.9),
-      tone: shardRng.unit(),
-      phase: shardRng.range(0, math.pi * 2),
-      driftX: shardRng.range(-16, 16),
-      driftY: shardRng.range(-11, 11),
-    ));
-  }
-
-  final lines = <_MosaicLine>[];
-  for (var li = 0; li < args.lyrics.lines.length; li++) {
-    final line = args.lyrics.lines[li];
-    final lineRng = _Rng(_stableHash('${line.text}|$li|${line.start}') ^ 0x51A7);
-    var sourceWords = <_WordSource>[
-      for (final w in line.words) _WordSource(w.display, w.start, w.end),
+  // Cut each distinct letter once: a grid over its ink box, each cell inset by a thin gap that
+  // leaves the edges of the glass visible.
+  final alphabet = <String, _Cut>{};
+  _Cut cut(GlyphLetter l) {
+    final hit = alphabet[l.text];
+    if (hit != null) return hit;
+    // The ink box is estimated (Flutter has no glyph bounds): grow it a little so no ink is lost.
+    final box = l.box.shift(Offset(-l.x0, 0)).inflate(fs * 0.025);
+    final rows = math.max(1, (box.height / pitch).round());
+    final cols = math.max(1, (box.width / pitch).round());
+    final dx = box.width / cols, dy = box.height / rows;
+    final gap = math.min(dx, dy) * 0.037;
+    final cells = <Rect>[
+      for (var y = 0; y < rows; y++)
+        for (var x = 0; x < cols; x++)
+          Rect.fromLTWH(box.left + x * dx, box.top + y * dy, dx, dy).deflate(gap),
     ];
-    if (sourceWords.isEmpty) {
-      final text = line.displayText;
-      if (text.isNotEmpty) {
-        sourceWords = [_WordSource(text, line.start, math.max(line.start + 0.7, line.end))];
-      }
-    }
-    if (sourceWords.isEmpty) continue;
-
-    final wordWidths = [for (final w in sourceWords) _wordColumns(w.text)];
-    final widest = wordWidths.fold<int>(1, math.max);
-    var pitch = basePitch;
-    if (widest * pitch > usableW) pitch = usableW / widest;
-    final maxCols = math.max(5, (usableW / math.max(pitch, 0.5)).floor());
-
-    final rows = <List<int>>[];
-    var current = <int>[];
-    var currentCols = 0;
-    for (var wi = 0; wi < wordWidths.length; wi++) {
-      final cols = wordWidths[wi];
-      final need = current.isEmpty ? cols : currentCols + 2 + cols;
-      if (current.isNotEmpty && need > maxCols) {
-        rows.add(current);
-        current = [wi];
-        currentCols = cols;
-      } else {
-        current.add(wi);
-        currentCols = need;
-      }
-    }
-    if (current.isNotEmpty) rows.add(current);
-
-    final rowStep = _glyphRows * pitch + _rowGapCols * pitch;
-    final totalH = rows.length * _glyphRows * pitch + math.max(rows.length - 1, 0) * _rowGapCols * pitch;
-    final fit = math.min(1.0, (H * 0.76) / math.max(totalH, 1));
-    final p = pitch * fit;
-    final blockH = rows.length * _glyphRows * p + math.max(rows.length - 1, 0) * _rowGapCols * p;
-    final blockTop = H * 0.5 - blockH / 2;
-    final tileSize = math.max(1.5, p * 0.86);
-
-    final firstStart = sourceWords.map((w) => w.start).reduce(math.min);
-    final enter = firstStart - _enterLead;
-    final exitStart = line.end - _exitLead;
-
-    final words = <_MosaicWord>[];
-    for (var wi = 0; wi < sourceWords.length; wi++) {
-      final source = sourceWords[wi];
-      final cols = wordWidths[wi];
-      final cells = _wordCells(source.text);
-      if (cells.isEmpty) continue;
-
-      var rowIndex = 0;
-      var slotStartCol = 0;
-      for (var r = 0; r < rows.length; r++) {
-        if (!rows[r].contains(wi)) continue;
-        rowIndex = r;
-        var cursor = 0;
-        for (final item in rows[r]) {
-          if (item == wi) break;
-          cursor += wordWidths[item] + 2;
-        }
-        slotStartCol = cursor;
-        break;
-      }
-      final row = rows[rowIndex];
-      final rowCols = row.fold<int>(0, (a, b) => a + wordWidths[b]) + math.max(row.length - 1, 0) * 2;
-      final rowStartX = W / 2 - rowCols * p / 2;
-      final rowTop = blockTop + rowIndex * rowStep * fit;
-
-      final tiles = <_Tile>[];
-      var sumX = 0.0, sumY = 0.0;
-      final denom = math.max(cols, 1);
-      for (final cell in cells) {
-        final col = cell.$1, rowCell = cell.$2;
-        final x = rowStartX + (slotStartCol + col + 0.5) * p;
-        final y = rowTop + (rowCell + 0.5) * p;
-        final colNorm = col / denom;
-        final arriveStart = source.start - 0.58 + 0.15 * colNorm + lineRng.range(-0.035, 0.055);
-        final arriveDuration = lineRng.range(0.39, 0.47);
-        tiles.add(_Tile(
-          x: x,
-          y: y,
-          size: tileSize,
-          word: wi,
-          tone: lineRng.unit(),
-          phase: lineRng.range(0, math.pi * 2),
-          spinStart: lineRng.range(-2.6, 2.6),
-          startDistance: lineRng.range(0.24, 0.62) * math.max(W, H),
-          startAngle: lineRng.range(0, math.pi * 2),
-          curve: lineRng.range(-1, 1),
-          arriveStart: arriveStart,
-          arriveDuration: arriveDuration,
-        ));
-        sumX += x;
-        sumY += y;
-      }
-      if (tiles.isEmpty) continue;
-      final cx = sumX / tiles.length;
-      final cy = sumY / tiles.length;
-      final glowRadius = math.max(7.5 * p, cols * p * 0.58);
-      words.add(_MosaicWord(
-        index: wi,
-        start: source.start,
-        end: source.end,
-        centerX: cx,
-        centerY: cy,
-        glowRadius: glowRadius,
-        tiles: tiles,
-      ));
-    }
-    if (words.isEmpty) continue;
-    lines.add(_MosaicLine(
-      start: line.start,
-      end: line.end,
-      enter: enter,
-      exitStart: exitStart,
-      exitDuration: _exitDuration,
-      words: words,
-    ));
+    return alphabet[l.text] = _Cut(box, cells);
   }
 
-  return _MosaicLayout(lines: lines, shards: shards, unit: unit, canvas: args.canvas);
+  for (final line in layout.lines) {
+    for (final w in line.words) {
+      for (final l in w.shape.letters) {
+        if (l.visible) cut(l);
+      }
+    }
+  }
+
+  // Pack the letters into one white mask atlas.
+  final atlasScale = math.min(3.0, math.max(1.0, dpr));
+  const pad = 2.0;
+  final slots = <String, Offset>{};
+  var x = pad, y = pad, rowH = 0.0;
+  const maxW = 2048.0;
+  for (final e in alphabet.entries) {
+    final w = e.value.box.width * atlasScale, h = e.value.box.height * atlasScale;
+    if (x + w + pad > maxW && x > pad) {
+      x = pad;
+      y += rowH + pad;
+      rowH = 0;
+    }
+    slots[e.key] = Offset(x, y);
+    x += w + pad;
+    rowH = math.max(rowH, h);
+  }
+  final atlasW = math.max(1, maxW.ceil()), atlasH = math.max(1, (y + rowH + pad).ceil());
+  ui.Image? atlas;
+  if (alphabet.isNotEmpty && atlasH <= 8192) {
+    final rec = ui.PictureRecorder();
+    final canvas = Canvas(rec);
+    for (final e in alphabet.entries) {
+      final o = slots[e.key]!;
+      final box = e.value.box;
+      canvas.save();
+      canvas.translate(o.dx, o.dy);
+      canvas.scale(atlasScale);
+      // Letter-local (0 = the letter's left advance edge, 0 = the word's centre line).
+      paintGlyphText(canvas, e.key, font, Offset(-box.left, -box.top), layout.baseline);
+      canvas.restore();
+    }
+    final pic = rec.endRecording();
+    atlas = pic.toImageSync(atlasW, atlasH);
+    pic.dispose();
+  }
+
+  final words = <String, List<_Tile>>{};
+  for (final line in layout.lines) {
+    for (var i = 0; i < line.words.length; i++) {
+      final w = line.words[i];
+      if (words.containsKey(w.text)) continue;
+      final tiles = <_Tile>[];
+      final seed = fxStableHash(w.text) ^ songSeed;
+      for (final l in w.shape.letters) {
+        if (!l.visible) continue;
+        final c = alphabet[l.text]!;
+        final o = slots[l.text]!;
+        for (final cell in c.cells) {
+          final (h0, h1, h2) = fxHash3(tiles.length, i, 2, seed);
+          final src = Rect.fromLTWH(
+            o.dx + (cell.left - c.box.left) * atlasScale,
+            o.dy + (cell.top - c.box.top) * atlasScale,
+            cell.width * atlasScale,
+            cell.height * atlasScale,
+          );
+          tiles.add(_Tile(src, Offset(l.x0 + cell.center.dx, cell.center.dy), Size(cell.width / 2, cell.height / 2),
+              math.min(6, (h0 * 7).floor()), h1, (h2 - 0.5) * 3.7));
+        }
+      }
+      words[w.text] = tiles;
+    }
+  }
+
+  final secondary = fxOpaque(fxFromRgba(args.colors.secondary));
+  final highlight = fxOpaque(fxFromRgba(args.colors.highlight));
+  final cool = fxMix(fxRgb(0.19, 0.48, 0.73), secondary, 0.26);
+  final ivory = fxRgb(0.92, 0.98, 1);
+  final amber = fxMix(highlight, fxRgb(1, 0.78, 0.46), 0.28);
+  final stone = [
+    cool,
+    fxMix(cool, fxRgb(0.14, 0.88, 0.78), 0.64),
+    fxMix(cool, ivory, 0.36),
+    fxRgb(0.60, 0.73, 0.98),
+    fxMix(cool, ivory, 0.64),
+    fxRgb(0.66, 0.96, 0.94),
+    ivory,
+  ];
+  final lit = [for (var k = 0; k < 7; k++) fxMix(amber, fxRgb(1, 1, 0.97), 0.13 + k * 0.135)];
+  final shadow = args.albumBackground != null ? fxOpaque(fxFromRgba(args.albumBackground!.shadow)) : fxRgb(0, 0, 0);
+  final dark = fxMix(fxRgb(0.016, 0.031, 0.060), shadow, 0.36);
+  final flecks = [Path(), Path(), Path()];
+  final rng = FxRandom(songSeed, 0xDEF);
+  for (var i = 0; i < (lowPower ? 36 : 104); i++) {
+    final fx = rng.range(0, W), fy = rng.range(0, H);
+    final s = fs * rng.range(0.017, 0.088);
+    flecks[i % 3].addRect(Rect.fromLTWH(fx, fy, s, s));
+  }
+
+  return _MosaicPrepared(
+    score: score,
+    words: words,
+    atlas: atlas,
+    atlasScale: atlasScale,
+    background: dark,
+    stone: stone,
+    lit: lit,
+    flecks: flecks,
+    W: W,
+    H: H,
+  );
+}
+
+/// Line → tile placements for one frame, exposed for tests: (word text, tile count, placed share).
+@visibleForTesting
+({int lines, int tiles, double placed}) debugMosaicFrame(EffectStageArgs args, double t) {
+  final p = _mosaicPrepared(args, 1);
+  var tiles = 0, placedSum = 0.0;
+  var lines = 0;
+  for (final line in p.score.active(t)) {
+    if (t >= line.gone) continue;
+    lines++;
+    final (open, close) = line.progress(t);
+    for (final w in line.source.words) {
+      for (final tile in p.words[w.text] ?? const <_Tile>[]) {
+        final along = fxClamp01(tile.center.dx / math.max(1, w.width));
+        final delay = 0.18 * tile.seed + 0.10 * along;
+        final flip = fxSmoothstep(delay, 0.70 + delay, open);
+        final turn = fxSmoothstep(0.25 - delay * 0.8, 0.99 - delay * 0.8, close);
+        placedSum += args.settings.reduceMotion ? 1 : flip * (1 - turn);
+        tiles++;
+      }
+    }
+  }
+  return (lines: lines, tiles: tiles, placed: tiles == 0 ? 0 : placedSum / tiles);
 }
 
 class _MosaicPainter extends CustomPainter {
-  const _MosaicPainter({
-    required this.layout,
-    required this.time,
-    required this.colors,
-    required this.reduceMotion,
-    required this.preview,
-  });
+  _MosaicPainter(this.p, this.t, this.rm);
 
-  final _MosaicLayout layout;
-  final double time;
-  final LyricColors colors;
-  final bool reduceMotion;
-  final bool preview;
+  final _MosaicPrepared p;
+  final double t;
+  final bool rm;
 
-  static double _clamp01(double x) => x.clamp(0.0, 1.0).toDouble();
-  static double _smoothstep(double e0, double e1, double x) {
-    final t = _clamp01((x - e0) / (e1 - e0));
-    return t * t * (3 - 2 * t);
-  }
-
-  static double _outCubic(double t) {
-    final u = 1 - _clamp01(t);
-    return 1 - u * u * u;
-  }
-
-  static double _inOutCubic(double t) {
-    final x = _clamp01(t);
-    return x < 0.5 ? 4 * x * x * x : 1 - math.pow(-2 * x + 2, 3) / 2;
-  }
-
-  static double _outBack(double t, [double s = 1.70158]) {
-    final u = _clamp01(t);
-    final x = u * u * (2 - u) - 1;
-    return 1 + x * x * ((s + 1) * x + s);
-  }
-
-  static Color _rgba(RGBA c, [double? alpha]) => Color.fromRGBO(
-        (c.r.clamp(0.0, 1.0) * 255).round().clamp(0, 255).toInt(),
-        (c.g.clamp(0.0, 1.0) * 255).round().clamp(0, 255).toInt(),
-        (c.b.clamp(0.0, 1.0) * 255).round().clamp(0, 255).toInt(),
-        (alpha ?? c.a).clamp(0.0, 1.0).toDouble(),
-      );
+  @override
+  bool shouldRepaint(covariant _MosaicPainter old) => old.p != p || old.t != t || old.rm != rm;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (layout.lines.isEmpty) return;
-    final W = layout.canvas.width;
-    final H = layout.canvas.height;
-    _drawBackground(canvas, W, H);
-    for (final line in layout.lines) {
-      if (time < line.enter || time > line.exitStart + line.exitDuration) continue;
-      _drawLine(canvas, line, W, H);
+    final score = p.score;
+    final fs = score.layout.fontSize;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = ui.Gradient.radial(score.center, math.max(p.W, p.H) * 0.61, [fxMix(p.background, p.stone[0], 0.20), p.background]),
+    );
+    for (var k = 0; k < p.flecks.length; k++) {
+      canvas.drawPath(p.flecks[k], Paint()..color = fxAlpha(p.stone[k], 0.026 * (k + 1)));
     }
-  }
+    final atlas = p.atlas;
+    if (atlas == null) {
+      canvas.restore();
+      return;
+    }
+    final shader = ImageShader(atlas, TileMode.clamp, TileMode.clamp, Float64List.fromList(const [
+      1, 0, 0, 0, //
+      0, 1, 0, 0, //
+      0, 0, 1, 0, //
+      0, 0, 0, 1, //
+    ]));
+    final paint = Paint()
+      ..shader = shader
+      ..filterQuality = FilterQuality.medium;
+    const white = Color(0xFFFFFFFF);
+    final stroke = math.max(0.2, fs * 0.0035);
 
-  void _drawBackground(Canvas canvas, double W, double H) {
-    final center = Offset(W * 0.5, H * 0.5);
-    final radius = math.max(W, H) * 0.62;
-    final glowRect = Rect.fromCenter(center: center, width: radius * 2, height: radius * 1.44);
-    final glowPaint = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          _rgba(colors.highlight, 0.10),
-          _rgba(colors.highlight, 0.035),
-          _rgba(colors.highlight, 0.0),
-        ],
-      ).createShader(glowRect);
-    canvas.drawOval(glowRect, glowPaint);
+    for (final line in score.active(t)) {
+      if (t >= line.gone) continue;
+      final (open, close) = line.progress(t);
+      final opacity = fxSmoothstep(0, 0.26, open) * (1 - fxSmoothstep(0.7, 1, close));
+      if (opacity <= 0.002) continue;
+      // 21 colour buckets, drawn in order as on the Mac: 7 stones, 7 lit, 7 glints (one colour).
+      final buckets = List.generate(21, (_) => <(_Tile, List<double>)>[]);
+      for (final w in line.source.words) {
+        final row = score.layout.rowY(line.source, w.row, 0);
+        final hot = fxSmoothstep(w.start - 0.1, w.start + 0.04, t) * (1 - fxSmoothstep(w.end, w.end + 0.16, t));
+        final progress = fxClamp01((t - w.start) / math.max(0.1, w.end - w.start));
+        for (final tile in p.words[w.text] ?? const <_Tile>[]) {
+          final x = w.x + tile.center.dx;
+          final y = row + tile.center.dy;
+          final along = fxClamp01(tile.center.dx / math.max(1, w.width));
+          final delay = 0.18 * tile.seed + 0.10 * along;
+          final flip = fxSmoothstep(delay, 0.70 + delay, open);
+          final turn = fxSmoothstep(0.25 - delay * 0.8, 0.99 - delay * 0.8, close);
+          final placed = rm ? 1.0 : flip * (1 - turn);
+          final angle = (1 - placed) * tile.spin + turn * (1 - turn) * 1.5;
+          final radius = fs * (0.12 + 0.52 * tile.seed) * (1 - placed);
+          final bow = placed * (1 - placed) * tile.spin;
+          final dx = x * placed + radius * math.cos(tile.spin * 5) - y * bow * 0.47;
+          final dy = y * placed + radius * math.sin(tile.spin * 5) + fs * bow * 2.4;
+          final glint = math.max(0.0, 1 - (progress - along).abs() * 6) * hot;
+          final lift = rm ? 0.0 : glint * 0.047 * fs;
+          final scale = 0.41 + 0.59 * placed;
+          final sx = scale * (1 - 0.62 * math.sin(math.pi * placed));
+          final m = [
+            sx * math.cos(angle), sx * math.sin(angle), //
+            -scale * math.sin(angle), scale * math.cos(angle), //
+            dx, dy - lift,
+          ];
+          final index = tile.tone + (glint > 0.54 ? 14 : (hot > 0.22 && along <= progress + 0.15 ? 7 : 0));
+          buckets[index].add((tile, m));
+        }
+      }
 
-    for (final shard in layout.shards) {
-      final drift = reduceMotion ? 0.0 : 1.0;
-      final x = shard.x * W + math.sin(time * 0.16 + shard.phase) * shard.driftX * layout.unit * drift;
-      final y = shard.y * H + math.cos(time * 0.13 + shard.phase * 1.7) * shard.driftY * layout.unit * drift;
-      final sz = shard.size * (1 + 0.08 * math.sin(time * 0.3 + shard.phase));
-      final angle = shard.angle + (reduceMotion ? 0.0 : math.sin(time * 0.11 + shard.phase) * 0.16);
-      final base = colors.text.mix(colors.highlight, shard.tone * 0.7);
-      final rect = Rect.fromCenter(center: Offset.zero, width: sz, height: sz);
-      final rrect = RRect.fromRectAndRadius(rect, Radius.circular(sz * 0.18));
+      final positions = <double>[];
+      final uvs = <double>[];
+      final colors = <int>[];
+      // One quad (two triangles) of a tile, grown by [grow] points on each side, its corners tinted
+      // by [tint] (which can depend on the corner's height in the line).
+      void quad(_Tile tile, List<double> m, double grow, Offset shift, Color Function(double y) tint) {
+        final hw = tile.half.width + grow, hh = tile.half.height + grow;
+        final gx = grow * p.atlasScale;
+        final s = tile.src;
+        final corners = [(-hw, -hh, s.left - gx, s.top - gx), (hw, -hh, s.right + gx, s.top - gx), (hw, hh, s.right + gx, s.bottom + gx), (-hw, hh, s.left - gx, s.bottom + gx)];
+        final pts = <(double, double, double, double, int)>[];
+        for (final (lx, ly, u, v) in corners) {
+          final px = m[0] * lx + m[2] * ly + m[4] + shift.dx;
+          final py = m[1] * lx + m[3] * ly + m[5] + shift.dy;
+          pts.add((px, py, u, v, tint(py).toARGB32()));
+        }
+        for (final k in const [0, 1, 2, 0, 2, 3]) {
+          final (px, py, u, v, c) = pts[k];
+          positions
+            ..add(px)
+            ..add(py);
+          uvs
+            ..add(u)
+            ..add(v);
+          colors.add(c);
+        }
+      }
+
+      for (var i = 0; i < buckets.length; i++) {
+        if (buckets[i].isEmpty) continue;
+        final color = i < 7 ? p.stone[i] : (i < 14 ? p.lit[i - 7] : fxRgb(1, 1, 0.96));
+        final shadow = fxAlpha(fxMix(color, p.background, 0.58), opacity);
+        final frost = fxMix(color, white, i < 14 ? 0.26 : 0);
+        final edge = fxAlpha(white, 0.36 * opacity);
+        Color fill(double py) {
+          // The Mac fills with a linear gradient from y = -0.45 fs (frost) to 0.35 fs (colour).
+          final k = fxClamp01((py + 0.45 * fs) / (0.80 * fs));
+          return fxAlpha(fxMix(frost, color, k), opacity);
+        }
+
+        for (final (tile, m) in buckets[i]) {
+          quad(tile, m, 0, Offset(0, fs * 0.018), (_) => shadow);
+        }
+        for (final (tile, m) in buckets[i]) {
+          quad(tile, m, stroke / 2, Offset.zero, (_) => edge);
+        }
+        for (final (tile, m) in buckets[i]) {
+          quad(tile, m, 0, Offset.zero, fill);
+        }
+      }
+      if (positions.isEmpty) continue;
       canvas.save();
-      canvas.translate(x, y);
-      canvas.rotate(angle);
-      canvas.drawRRect(
-        rrect,
-        Paint()..color = _rgba(base, 0.055 + 0.045 * shard.tone),
+      canvas.translate(score.center.dx, score.center.dy);
+      canvas.scale(line.scale, line.scale);
+      final vertices = ui.Vertices.raw(
+        VertexMode.triangles,
+        Float32List.fromList(positions),
+        textureCoordinates: Float32List.fromList(uvs),
+        colors: Int32List.fromList(colors),
       );
-      canvas.drawRRect(
-        rrect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.7
-          ..color = _rgba(base, 0.10),
-      );
+      canvas.drawVertices(vertices, BlendMode.modulate, paint);
+      vertices.dispose();
       canvas.restore();
     }
+    canvas.restore();
   }
-
-  void _drawLine(Canvas canvas, _MosaicLine line, double W, double H) {
-    final lineExit = _clamp01((time - line.exitStart) / line.exitDuration);
-    final text = colors.text;
-    final highlight = colors.highlight;
-    final secondary = colors.secondary;
-    final unit = layout.unit;
-
-    for (final word in line.words) {
-      final lit = _smoothstep(word.start - 0.10, word.start + 0.14, time);
-      final age = math.max(0.0, time - word.start);
-      final punch = math.exp(-age * 3.4) * _smoothstep(word.start - 0.03, word.start + 0.045, time);
-      final held = 1 - 0.28 * _smoothstep(word.end - 0.08, word.end + 0.18, time);
-      final energy = math.min(1.35, (lit * 0.58 + 0.22 * lit * held + 0.48 * punch) * (1 - lineExit * 0.8));
-
-      if (energy > 0.015 && lineExit < 0.92) {
-        final r = word.glowRadius * (1 + 0.22 * energy);
-        final c = Offset(word.centerX, word.centerY);
-        final rect = Rect.fromCenter(center: c, width: r * 2, height: r * 1.44);
-        final glowPaint = Paint()
-          ..shader = RadialGradient(
-            colors: [
-              _rgba(highlight, 0.22 * energy * (1 - lineExit)),
-              _rgba(secondary, 0.07 * energy * (1 - lineExit)),
-              _rgba(highlight, 0.0),
-            ],
-          ).createShader(rect);
-        canvas.drawOval(rect, glowPaint);
-      }
-
-      for (final tile in word.tiles) {
-        final progress = _clamp01((time - tile.arriveStart) / math.max(tile.arriveDuration, 0.01));
-        final ghostAlpha = _smoothstep(line.enter, line.enter + 0.40, time) * 0.11 * (1 - lineExit);
-        if (progress <= 0) {
-          if (ghostAlpha > 0.004 && lineExit < 0.98) {
-            final s = tile.size;
-            final rect = Rect.fromCenter(center: Offset(tile.x, tile.y), width: s, height: s);
-            final rrect = RRect.fromRectAndRadius(rect, Radius.circular(s * 0.15));
-            canvas.drawRRect(rrect, Paint()..color = _rgba(text, ghostAlpha));
-          }
-          continue;
-        }
-
-        final fly = _outCubic(progress);
-        final easeIn = _inOutCubic(progress);
-        final perp = tile.startAngle + math.pi / 2;
-        final curl = math.sin(easeIn * math.pi) * tile.curve * 58 * unit;
-        final sx = tile.x + math.cos(tile.startAngle) * tile.startDistance;
-        final sy = tile.y + math.sin(tile.startAngle) * tile.startDistance * 0.72;
-        var x = sx + (tile.x - sx) * fly + math.cos(perp) * curl;
-        var y = sy + (tile.y - sy) * fly + math.sin(perp) * curl * 0.72;
-        var rotation = tile.spinStart * (1 - fly);
-
-        final dx = tile.x - word.centerX, dy = tile.y - word.centerY;
-        final dist = math.sqrt(dx * dx + dy * dy);
-        final wavePhase = age * 7.2 - dist * 0.034;
-        final waveEnv = math.exp(-math.max(age, 0) * 2.9) * _smoothstep(-0.02, 0.07, age);
-        final pop = math.max(0.0, 0.5 + 0.5 * math.sin(wavePhase)) * waveEnv;
-        rotation += math.sin(age * 4.2 + tile.phase) * 0.16 * pop;
-
-        final glint = math.pow(
-                math.max(0.0, math.sin(time * 1.15 + tile.phase * 1.6 + tile.x * 0.026 + tile.y * 0.017)), 13)
-            .toDouble();
-
-        var exitAlpha = 1.0;
-        if (lineExit > 0) {
-          final wave = _clamp01(lineExit * 1.55 - (tile.x / math.max(W, 1)) * 0.30 - tile.tone * 0.10);
-          final waveEase = _inOutCubic(wave);
-          x += waveEase * W * 0.22 + math.sin(tile.y * 0.018 + wave * 7.5 + tile.phase) * 24 * unit * wave;
-          y -= waveEase * H * 0.30 + math.cos(tile.x * 0.015 + wave * 6.0 + tile.phase) * 17 * unit * wave;
-          rotation += waveEase * tile.spinStart * 0.55;
-          exitAlpha = math.pow(1 - wave, 1.25).toDouble();
-        }
-        if (exitAlpha <= 0.006) continue;
-
-        final scale = (0.42 + 0.58 * _outBack(progress)) *
-            (1 + 0.13 * pop + 0.035 * energy - 0.42 * (1 - exitAlpha));
-        final alpha = (0.42 + 0.58 * progress) * (0.78 + 0.22 * lit) * exitAlpha * (0.84 + 0.16 * fly);
-
-        final tone = tile.tone;
-        final RGBA base;
-        if (tone < 0.56) {
-          base = text.mix(highlight, 0.08 + 0.28 * tone);
-        } else if (tone < 0.86) {
-          base = highlight.mix(text, 0.28 + 0.38 * ((tone - 0.56) / 0.30));
-        } else {
-          base = highlight.mix(secondary, 0.32 + 0.20 * (tone - 0.86) / 0.14);
-        }
-        final litWhite = base.mix(const RGBA(1, 1, 1), 0.10 + 0.16 * energy + 0.25 * pop + 0.10 * glint);
-        final tileColor = _rgba(litWhite, math.min(1.0, alpha * (0.86 + 0.14 * progress) + 0.06 * glint));
-
-        final s = tile.size * scale;
-        final half = s / 2;
-        final corner = s * 0.16;
-        final rect = Rect.fromLTWH(-half, -half, s, s);
-        final shape = RRect.fromRectAndRadius(rect, Radius.circular(corner));
-        final shadowRect = RRect.fromRectAndRadius(
-          Rect.fromLTWH(-half, -half + s * 0.16, s, s),
-          Radius.circular(corner),
-        );
-
-        canvas.save();
-        canvas.translate(x, y);
-        if (rotation.abs() > 0.001) canvas.rotate(rotation);
-        if ((scale - 1).abs() > 0.001) canvas.scale(scale, scale);
-
-        canvas.drawRRect(shadowRect, Paint()..color = _rgba(const RGBA(0.01, 0.012, 0.025), 0.66 * alpha));
-        canvas.drawRRect(shape, Paint()..color = tileColor);
-
-        if (s > 2.2) {
-          final inset = math.max(0.35, s * 0.085);
-          final highlightPaint = Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = math.max(0.45, s * 0.055)
-            ..color = _rgba(const RGBA(1, 1, 1), 0.42 * alpha);
-          final top = Path()
-            ..moveTo(-half + inset + corner * 0.65, -half + inset)
-            ..lineTo(half - inset - corner * 0.65, -half + inset);
-          canvas.drawPath(top, highlightPaint);
-
-          final leftPaint = Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = math.max(0.40, s * 0.045)
-            ..color = _rgba(const RGBA(1, 1, 1), 0.24 * alpha);
-          final left = Path()
-            ..moveTo(-half + inset, -half + inset + corner * 0.65)
-            ..lineTo(-half + inset, half - inset - corner * 0.65);
-          canvas.drawPath(left, leftPaint);
-
-          final bottomPaint = Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = math.max(0.5, s * 0.07)
-            ..color = _rgba(const RGBA(0, 0, 0), 0.36 * alpha);
-          final bottom = Path()
-            ..moveTo(-half + inset + corner * 0.65, half - inset)
-            ..lineTo(half - inset - corner * 0.65, half - inset);
-          canvas.drawPath(bottom, bottomPaint);
-
-          final catchLight = math.max(0.04, glint * 0.62 + pop * 0.20 + energy * 0.09);
-          if (catchLight > 0.045 && s > 3.0) {
-            final gx = -half + s * 0.25;
-            final gy = -half + s * 0.20;
-            final glintPath = Path()
-              ..moveTo(gx, gy + s * 0.26)
-              ..lineTo(gx + s * 0.14, gy)
-              ..lineTo(gx + s * 0.27, gy)
-              ..lineTo(gx + s * 0.13, gy + s * 0.26)
-              ..close();
-            canvas.drawPath(
-              glintPath,
-              Paint()..color = _rgba(const RGBA(1, 1, 1), math.min(0.72, catchLight) * alpha),
-            );
-          }
-        }
-
-        if (progress < 1 && progress > 0.05 && !reduceMotion && s > 2.0) {
-          final spark = (1 - progress) * (1 - progress);
-          final speedX = math.cos(tile.startAngle) * tile.startDistance * (1 - fly) * 0.45;
-          final speedY = math.sin(tile.startAngle) * tile.startDistance * 0.72 * (1 - fly) * 0.45;
-          final tail = Path()
-            ..moveTo(x + speedX * 0.08, y + speedY * 0.08)
-            ..lineTo(x + speedX * 0.50, y + speedY * 0.50);
-          canvas.drawPath(
-            tail,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeCap = StrokeCap.round
-              ..strokeWidth = math.max(0.5, s * 0.10)
-              ..color = _rgba(litWhite, 0.26 * spark * alpha),
-          );
-        }
-        canvas.restore();
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MosaicPainter old) =>
-      old.time != time ||
-      old.layout != layout ||
-      old.colors != colors ||
-      old.reduceMotion != reduceMotion ||
-      old.preview != preview;
 }

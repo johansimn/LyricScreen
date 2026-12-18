@@ -7,7 +7,7 @@ import 'package:lyricscreen_mobile/ui/styles/slime_style.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('Slime lands before it melts and keeps the same timings after seeks', (tester) async {
+  testWidgets('Slime forms each line before it is sung and keeps the same timings after seeks', (tester) async {
     final settings = AppSettings.memory();
     addTearDown(settings.dispose);
     final palette = AlbumColors.fallback().vibrant;
@@ -24,15 +24,15 @@ void main() {
     final schedule = debugSlimeSchedule(at(5.2));
     expect(schedule, isNotEmpty);
     for (final line in schedule) {
-      expect(line.begin, lessThan(line.firstLand));
-      expect(line.firstLand, lessThan(line.meltStart));
-      expect(line.meltStart, lessThan(line.gone));
+      expect(line.enter, lessThan(line.ready));
+      expect(line.ready, lessThan(line.release));
+      expect(line.release, lessThan(line.gone));
     }
     expect(debugSlimeSchedule(at(19)), schedule);
     expect(debugSlimeSchedule(at(1)), schedule);
   });
 
-  testWidgets('SlimeStage paints pop, drip and reduce-motion frames without errors',
+  testWidgets('SlimeStage paints the pool, forming words, release and reduce-motion frames without errors',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -108,7 +108,7 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'reduce motion');
   });
 
-  test('Slime words land before they are sung and each line melts after it lands', () {
+  test('Slime lines form before their first word and leave before the next line is ready', () {
     final settings = AppSettings.memory();
     addTearDown(settings.dispose);
     final palette = AlbumColors.fallback().vibrant;
@@ -118,17 +118,47 @@ void main() {
       time: 0,
       colors: palette.lyrics,
       albumBackground: palette.background,
-      canvas: const Size(412, 420),
+      canvas: const Size(1280, 720),
       settings: settings,
       preview: false,
     ));
     expect(lines, isNotEmpty);
     for (var i = 0; i < lines.length; i++) {
       final l = lines[i];
-      expect(l.begin, lessThan(l.firstLand));
-      expect(l.meltStart, greaterThanOrEqualTo(l.firstLand + 0.6 - 1e-9));
-      expect(l.gone, greaterThan(l.meltStart));
-      if (i > 0) expect(l.begin, greaterThanOrEqualTo(lines[i - 1].begin));
+      // Swift MaterialLyrics: the fold opens at least 0.14 s before the first word.
+      expect(l.enter, lessThanOrEqualTo(l.ready - 0.14 + 1e-9));
+      expect(l.release, greaterThan(l.ready));
+      expect(l.gone, greaterThan(l.release));
+      if (i > 0) {
+        expect(l.enter, greaterThanOrEqualTo(lines[i - 1].enter));
+        // A line starts to open no earlier than 0.16 s before the last one is gone.
+        expect(l.enter, greaterThanOrEqualTo(lines[i - 1].gone - 0.16 - 1e-9));
+      }
     }
+  });
+
+  testWidgets('Slime builds each word\'s distance field and shades it', (tester) async {
+    final settings = AppSettings.memory();
+    addTearDown(settings.dispose);
+    final palette = AlbumColors.fallback().vibrant;
+    const canvas = Size(640, 360);
+    EffectStageArgs at(double t) => EffectStageArgs(
+          lyrics: StyleSample.lyrics,
+          lineIndex: StyleSample.lyrics.lineIndexAt(t) ?? 0,
+          time: t,
+          colors: palette.lyrics,
+          albumBackground: null,
+          canvas: canvas,
+          settings: settings,
+          preview: false,
+        );
+    await tester.pumpWidget(MaterialApp(home: SlimeStage(args: at(5.2))));
+    final word = StyleSample.lyrics.lines[StyleSample.lyrics.lineIndexAt(5.2) ?? 0].words.first.display;
+    for (var i = 0; i < 40 && !debugSlimeFieldReady(at(5.2), word); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    }
+    expect(debugSlimeFieldReady(at(5.2), word), isTrue);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 }
