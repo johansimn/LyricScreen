@@ -194,7 +194,7 @@ class ScopeStyle extends FxStyle {
     for (final L in letters) {
       final settled = ph.text.mix(const RGBA(1, 1, 1), 0.75 * L.$4);
       final col = ph.ghost.mix(settled, L.$3);
-      final c = col.alpha(col.a * L.$5).color;
+      final c = col.alpha(L.$5).color;
       p.drawLetter(canvas, L.$1, L.$2, c.withValues(alpha: (c.a * 64).roundToDouble() / 64));
     }
     blurred(fs * 0.42, [
@@ -278,7 +278,7 @@ class ScopeStyle extends FxStyle {
     final ty = gr.top + g.div * 0.36, by = gr.bottom - g.div * 0.36;
     final inset = g.div * 0.3;
     void text(String s, Offset at, MacAnchor anchor, [double a = 1]) =>
-        MacText.draw(canvas, s, mono, col.alpha(col.a * a).color, at, anchor: anchor);
+        MacText.draw(canvas, s, mono, col.alpha(a).color, at, anchor: anchor);
     text('CH1  500mV   BW', Offset(gr.left + inset, ty), MacAnchor.leading);
     text('A  250ms   CH1 \u2197 120mV', Offset(gr.right - inset, ty), MacAnchor.trailing);
     text('STORE  PERSIST 1.1s', Offset(gr.right - inset, by), MacAnchor.trailing);
