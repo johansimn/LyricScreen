@@ -25,6 +25,7 @@ import 'styles/codestyle_style.dart';
 import 'styles/fisheye_style.dart';
 import 'styles/fx_kit.dart';
 import 'styles/neon_style.dart';
+import 'styles/halo_style.dart';
 import 'styles/prism_style.dart';
 import 'styles/rain_style.dart';
 import 'styles/vinyl_style.dart';
@@ -207,7 +208,7 @@ class LyricStage extends StatelessWidget {
       StyleID.orbit => OrbitStage(args: effectArgs),
       StyleID.scope => _scopeBody(wordWidgets, typography, colors, canvas, time),
       StyleID.liquidGlass => _liquidGlassBody(wordWidgets, typography, colors, canvas),
-      StyleID.halo => _haloBody(wordWidgets, typography, colors, canvas),
+      StyleID.halo => MacStyleStage<EffectLayout>(style: const HaloStyle(), args: effectArgs),
       StyleID.spatial => _spatialBody(wordWidgets, typography, colors, canvas),
       StyleID.construction => ConstructionStage(args: effectArgs),
       StyleID.cables => CablesStage(args: effectArgs),
@@ -732,37 +733,6 @@ class LyricStage extends StatelessWidget {
     return key is ValueKey<String> && key.value.endsWith('-active');
   }
 
-  Widget _haloBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas) {
-    return SizedBox(
-      width: math.min(canvas.width * 0.92, 720),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 12,
-        children: [
-          for (var i = 0; i < wordWidgets.length; i++)
-            Builder(builder: (context) {
-              final active = widgetKeyIsActive(wordWidgets[i]);
-              if (!active) return Padding(padding: const EdgeInsets.all(5), child: wordWidgets[i]);
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: colors.highlight.color.withValues(alpha: 0.75), width: 1.6),
-                  boxShadow: [
-                    BoxShadow(color: colors.highlight.color.withValues(alpha: 0.55), blurRadius: 26, spreadRadius: 2),
-                    BoxShadow(color: colors.secondary.color.withValues(alpha: 0.45), blurRadius: 38, spreadRadius: 6),
-                  ],
-                ),
-                child: Transform.scale(scale: 1.1, child: wordWidgets[i]),
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
   Widget _spatialBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas) {
     return SizedBox(
       width: math.min(canvas.width * 0.94, 760),
@@ -961,10 +931,6 @@ class _CityGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CityGridPainter oldDelegate) => oldDelegate.color != color;
-}
-
-extension on LyricColors {
-  Color get lightAlpha => text.color.withValues(alpha: 0.10);
 }
 
 class _ScopePainter extends CustomPainter {
