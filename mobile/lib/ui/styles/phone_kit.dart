@@ -187,6 +187,9 @@ abstract final class PhoneKit {
     }
   }
 
+  /// Swift's `UInt64 % n` for a 64-bit hash held in a Dart int.
+  static int umod(int x, int n) => x >= 0 ? x % n : (((x >>> 1) % n) * 2 + (x & 1)) % n;
+
   static int lastIndex(List<double> a, double t) {
     var lo = 0, hi = a.length;
     while (lo < hi) {
