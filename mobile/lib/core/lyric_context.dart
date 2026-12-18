@@ -71,11 +71,13 @@ class LyricContext {
     'Tariq Bell',
   ];
 
-  static int _hashPick(int index, int seed, int salt) {
-    var x = (seed ^ (index * 0x9E3779B9) ^ salt) & 0xFFFFFFFF;
-    x = ((x ^ (x >> 16)) * 0x45d9f3b) & 0xFFFFFFFF;
-    x = ((x ^ (x >> 16)) * 0x45d9f3b) & 0xFFFFFFFF;
-    return (x ^ (x >> 16)) & 0x7FFFFFFF;
+  /// LyricContext.hashPick: a 64-bit splitmix of the line index, song seed and salt, read as the
+  /// unsigned value Swift's UInt64 holds.
+  static _U64 _hashPick(int index, int seed, int salt) {
+    var x = seed ^ (index * 0x9E3779B97F4A7C15) ^ salt;
+    x = (x ^ (x >>> 30)) * 0xBF58476D1CE4E5B9;
+    x = (x ^ (x >>> 27)) * 0x94D049BB133111EB;
+    return _U64(x ^ (x >>> 31));
   }
 
   static bool _containsAny(String text, List<String> keys) {
@@ -95,7 +97,7 @@ class LyricContext {
     return math.min(val, 250000);
   }
 
-  static double _cents(int h) {
+  static double _cents(_U64 h) {
     const choices = [0.0, 0.0, 0.50, 0.25, 0.75, 0.99];
     if (h % 5 < 3) return choices[h % choices.length];
     return (h % 99) / 100.0;
@@ -404,4 +406,13 @@ class LyricContext {
     ];
     return fallbacks[h % fallbacks.length];
   }
+}
+
+/// An unsigned 64-bit hash: % and ~/ use the unsigned value, as UInt64 arithmetic does in Swift.
+class _U64 {
+  _U64(int bits) : value = BigInt.from(bits).toUnsigned(64);
+  _U64._(this.value);
+  final BigInt value;
+  int operator %(int n) => (value % BigInt.from(n)).toInt();
+  _U64 operator ~/(int n) => _U64._(value ~/ BigInt.from(n));
 }
