@@ -36,6 +36,7 @@ import 'styles/typeset_style.dart';
 import 'styles/visual_style.dart';
 import 'styles/flame_style.dart';
 import 'styles/hyperspace_style.dart';
+import 'styles/map_style.dart';
 import 'styles/messages_style.dart';
 import 'styles/money_style.dart';
 import 'styles/notifications_style.dart';
@@ -173,7 +174,8 @@ class LyricStage extends StatelessWidget {
       StyleID.messages => MacStyleStage<MessagesPrepared>(style: const MessagesStyle(), args: effectArgs),
       StyleID.notifications => MacStyleStage<NotificationsPrepared>(style: const NotificationsStyle(), args: effectArgs),
       StyleID.money => MacStyleStage<MoneyPrepared>(style: const MoneyStyle(), args: effectArgs),
-      StyleID.map || StyleID.japanMap => _mapBody(
+      StyleID.map => MacStyleStage<MapPrepared>(style: const MapStyle(), args: effectArgs),
+      StyleID.japanMap => _mapBody(
           wordWidgets: wordWidgets,
           line: line,
           typography: typography,
