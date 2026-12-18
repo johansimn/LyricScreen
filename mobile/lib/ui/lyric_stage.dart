@@ -20,7 +20,9 @@ import 'styles/darts_style.dart';
 import 'styles/dj_booth_style.dart';
 import 'styles/effect_stage.dart';
 import 'styles/mac_kit.dart';
+import 'styles/fisheye_style.dart';
 import 'styles/ship_style.dart';
+import 'styles/visual_style.dart';
 import 'styles/flame_style.dart';
 import 'styles/hyperspace_style.dart';
 import 'styles/ink_style.dart';
@@ -144,22 +146,9 @@ class LyricStage extends StatelessWidget {
     );
     final body = switch (style) {
       StyleID.ship => MacStyleStage<ShipPrepared>(style: const ShipStyle(), args: effectArgs),
-      StyleID.fisheye || StyleID.fisheyeVisual => _kineticBody(
-          wordWidgets: wordWidgets,
-          line: line,
-          lineIndex: lineIndex,
-          typography: typography,
-          colors: colors,
-          canvas: canvas,
-        ),
-      StyleID.visual => _visualBody(
-          wordWidgets: wordWidgets,
-          line: line,
-          lineIndex: lineIndex,
-          typography: typography,
-          colors: colors,
-          canvas: canvas,
-        ),
+      StyleID.fisheye => MacStyleStage<FisheyePrepared>(style: const FisheyeStyle(), args: effectArgs),
+      StyleID.fisheyeVisual => MacStyleStage<FisheyePrepared>(style: const FisheyeStyle(showIcons: true), args: effectArgs),
+      StyleID.visual => MacStyleStage<VisualPrepared>(style: const VisualStyle(), args: effectArgs),
       StyleID.codestyle || StyleID.codestyleVisual => _codeBody(
           wordWidgets: wordWidgets,
           line: line,
@@ -255,7 +244,7 @@ class LyricStage extends StatelessWidget {
       StyleID.djBooth || StyleID.darts || StyleID.slime || StyleID.cereal || StyleID.stainedGlass => true,
       _ => false,
     };
-    if (fullBleed) return body;
+    if (fullBleed || body is MacStyleStage) return body;
     return Padding(
       padding: EdgeInsets.all(preview ? 10 : 20),
       child: Center(child: body),
@@ -315,155 +304,6 @@ class LyricStage extends StatelessWidget {
 
   // MARK: Kinetic Type
 
-  Widget _visualBody({
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required int lineIndex,
-    required _Typography typography,
-    required LyricColors colors,
-    required Size canvas,
-  }) {
-    final children = <Widget>[];
-    for (var i = 0; i < wordWidgets.length; i++) {
-      final rawWords = line.words;
-      final active = i < rawWords.length && time >= rawWords[i].start && time < rawWords[i].end;
-      final wordText = i < rawWords.length ? rawWords[i].display : '';
-      final icon = _iconForWord(wordText);
-      Widget chip = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: wordWidgets[i],
-      );
-      if (active) {
-        chip = Container(
-          decoration: BoxDecoration(
-            color: colors.highlight.color.withValues(alpha: 0.22),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colors.highlight.color.withValues(alpha: 0.6), width: 1.2),
-            boxShadow: [
-              BoxShadow(color: colors.highlight.color.withValues(alpha: 0.25), blurRadius: 22),
-            ],
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Transform.scale(scale: 1.1, child: chip),
-        );
-      }
-      if (icon != null && i == _activeWordIndex(line)) {
-        chip = Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, color: colors.highlight.color, size: typography.size * 0.85), const SizedBox(width: 4), chip]);
-      }
-      children.add(chip);
-    }
-    final width = math.min(canvas.width * 0.9, 780.0);
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: SizedBox(
-        width: width,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (lineIndex > 0)
-              Opacity(
-                opacity: 0.38,
-                child: Text(
-                  '${lineIndex + 1}',
-                  style: typography.textStyle(color: colors.highlight.color, size: typography.size * 0.32, weight: FontWeight.w500),
-                ),
-              ),
-            const SizedBox(height: 6),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: width),
-              child: _wordsWrap(children, spacing: 4, runSpacing: 6),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _kineticBody({
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required int lineIndex,
-    required _Typography typography,
-    required LyricColors colors,
-    required Size canvas,
-  }) {
-    final active = _activeWordIndex(line);
-    if (style == StyleID.ship) {
-      // Words land one by one on a wall that drifts in 3D.
-      final width = math.min(canvas.width * 0.88, 760.0);
-      return Transform(
-        alignment: Alignment.center,
-        transform: Matrix4.identity()
-          ..setEntry(3, 2, 0.0014)
-          ..rotateY(math.sin(time * 0.45) * 0.09),
-        child: SizedBox(
-          width: width,
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            alignment: WrapAlignment.center,
-            children: [
-              for (var i = 0; i < wordWidgets.length; i++)
-                Transform.translate(
-                  offset: Offset(0, (1 - _wordProgress(line, i)) * 10),
-                  child: Opacity(opacity: 0.35 + 0.65 * _wordProgress(line, i), child: wordWidgets[i]),
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-    // Fisheye: a three-word window around the sung word swells through a lens.
-    final words = line.words;
-    if (words.isEmpty) return _wordsWrap(wordWidgets);
-    final focus = active < 0 ? 0 : active;
-    final from = math.max(0, focus - 1);
-    final to = math.min(words.length, focus + 2);
-    final row = <Widget>[];
-    for (var i = from; i < to; i++) {
-      final dist = (i - focus).abs();
-      final scale = dist == 0 ? 1.22 : (dist == 1 ? 0.96 : 0.8);
-      row.add(Transform.scale(
-        scale: scale,
-        child: Opacity(opacity: dist == 0 ? 1 : 0.62, child: wordWidgets[i]),
-      ));
-    }
-    final withIcons = style == StyleID.fisheyeVisual;
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (withIcons && focus < words.length)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Icon(_iconForWord(words[focus].display) ?? Icons.center_focus_weak, color: colors.highlight.color, size: typography.size * 0.9),
-            ),
-          _wordsWrap(row, spacing: 10),
-        ],
-      ),
-    );
-  }
-
-  IconData? _iconForWord(String word) {
-    final w = word.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
-    return switch (w) {
-      'see' || 'look' || 'eyes' => Icons.visibility_outlined,
-      'move' || 'run' || 'go' => Icons.directions_run,
-      'font' => Icons.text_fields,
-      'color' || 'highlight' => Icons.palette_outlined,
-      'text' || 'words' => Icons.short_text,
-      'size' || 'adjust' => Icons.format_size,
-      'style' => Icons.auto_awesome,
-      'screen' || 'preview' || 'phone' => Icons.smartphone,
-      'live' => Icons.sensors,
-      'play' || 'music' => Icons.play_circle_outline,
-      'heart' || 'love' => Icons.favorite_outline,
-      'star' || 'sky' => Icons.star_outline,
-      _ => null,
-    };
-  }
-
   int _activeWordIndex(LyricLine line) {
     var active = -1;
     for (var i = 0; i < line.words.length; i++) {
@@ -474,11 +314,6 @@ class LyricStage extends StatelessWidget {
       }
     }
     return active;
-  }
-
-  double _wordProgress(LyricLine line, int i) {
-    if (i >= line.words.length) return 0;
-    return line.words[i].progressAt(time);
   }
 
   // MARK: Motion Scenes
