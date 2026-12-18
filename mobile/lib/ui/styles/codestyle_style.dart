@@ -745,7 +745,6 @@ class CodePrepared {
     required this.charFade,
     required this.motion,
   });
-  // ignore: library_private_types_in_public_api
   final List<_Line> lines;
   final List<int> rowLine;
   final SettledSteps scroll, grow, caretRow;
