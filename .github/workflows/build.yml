@@ -3,6 +3,8 @@ name: Build all platforms
 on:
   push:
     branches: [main]
+    # A version tag (v1.1.28) builds everything and publishes a GitHub release.
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -108,3 +110,61 @@ jobs:
           name: LyricScreen-Windows
           path: mobile/build/windows/x64/runner/Release/
           if-no-files-found: error
+
+  ios:
+    name: iOS app (unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.3'
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Package an unsigned .ipa (sign it with your own Apple ID to install)
+        run: |
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
+          cd build/ipa && zip -qry ../LyricScreen-iOS-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LyricScreen-iOS
+          path: mobile/build/LyricScreen-iOS-unsigned.ipa
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, android, linux, windows, ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package the downloads
+        run: |
+          mkdir -p dist
+          cp artifacts/LyricScreen-Android/app-release.apk dist/LyricScreen-Android.apk
+          (cd artifacts/LyricScreen-Windows && zip -qry ../../dist/LyricScreen-Windows.zip .)
+          tar -czf dist/LyricScreen-Linux.tar.gz -C artifacts/LyricScreen-Linux .
+          cp artifacts/LyricScreen-iOS/LyricScreen-iOS-unsigned.ipa dist/
+          ls -l dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: LyricScreen ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/LyricScreen-Android.apk
+            dist/LyricScreen-Windows.zip
+            dist/LyricScreen-Linux.tar.gz
+            dist/LyricScreen-iOS-unsigned.ipa
