@@ -3,985 +3,671 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/album_colors.dart';
 import '../../core/models.dart';
 import '../color_utils.dart';
 import 'effect_stage.dart';
+import 'fx_kit.dart';
+import 'mac_kit.dart';
 
-/// A cinematic orrery in true perspective. The song's words are worlds travelling a tilted ring:
-/// the sung word turns to the front exactly on its start, crisp and large; neighbours recede with
-/// depth-of-field. A living star, moons, planet shadows, light trails, twinkling dust and a slow
-/// camera bank give the scene real depth.
+/// Orbit, ported from OrbitFX.swift: a cinematic orrery seen from above the orbital plane. The
+/// song's words are worlds on a tilted ring; the sung word turns to the front exactly on its start,
+/// sung words recede round the back with depth of field, the next ones wait on the right. A living
+/// star, dust, moons, shadows and light trails give depth; the camera tilts and banks gently.
 class OrbitStage extends StatelessWidget {
   const OrbitStage({super.key, required this.args});
-
   final EffectStageArgs args;
 
   @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: args.canvas.width,
-      height: args.canvas.height,
-      child: RepaintBoundary(
-        child: CustomPaint(painter: _OrbitPainter(args)),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => MacStyleStage<EffectLayout>(style: const OrbitStyle(), args: args);
 }
 
-class _OrbitPainter extends CustomPainter {
-  _OrbitPainter(this.args);
+typedef _Project = (Offset, double) Function(double th);
 
-  final EffectStageArgs args;
+class _Item {
+  _Item(this.z, this.th, this.pt, this.f, this.line, this.k, this.w, this.vis, this.current);
+  final double z, th;
+  final Offset pt;
+  final double f;
+  final ELine line;
+  final int k;
+  final EWord w;
+  final double vis;
+  final bool current;
+}
 
-  static const double _step = 2 * math.pi / 7;
-  static const double _window = 3.5;
-  static const double _gateInFrom = 1.2;
-  static const double _gateInTo = 0.35;
-  static const double _gateOut = 0.6;
-  static const double _glowOut = 0.45;
-  static const double _pulseLife = 0.75;
+/// A bloom source: text drawn at [at] (leading anchor) under a translate-scale transform.
+class _Glow {
+  _Glow(this.text, this.at, this.lc, this.sz, this.visW, this.g);
+  final String text;
+  final Offset at, lc;
+  final double sz, visW, g;
+}
 
-  double _smoothstep(double e0, double e1, double x) {
-    if (e0 == e1) return x < e0 ? 0 : 1;
-    final t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    return t * t * (3 - 2 * t);
-  }
-
-  double _easeInOutCubic(double x) {
-    final v = x.clamp(0.0, 1.0);
-    return v < 0.5 ? 4 * v * v * v : 1 - math.pow(-2 * v + 2, 3) / 2;
-  }
-
-  double _turn(double? prevStart, double start) {
-    if (prevStart == null) return 0.5;
-    return ((start - prevStart) * 0.6).clamp(0.12, 0.45);
-  }
-
-  double _gate(LyricLine l, double t) =>
-      _smoothstep(l.start - _gateInFrom, l.start - _gateInTo, t) *
-      (1 - _smoothstep(l.end, l.end + _gateOut, t));
+class OrbitStyle extends FxStyle {
+  const OrbitStyle();
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final reduce = args.settings.reduceMotion;
-    final detail = args.preview ? 0.68 : (reduce ? 0.56 : 1.0);
-    final t = args.time;
-    final palette = _OrbitPalette(args.colors, args.albumBackground);
-    final lyrics = args.lyrics;
+  String get id => 'orbit';
 
-    // Deep-space backdrop and twinkling layers.
-    _paintBackdrop(canvas, size, palette, detail);
-    _paintStars(canvas, size, palette, t, detail);
+  @override
+  FxOptions get options => const FxOptions(baseSize: 46, wrap: 50);
 
-    final words = <_FlatWord>[];
-    for (var li = 0; li < lyrics.lines.length; li++) {
-      final line = lyrics.lines[li];
-      for (var k = 0; k < line.words.length; k++) {
-        final w = line.words[k];
-        words.add(_FlatWord(li, k, w, k == 0 && li == 0 ? null : _previousStart(lyrics, li, k)));
-      }
-    }
-    if (words.isEmpty) {
-      _paintForegroundDust(canvas, size, palette, t, detail, reduce);
-      return;
-    }
+  static const step = 2 * math.pi / 7, window = 3.15;
+  static const gateInFrom = 1.2, gateInTo = 0.35, gateOut = 0.6, glowOut = 0.45, pulseLife = 0.75;
 
-    // Camera: a tilted orbital plane with a slow, damped bank. Every point uses this projection.
-    final top = 0.0;
-    final availH = size.height - top;
-    final a = size.width * 0.325;
+  static double turn(double? prevStart, double start) => prevStart == null ? 0.5 : ((start - prevStart) * 0.6).clamp(0.12, 0.45);
+
+  static double gate(ELine l, double t) => smoothstep(l.start - gateInFrom, l.start - gateInTo, t) * (1 - smoothstep(l.end, l.end + gateOut, t));
+
+  @override
+  void paint(Canvas canvas, Size size, EffectLayout p, double t, MacEnv env) {
+    final u = p.unit, fs = p.fontSize;
+    const top = 0.0;
+    final availH = p.H - top;
+    final full = env.fullScreen;
+    final reduce = env.reduceMotion;
+    final detail = reduce ? 0.55 : (env.lowPower ? 0.72 : 1.0);
+    const D = 3.25;
+    final a = p.W * 0.325;
     final baseSinE = math.min(0.42, 0.30 * availH / (a * 1.4));
     final tiltWave = reduce ? 0.0 : math.sin(t * 0.25) * 0.028 + math.sin(t * 0.61) * 0.008;
     final sinE = (baseSinE + tiltWave).clamp(0.16, 0.47);
     final cosE = math.sqrt(1 - sinE * sinE);
     final roll = reduce ? 0.0 : math.sin(t * 0.19) * 0.042 + math.sin(t * 0.47) * 0.011;
-    final drift = reduce ? 0.0 : math.sin(t * 0.16) * size.width * 0.012;
-    final cx = size.width / 2 + drift;
+    final drift = reduce ? 0.0 : math.sin(t * 0.16) * p.W * 0.012;
+    final cx = p.W / 2 + drift;
     final cy = top + availH * 0.52;
     final cosR = math.cos(roll), sinR = math.sin(roll);
-    final dPersp = 3.25;
-    final fFront = dPersp / (dPersp - cosE);
-    final fBack = dPersp / (dPersp + cosE);
+    final fFront = D / (D - cosE), fBack = D / (D + cosE);
 
-    _Projected projectR(double radius, double th) {
-      final f = dPersp / (dPersp - math.sin(th) * cosE);
+    (Offset, double) projectR(double radius, double th) {
+      final f = D / (D - math.sin(th) * cosE);
       final lx = radius * f * math.cos(th);
       final ly = radius * f * math.sin(th) * sinE;
-      return _Projected(Offset(cx + lx * cosR - ly * sinR, cy + lx * sinR + ly * cosR), f);
+      return (Offset(cx + lx * cosR - ly * sinR, cy + lx * sinR + ly * cosR), f);
     }
 
-    _Projected project(double th) => projectR(a, th);
+    (Offset, double) project(double th) => projectR(a, th);
 
-    final u = math.max(0.5, math.min(size.width / 1512, size.height / 560) * 2.2);
-    final fs = (math.max(22.0, math.min(size.width * 0.086, size.height * 0.06)) *
-            args.settings.textScale)
-        .clamp(18.0, 72.0);
-    final starR = math.max(2.8, math.min(34 * u, a * sinE * 0.23));
-    final sunC = Offset(cx, cy);
+    final pal = _Palette(env);
+    final R = math.max(2.8, math.min(34 * u, a * sinE * 0.23));
+    _drawNebula(canvas, p, pal, detail, size);
+    _drawStars(canvas, p, Offset(cx, cy), R, t, detail, full ? 1 : 0.72);
 
-    // Carousel position: continuous across lines, with each turn landing on the word's onset.
-    final centre = args.lineIndex.clamp(0, lyrics.lines.length - 1);
-    var pos = -1.0;
-    var pulse = 0.0;
-    for (final w in words) {
-      final turn = _turn(w.prevStart, w.word.start);
-      pos += _easeInOutCubic((t - (w.word.start - turn)) / turn);
-      final age = t - w.word.start;
-      if (age > 0 && age < _pulseLife) {
-        final light = 1 - math.exp(-age / 0.04);
-        pulse += light * (1 - _smoothstep(0.05, _pulseLife, age));
+    final lines = p.lines;
+    if (lines.isEmpty) return;
+    final iL = p.line(t);
+    final centre = math.max(iL, 0);
+    final base = List.filled(lines.length, 0);
+    var total = 0;
+    for (var j = 0; j < lines.length; j++) {
+      base[j] = total;
+      total += lines[j].words.length;
+    }
+    double? prevStart(int j, int k) {
+      if (k > 0) return lines[j].words[k - 1].start;
+      for (var jj = j - 1; jj >= 0; jj--) {
+        if (lines[jj].words.isNotEmpty) return lines[jj].words.last.start;
+      }
+      return null;
+    }
+
+    final jStart = math.max(0, centre - 1), jEnd = math.min(lines.length - 1, centre + 2);
+    var pos = -1.0 + base[jStart];
+    for (var j = jStart; j <= jEnd; j++) {
+      for (var k = 0; k < lines[j].words.length; k++) {
+        final w = lines[j].words[k];
+        final T = turn(prevStart(j, k), w.start);
+        pos += Ease.inOutCubic(clamp01((t - (w.start - T)) / T));
+      }
+    }
+
+    final jLo = math.max(0, centre - 2), jHi = math.min(lines.length - 1, centre + 2);
+    final items = <_Item>[];
+    var ringA = 0.0, pulse = 0.0;
+    for (var j = jLo; j <= jHi; j++) {
+      final l = lines[j];
+      final lg = gate(l, t);
+      if ((j - centre).abs() <= 1) ringA = math.max(ringA, lg);
+      for (var k = 0; k < l.words.length; k++) {
+        final w = l.words[k];
+        final age = t - w.start;
+        if (age > 0 && age < pulseLife) pulse += Attack.light(age, tau: 0.04) * (1 - smoothstep(0.05, pulseLife, age));
+        if (lg <= 0.002) continue;
+        final d = (base[j] + k) - pos;
+        final vis = lg * (1 - smoothstep(window - 1, window, d.abs()));
+        if (vis <= 0.002) continue;
+        final th = math.pi / 2 - d * step;
+        final (pt, f) = project(th);
+        items.add(_Item(math.sin(th), th, pt, f, l, k, w, vis, j == iL || (age >= 0 && t < w.end + glowOut)));
       }
     }
     pulse = math.min(pulse, 1.5);
 
-    var ringA = 0.0;
-    for (var li = 0; li < lyrics.lines.length; li++) {
-      if ((li - centre).abs() <= 1) ringA = math.max(ringA, _gate(lyrics.lines[li], t));
-    }
-
-    final items = <_OrbitItem>[];
-    for (var i = 0; i < words.length; i++) {
-      final w = words[i];
-      if ((w.lineIndex - centre).abs() > 2) continue;
-      final lg = _gate(lyrics.lines[w.lineIndex], t);
-      if (lg <= 0.002) continue;
-      final d = i - pos;
-      final vis = lg * (1 - _smoothstep(_window - 1, _window, d.abs()));
-      if (vis <= 0.002) continue;
-      final th = math.pi / 2 - d * _step;
-      final p = project(th);
-      final age = t - w.word.start;
-      items.add(_OrbitItem(
-        z: math.sin(th),
-        th: th,
-        pt: p.pt,
-        f: p.f,
-        word: w,
-        vis: vis,
-        current: w.lineIndex == args.lineIndex || (age >= 0 && t < w.word.end + _glowOut),
-      ));
-    }
-
-    // Background nebula lanes sit behind the entire machine.
-    _paintNebula(canvas, size, palette, detail);
-
-    void drawGuideRing(double radius, double alpha, double widthScale) {
+    void guideRing(double radius, double alpha, double widthScale) {
       if (alpha <= 0.002) return;
-      final width = math.max(0.35, 0.45 * u) * widthScale;
-      final far = _ribbonPath((th) => projectR(radius, th), math.pi, 2 * math.pi, 56,
-          (f) => width * f);
-      final near = _ribbonPath((th) => projectR(radius, th), 0, math.pi, 56,
-          (f) => width * f);
-      canvas.drawPath(far, Paint()..color = palette.dust.withValues(alpha: 0.12 * alpha));
-      canvas.drawPath(near, Paint()..color = palette.dust.withValues(alpha: 0.20 * alpha));
+      final w = math.max(0.35, 0.42 * u) * widthScale;
+      canvas.drawPath(_ribbon(math.pi, 2 * math.pi, 56, (th) => projectR(radius, th), (f) => w * f), Paint()..color = pal.dust.alpha(0.12 * alpha).color);
+      canvas.drawPath(_ribbon(0, math.pi, 56, (th) => projectR(radius, th), (f) => w * f), Paint()..color = pal.dust.alpha(0.20 * alpha).color);
     }
 
     final ringW = math.max(0.55, 0.72 * u);
-    final backY = cy - a * fBack * sinE;
-    final frontY = cy + a * fFront * sinE;
-    Paint ringPaint(double alpha) => Paint()
-      ..shader = ui.Gradient.linear(
-        Offset(0, backY),
-        Offset(0, frontY),
-        [
-          palette.ring.withValues(alpha: 0.06 * alpha),
-          palette.ring.withValues(alpha: 0.17 * alpha),
-          palette.ring.withValues(alpha: 0.46 * alpha),
-        ],
-        [0.0, 0.55, 1.0],
-      );
+    final backY = cy - a * fBack * sinE, frontY = cy + a * fFront * sinE;
+    Paint ringShading(double alpha) => Paint()
+      ..shader = ui.Gradient.linear(Offset(cx, backY), Offset(cx, frontY),
+          [pal.ring.alpha(0.06 * alpha).color, pal.ring.alpha(0.17 * alpha).color, pal.ring.alpha(0.46 * alpha).color], const [0, 0.5, 1]);
 
-    drawGuideRing(a * 1.18, ringA * 0.42, 0.9);
-    drawGuideRing(a * 0.62, ringA * 0.26, 0.75);
+    guideRing(a * 1.18, ringA * 0.42, 0.9);
+    guideRing(a * 0.62, ringA * 0.26, 0.75);
+    if (ringA > 0.002) {
+      canvas.drawPath(_ribbon(math.pi, 2 * math.pi, 64, project, (f) => ringW * f), ringShading(ringA));
+      _drawOrbitDust(canvas, p, project, pal, ringA, t, detail);
+    }
 
     final sorted = [...items]..sort((x, y) => x.z.compareTo(y.z));
+    final glows = <_Glow>[];
+    void drawItem(_Item it) {
+      final near = clamp01((it.f - fBack) / (fFront - fBack));
+      final blur = (!reduce && near < 0.4) ? fs * 0.055 * math.pow(1 - near / 0.4, 1.25) : 0.0;
+      if (blur > 0.25) {
+        canvas.saveLayer(Offset.zero & size, Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur));
+        _drawWorld(canvas, it, p, pal, sinE, cosE, t, project, fFront, fBack, detail, glows);
+        canvas.restore();
+      } else {
+        _drawWorld(canvas, it, p, pal, sinE, cosE, t, project, fFront, fBack, detail, glows);
+      }
+    }
 
-    // Far half of the ring, dusty haze and far worlds.
+    for (final it in sorted) {
+      if (it.z < 0) drawItem(it);
+    }
+    _drawSun(canvas, Offset(cx, cy), R, pal, pulse, t, p.seed, reduce);
     if (ringA > 0.002) {
-      final farRing = _ribbonPath(project, math.pi, 2 * math.pi, 64, (f) => ringW * f);
-      canvas.drawPath(farRing, ringPaint(ringA));
-      _paintOrbitDust(canvas, project, palette, ringA, t, detail);
+      canvas.drawPath(_ribbon(0, math.pi, 64, project, (f) => ringW * f), ringShading(ringA));
+      _drawOrbitDust(canvas, p, project, pal, ringA * 0.8, t, detail);
     }
-
-    final glows = <_TextGlow>[];
-    for (final item in sorted) {
-      if (item.z < 0) {
-        _drawWorld(canvas, size, item, palette, sinE, cosE, t, project, fFront, fBack, fs, u, detail, reduce, glows);
-      }
+    for (final it in sorted) {
+      if (it.z >= 0) drawItem(it);
     }
+    _drawForegroundDust(canvas, p, pal, t, detail, reduce);
 
-    // The star sits in the middle of the orrery, behind the near half of the ring.
-    _paintSun(canvas, sunC, starR, palette, pulse, t, reduce);
-
-    // Near half of the ring, then near worlds so planets visibly cross in front of it.
-    if (ringA > 0.002) {
-      final nearRing = _ribbonPath(project, 0, math.pi, 64, (f) => ringW * f);
-      canvas.drawPath(nearRing, ringPaint(ringA));
-      _paintOrbitDust(canvas, project, palette, ringA * 0.8, t, detail);
-    }
-    for (final item in sorted) {
-      if (item.z >= 0) {
-        _drawWorld(canvas, size, item, palette, sinE, cosE, t, project, fFront, fBack, fs, u, detail, reduce, glows);
-      }
-    }
-
-    _paintForegroundDust(canvas, size, palette, t, detail, reduce);
-
-    // Bloom on the letters being sung.
-    for (final g in glows) {
-      if (g.alpha <= 0.004) continue;
-      canvas.save();
-      canvas.translate(g.origin.dx, g.origin.dy);
-      canvas.scale(g.scale);
-      final glowPainter = TextPainter(
-        text: TextSpan(
-          text: g.text,
-          style: TextStyle(
-            color: palette.bloom.withValues(alpha: 0.55 * g.alpha),
-            fontSize: fs,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-            shadows: [
-              Shadow(color: palette.bloom.withValues(alpha: 0.65 * g.alpha), blurRadius: fs * 0.42),
-            ],
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout();
-      glowPainter.paint(canvas, Offset.zero);
-      canvas.restore();
-    }
-  }
-
-  double? _previousStart(Lyrics lyrics, int li, int k) {
-    if (k > 0) return lyrics.lines[li].words[k - 1].start;
-    for (var j = li - 1; j >= 0; j--) {
-      if (lyrics.lines[j].words.isNotEmpty) return lyrics.lines[j].words.last.start;
-    }
-    return null;
-  }
-
-  // MARK: - Space
-
-  void _paintBackdrop(Canvas canvas, Size size, _OrbitPalette pal, double detail) {
-    final rect = Offset.zero & size;
-    final bg = args.albumBackground;
-    final top = bg == null ? const Color(0xFF05040C) : Color.lerp(const Color(0xFF05040C), bg.shadow.color, 0.55)!;
-    final mid = bg == null ? const Color(0xFF0D0A1E) : Color.lerp(const Color(0xFF0D0A1E), bg.surface.color, 0.40)!;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          Offset(0, 0),
-          Offset(size.width, size.height),
-          [top, mid, const Color(0xFF030308)],
-          [0.0, 0.52, 1.0],
-        ),
-    );
-  }
-
-  void _paintNebula(Canvas canvas, Size size, _OrbitPalette pal, double detail) {
-    final W = size.width, H = size.height;
-    final spots = [
-      (0.18, 0.22, pal.dust, 0.18),
-      (0.82, 0.28, pal.accent, 0.15),
-      (0.50, 0.85, pal.sun, 0.10),
-      (0.10, 0.78, pal.dust, 0.09),
-    ];
-    for (var i = 0; i < spots.length; i++) {
-      if (detail <= 0.4 && i >= 2) continue;
-      final s = spots[i];
-      final c = Offset(
-        W * s.$1 + math.sin(i * 2.1) * W * 0.03,
-        H * s.$2 + math.cos(i * 1.7) * H * 0.02,
-      );
-      final radius = math.max(W, H) * (0.42 + 0.12 * (i % 2));
-      final a = s.$4 * detail;
-      final paint = Paint()
-        ..shader = ui.Gradient.radial(c, radius, [
-          s.$3.withValues(alpha: a),
-          s.$3.withValues(alpha: a * 0.42),
-          s.$3.withValues(alpha: 0),
-        ], [0.0, 0.42, 1.0]);
-      canvas.drawCircle(c, radius, paint);
-    }
-    if (detail > 0.6) {
-      // Soft dust lanes: blurred low-alpha curves that break up the gradient.
-      for (var i = 0; i < 3; i++) {
-        final rnd = math.Random(710 + i * 37);
-        final y0 = H * (0.2 + 0.6 * rnd.nextDouble());
-        final lane = Path()
-          ..moveTo(-W * 0.1, y0)
-          ..cubicTo(
-            W * 0.3,
-            y0 - H * (0.1 + 0.15 * rnd.nextDouble()),
-            W * 0.65,
-            y0 + H * (0.08 + 0.12 * rnd.nextDouble()),
-            W * 1.1,
-            y0 + H * (rnd.nextDouble() - 0.5) * 0.3,
-          );
-        canvas.drawPath(
-          lane,
-          Paint()
-            ..color = pal.dust.withValues(alpha: 0.055 * detail)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = math.max(2, 16 * (0.5 + rnd.nextDouble()))
-            ..strokeCap = StrokeCap.round
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16),
-        );
-      }
-    }
-  }
-
-  void _paintStars(Canvas canvas, Size size, _OrbitPalette pal, double t, double detail) {
-    final seed = args.lyrics.lines.isEmpty
-        ? 7
-        : args.lyrics.lines.first.text.codeUnits.fold<int>(7, (a, b) => (a * 31 + b) & 0x7fffffff);
-    final rnd = math.Random(seed);
-    final n = ((size.width * size.height / 5200).round().clamp(24, 320) * detail).round();
-    final tints = [
-      const Color(0xFFCCDBFF),
-      const Color(0xFFEBF2FF),
-      const Color(0xFFFFF7EB),
-    ];
-    for (var i = 0; i < n; i++) {
-      final x = rnd.nextDouble() * size.width;
-      final y = rnd.nextDouble() * size.height;
-      final mag = rnd.nextDouble();
-      final mag3 = mag * mag * mag;
-      final phase = rnd.nextDouble() * 6.283;
-      final speed = 0.35 + rnd.nextDouble() * 0.75;
-      final edge = 1 - _smoothstep(0.55, 0.98, (Offset(x - size.width / 2, y - size.height * 0.52).distance /
-              (math.max(size.width, size.height) * 0.56)));
-      final twinkle = 0.55 + 0.45 * math.pow(math.max(0, math.sin(t * speed + phase)), 5).toDouble();
-      final r = (0.38 + 0.62 * mag3) * math.max(0.75, size.width / 900);
-      final alpha = (0.20 + 0.62 * mag3) * edge * (0.72 + 0.28 * twinkle) * (0.65 + 0.35 * detail);
-      final color = tints[(i % tints.length)];
-      canvas.drawCircle(Offset(x, y), r, Paint()..color = color.withValues(alpha: alpha.clamp(0, 1)));
-      if (mag > 0.78 && twinkle > 0.55 && detail > 0.5) {
-        final arm = r * 5.2;
+    if (glows.isNotEmpty) {
+      canvas.saveLayer(Offset.zero & size, Paint()..blendMode = BlendMode.plus);
+      for (final g in glows) {
+        final c = _q(pal.bloom.alpha(0.58 * g.g).color);
+        if (c.a <= 0) continue;
+        canvas.save();
+        canvas.translate(g.lc.dx, g.lc.dy);
+        canvas.scale(g.sz);
+        canvas.translate(-g.visW / 2, 0);
         final paint = Paint()
-          ..color = color.withValues(alpha: 0.36 * edge * twinkle)
-          ..strokeWidth = math.max(0.45, r * 0.5)
-          ..strokeCap = StrokeCap.round;
-        canvas.drawLine(Offset(x - arm, y), Offset(x + arm, y), paint);
-        canvas.drawLine(Offset(x, y - arm), Offset(x, y + arm), paint);
+          ..color = c
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, fs * 0.24 / g.sz);
+        MacText.drawWith(canvas, g.text, p.font, paint, 'orb${(fs * 0.24 / g.sz).toStringAsFixed(1)}|${c.toARGB32()}', g.at, anchor: MacAnchor.leading);
+        canvas.restore();
       }
-    }
-  }
-
-  void _paintOrbitDust(Canvas canvas, _Projected Function(double) project, _OrbitPalette pal,
-      double ringA, double t, double detail) {
-    final count = (76 * detail).round();
-    if (count <= 4 || ringA <= 0.003) return;
-    final rnd = math.Random(991);
-    for (var i = 0; i < count; i++) {
-      final th = rnd.nextDouble() * 2 * math.pi;
-      final c = rnd.nextDouble();
-      final phase = rnd.nextDouble() * 6.283;
-      final p = project(th);
-      final tw = 0.5 + 0.5 * math.sin(t * (0.3 + c) + phase);
-      final alpha = ringA * (0.10 + 0.42 * c * c) * tw;
-      if (alpha <= 0.02) continue;
-      final r = (0.45 + 1.1 * c * c) * math.max(0.65, args.canvas.width / 1250) * p.f;
-      canvas.drawCircle(
-        p.pt,
-        r,
-        Paint()..color = (c > 0.62 ? pal.lit : pal.dust).withValues(alpha: alpha.clamp(0, 1)),
-      );
-    }
-  }
-
-  void _paintForegroundDust(Canvas canvas, Size size, _OrbitPalette pal, double t,
-      double detail, bool reduce) {
-    if (detail <= 0.56 || reduce) return;
-    final count = (14 * detail).round();
-    final rnd = math.Random(313);
-    for (var i = 0; i < count; i++) {
-      final ax = rnd.nextDouble(), ay = rnd.nextDouble();
-      final b = rnd.nextDouble(), c = rnd.nextDouble();
-      final x = (ax * size.width + t * (2 + 3 * b) * 1.1) % math.max(size.width, 1);
-      final y = (ay * size.height - t * (1.5 + 2.5 * c) * 1.1) % math.max(size.height, 1);
-      final p = Offset(x, y < 0 ? y + size.height : y);
-      final r = math.max(1.2, 2.2 + 4.5 * c * c);
-      final col = Color.lerp(pal.dust, pal.lit, ax > 0.5 ? 0.45 : 0.15)!;
-      canvas.drawCircle(
-        p,
-        r,
-        Paint()
-          ..shader = ui.Gradient.radial(p, r, [
-            col.withValues(alpha: 0.16 * b),
-            col.withValues(alpha: 0),
-          ]),
-      );
-    }
-  }
-
-  // MARK: - Worlds
-
-  void _drawWorld(Canvas canvas, Size size, _OrbitItem it, _OrbitPalette pal, double sinE,
-      double cosE, double t, _Projected Function(double) project, double fFront, double fBack,
-      double fs, double u, double detail, bool reduce, List<_TextGlow> glows) {
-    final near = ((it.f - fBack) / (fFront - fBack)).clamp(0.0, 1.0);
-    final rnd = math.Random(3100 + it.word.lineIndex * 97 + it.word.k * 13);
-    final h1 = rnd.nextDouble(), h2 = rnd.nextDouble(), h3 = rnd.nextDouble();
-    final pr = math.max(1.25, fs * 0.135 * it.f * (0.8 + 0.45 * h1));
-    final body = pal.albedo(h1, h2);
-    final pt = it.pt;
-    final vis = it.vis;
-    final ringW = math.max(0.55, 0.72 * u);
-
-    final blurred = near < 0.4;
-    if (blurred) {
-      final blur = fs * 0.055 * math.pow(1 - near / 0.4, 1.25).toDouble();
-      final layer = Paint();
-      if (blur > 0.25 && !reduce) {
-        layer.imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur);
-      }
-      canvas.saveLayer(Offset.zero & size, layer);
-    }
-
-    // Orbit light trail.
-    final tailAngle = it.th - (near > 0.55 ? 0.72 : 0.52);
-    final tail = project(tailAngle).pt;
-    final trail = _ribbonPath(project, tailAngle, it.th, 14, (f) => ringW * 1.85 * f);
-    final trailColor = Color.lerp(body, Colors.white, 0.55)!;
-    canvas.drawPath(
-      trail,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          tail,
-          pt,
-          [trailColor.withValues(alpha: 0), trailColor.withValues(alpha: 0.62 * vis * (0.35 + 0.65 * near))],
-        ),
-    );
-    if (near > 0.45 && detail > 0.6) {
-      canvas.drawPath(
-        trail,
-        Paint()
-          ..color = trailColor.withValues(alpha: 0.22 * vis * near)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(0.8, pr * 0.24)),
-      );
-    }
-
-    // Soft shadow cast on the ring.
-    if (near > 0.3 && detail > 0.55) {
-      final sw = pr * 3.4, sh = math.max(1.0, pr * 0.62);
-      canvas.drawOval(
-        Rect.fromCenter(center: pt, width: sw, height: sh),
-        Paint()
-          ..shader = ui.Gradient.radial(pt, math.max(sw, sh) / 2, [
-            Colors.black.withValues(alpha: 0.42 * vis * near),
-            Colors.black.withValues(alpha: 0),
-          ]),
-      );
-    }
-
-    final lx = -math.cos(it.th);
-    final ly = math.sin(it.th) * sinE;
-    final lz = -math.sin(it.th) * cosE;
-    final dx = lx, dy = -ly;
-    final dl = math.sqrt(dx * dx + dy * dy);
-    final lightDir = dl > 1e-3 ? Offset(dx / dl, dy / dl) : const Offset(0, -1);
-    final circle = Rect.fromCircle(center: pt, radius: pr);
-
-    // Night side + delicate rim.
-    canvas.drawCircle(pt, pr, Paint()..color = Color.lerp(const Color(0xFF06070F), body, 0.10)!.withValues(alpha: vis));
-    canvas.drawCircle(
-      pt,
-      pr,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(0.4, pr * 0.06)
-        ..color = Color.lerp(body, Colors.white, 0.15)!.withValues(alpha: 0.16 * vis),
-    );
-
-    final c = lz;
-    if (c > -0.35) {
-      final dayCenter = pt + lightDir * pr * (0.55 + 0.22 * c);
-      final litPaint = Paint()
-        ..shader = ui.Gradient.radial(dayCenter, pr * 2.0, [
-          Color.lerp(body, Colors.white, 0.26)!.withValues(alpha: vis),
-          body.withValues(alpha: vis),
-          Color.lerp(body, Colors.black, 0.45)!.withValues(alpha: vis),
-          Color.lerp(body, Colors.black, 0.84)!.withValues(alpha: vis),
-        ], [0.0, 0.30, 0.68, 1.0]);
-      canvas.save();
-      canvas.clipPath(Path()..addOval(circle));
-      canvas.drawCircle(pt, pr, litPaint);
-
-      // Surface bands for worlds large enough to show them.
-      if (pr > 5.5 && detail > 0.6) {
-        for (var band = 0; band < 3; band++) {
-          final off = (band - 1) * pr * 0.28 + pr * 0.06 * math.sin(it.th * 2 + band);
-          final cloud = Color.lerp(body, Colors.white, band == 1 ? 0.38 : 0.20)!;
-          canvas.drawOval(
-            Rect.fromCenter(center: Offset(pt.dx, pt.dy + off), width: pr * 1.7, height: pr * 0.22),
-            Paint()..color = cloud.withValues(alpha: (0.12 + 0.05 * band) * vis),
-          );
-        }
-      }
-      canvas.restore();
-
-      // Atmosphere rim, brighter on the lit limb; backlit worlds get a thin all-round halo.
-      final atm = Color.lerp(Color.lerp(body, const Color(0xFFBFE0FF), 0.35)!, Colors.white, 0.3)!;
-      canvas.drawCircle(
-        pt,
-        math.max(0.1, pr - pr * 0.075),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(0.5, pr * 0.15)
-          ..shader = ui.Gradient.linear(
-            pt + lightDir * pr,
-            pt - lightDir * pr * 0.1,
-            [atm.withValues(alpha: 0.92 * vis), atm.withValues(alpha: 0)],
-          ),
-      );
-      final back = ((-c - 0.35) / 0.65).clamp(0.0, 1.0);
-      if (back > 0.01) {
-        canvas.drawCircle(
-          pt,
-          pr + pr * 0.04,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = math.max(0.5, pr * 0.12)
-            ..color = atm.withValues(alpha: 0.34 * back * back * vis),
-        );
-      }
-
-      // Specular highlight where the half-vector meets the sphere.
-      final spec = math.pow((1 + c) / 2, 1.5).toDouble();
-      if (pr > 3 && spec > 0.02) {
-        final sp = pt + lightDir * pr * 0.52;
-        final sr = math.max(0.8, pr * 0.25);
-        canvas.drawCircle(
-          sp,
-          sr,
-          Paint()
-            ..shader = ui.Gradient.radial(sp, sr, [
-              Colors.white.withValues(alpha: 0.70 * spec * vis),
-              Colors.white.withValues(alpha: 0),
-            ]),
-        );
-      }
-    }
-
-    // A few worlds get a thin tilted ring: a tiny Saturn that sells the orrery scale.
-    if (h3 > 0.72 && near > 0.28 && pr > 4.2 && detail > 0.55) {
-      final tilt = -0.42 + h1 * 0.84;
-      final rc = Color.lerp(body, Colors.white, 0.45)!;
-      canvas.save();
-      canvas.translate(pt.dx, pt.dy);
-      canvas.rotate(tilt);
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: pr * 3.8, height: pr * 1.24),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(0.5, pr * 0.12)
-          ..blendMode = BlendMode.plus
-          ..color = rc.withValues(alpha: 0.48 * vis),
-      );
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: pr * 3.3, height: pr * 0.9),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(0.35, pr * 0.07)
-          ..blendMode = BlendMode.plus
-          ..color = rc.withValues(alpha: 0.24 * vis),
-      );
-      canvas.restore();
-    }
-
-    // A small moon circles a few near worlds, with its own glint.
-    if (near > 0.35 && pr > 4.5 && h2 > 0.48 && detail > 0.55) {
-      final phase = t * (0.55 + 0.45 * h1) + h3 * 6.283;
-      final mr = pr * (1.9 + 0.35 * h2);
-      final mpt = Offset(
-        pt.dx + math.cos(phase) * mr,
-        pt.dy + math.sin(phase) * mr * math.max(0.28, sinE * 1.2) - pr * 0.25,
-      );
-      final moonR = math.max(0.65, pr * 0.17);
-      void moon() {
-        canvas.drawCircle(mpt, moonR,
-            Paint()..color = Color.lerp(body, Colors.white, 0.55)!.withValues(alpha: 0.86 * vis));
-        canvas.drawCircle(mpt - Offset(moonR * 0.25, moonR * 0.3), moonR * 0.45,
-            Paint()..color = Colors.white.withValues(alpha: 0.42 * vis));
-      }
-
-      if (math.sin(phase) < 0) moon();
-      // Draw label before a front moon? The moon sits outside the planet and never covers the
-      // label, so drawing it here is safe and gives a pleasing foreground glint.
-      if (math.sin(phase) >= 0) moon();
-    }
-
-    // Crisp word label above its world: the sung word is large & protected; far words recede softly.
-    final word = it.word.word;
-    final sz = (0.42 + 0.68 * math.pow(near, 1.10)) * (it.current ? 1.12 : 0.94);
-    final alpha = ((0.14 + 0.86 * math.pow(near, 1.55)) * vis * (it.current ? 1.0 : 0.72)).clamp(0.0, 1.0);
-    if (alpha <= 0.015) {
-      if (blurred) canvas.restore();
-      return;
-    }
-    final labelY = math.min(size.height - fs * 0.68, math.max(fs * 0.62, pt.dy - pr - fs * sz * 0.66));
-    final lc = Offset(pt.dx, labelY);
-    final basePainter = TextPainter(
-      text: TextSpan(
-        text: word.display,
-        style: TextStyle(
-          color: pal.unlit.withValues(alpha: alpha),
-          fontSize: fs,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.5,
-          shadows: [
-            Shadow(
-              color: Colors.black.withValues(alpha: 0.78 * alpha),
-              blurRadius: 2.8,
-              offset: const Offset(0, 1.2),
-            ),
-          ],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    var scale = sz;
-    final maxW = size.width * 0.82;
-    if (basePainter.width * scale > maxW) scale = maxW / basePainter.width;
-    final totalW = basePainter.width * scale;
-    final origin = Offset(lc.dx - totalW / 2, lc.dy - basePainter.height * scale / 2);
-
-    // Soft seamless deep-space contrast falloff behind foreground labels so solar flare never washes out letters.
-    if (near > 0.45) {
-      final srX = math.max(totalW * 1.05, fs * 2.2);
-      final srY = fs * scale * 1.25;
-      canvas.save();
-      canvas.translate(lc.dx, lc.dy);
-      canvas.scale(1.0, srY / math.max(1.0, srX));
-      canvas.drawCircle(
-        Offset.zero,
-        srX,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            Offset.zero,
-            srX,
-            [
-              const Color(0xFF03040A).withValues(alpha: 0.34 * near * alpha),
-              const Color(0xFF03040A).withValues(alpha: 0.14 * near * alpha),
-              const Color(0x0003040A),
-            ],
-            const [0.0, 0.45, 1.0],
-          ),
-      );
-      canvas.restore();
-    }
-
-    // Subtle tether from world to word.
-    if (near > 0.3) {
-      final tetherPaint = Paint()
-        ..shader = ui.Gradient.linear(
-          Offset(pt.dx, pt.dy),
-          lc,
-          [pal.lit.withValues(alpha: 0.32 * vis * near), pal.lit.withValues(alpha: 0)],
-        )
-        ..strokeWidth = math.max(0.45, 0.6 * u)
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(Offset(pt.dx, pt.dy - pr - 2), Offset(lc.dx, lc.dy + fs * scale * 0.42), tetherPaint);
-    }
-
-    final age = t - word.start;
-    final dur = math.max(word.end - word.start, 0.1);
-    final glow = (1 - math.exp(-math.max(0, age) / 0.035)) *
-        (1 - _smoothstep(word.end, word.end + _glowOut, t)) *
-        vis;
-    if (age <= 0) {
-      canvas.save();
-      canvas.translate(origin.dx, origin.dy);
-      canvas.scale(scale);
-      basePainter.paint(canvas, Offset.zero);
-      canvas.restore();
-    } else {
-      final progress = (t > word.end + 0.25) ? 1.0 : ((age / dur) * 0.88).clamp(0.0, 1.0);
-      final litColor = Color.lerp(pal.lit, pal.bloom, glow * 0.35)!.withValues(alpha: alpha);
-      final litPainter = TextPainter(
-        text: TextSpan(
-          text: word.display,
-          style: TextStyle(
-            color: litColor,
-            fontSize: fs,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-            shadows: glow > 0.004
-                ? [Shadow(color: pal.bloom.withValues(alpha: 0.55 * glow), blurRadius: fs * 0.35)]
-                : null,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout();
-      canvas.save();
-      canvas.translate(origin.dx, origin.dy);
-      canvas.scale(scale);
-      basePainter.paint(canvas, Offset.zero);
-      if (progress > 0) {
-        if (progress < 1) {
-          canvas.save();
-          canvas.clipRect(Rect.fromLTWH(0, 0, basePainter.width * progress, basePainter.height));
-          litPainter.paint(canvas, Offset.zero);
-          canvas.restore();
-        } else {
-          litPainter.paint(canvas, Offset.zero);
-        }
-      }
-      canvas.restore();
-      if (glow > 0.004 && progress > 0) {
-        glows.add(_TextGlow(word.display, origin, scale, glow));
-      }
-    }
-
-    if (blurred) {
       canvas.restore();
     }
   }
 
-  // MARK: - Sun
+  static Color _q(Color c) => c.withValues(alpha: (c.a * 64).roundToDouble() / 64);
 
-  void _paintSun(Canvas canvas, Offset c, double R, _OrbitPalette pal, double pulse, double t, bool reduce) {
-    final gain = 0.62 * (1 + 0.24 * pulse);
-    final outer = R * 15;
-    double corona(double r) {
-      final x = R / math.max(r, R);
-      return 0.86 * math.pow(x, 2.6) + 0.14 * x - (0.86 * math.pow(R / outer, 2.6) + 0.14 * R / outer);
-    }
-
-    final stops = <double>[];
-    final colors = <Color>[];
-    for (var i = 0; i <= 18; i++) {
-      final x = math.pow(i / 18, 1.8).toDouble();
-      stops.add(x);
-      colors.add(pal.corona.withValues(alpha: (gain * math.max(corona(x * outer), 0)).clamp(0.0, 1.0)));
-    }
-    canvas.drawCircle(
-      c,
-      outer,
-      Paint()
-        ..blendMode = BlendMode.plus
-        ..shader = ui.Gradient.radial(c, outer, colors, stops),
-    );
-
-    if (!reduce) {
-      final streak = Rect.fromCenter(center: c, width: R * 17, height: R * 0.32);
-      canvas.drawOval(
-        streak,
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..shader = ui.Gradient.radial(c, R * 8.5, [
-            pal.sunCore.withValues(alpha: 0.20 * (1 + 0.25 * pulse)),
-            pal.sun.withValues(alpha: 0),
-          ]),
-      );
-      final vstreak = Rect.fromCenter(center: c, width: R * 0.28, height: R * 6.4);
-      canvas.drawOval(
-        vstreak,
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..shader = ui.Gradient.radial(c, R * 3.2, [
-            pal.sunCore.withValues(alpha: 0.12 * (1 + 0.2 * pulse)),
-            pal.sun.withValues(alpha: 0),
-          ]),
-      );
-      if (R > 8) {
-        for (var i = 0; i < 3; i++) {
-          final rnd = math.Random(1900 + i * 23);
-          final a = rnd.nextDouble(), b = rnd.nextDouble(), sd = rnd.nextDouble();
-          final start = t * (0.10 + 0.06 * a) + b * 6.283;
-          canvas.drawArc(
-            Rect.fromCircle(center: c, radius: R * (1.06 + 0.08 * b)),
-            start,
-            0.35 + 0.35 * sd,
-            false,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = math.max(0.6, R * 0.055)
-              ..strokeCap = StrokeCap.round
-              ..color = Color.lerp(pal.corona, pal.sunLimb, 0.35)!.withValues(alpha: 0.30 + 0.12 * pulse),
-          );
-        }
-      }
-    }
-
-    // Photosphere with limb darkening.
-    final discStops = <double>[];
-    final discColors = <Color>[];
-    for (var i = 0; i <= 12; i++) {
-      final x = math.sin(i / 12 * math.pi / 2);
-      final mu = math.sqrt(1 - x * x);
-      final intensity = (1 - 0.58 * (1 - mu) - 0.2 * (1 - mu) * (1 - mu)).clamp(0.0, 1.0);
-      discStops.add(x);
-      discColors.add(Color.lerp(pal.sunLimb, pal.sunCore, math.pow(intensity, 1.6).toDouble())!);
-    }
-    canvas.drawCircle(
-      c,
-      R,
-      Paint()..shader = ui.Gradient.radial(c, R, discColors, discStops),
-    );
-
-    // Granulation cells.
-    if (R >= 8) {
-      final n = math.min(150, (R * R * 0.13).round());
-      final rnd = math.Random(3017);
-      final cellColor = Color.lerp(pal.sunLimb, Colors.black, 0.15)!.withValues(alpha: 0.11);
-      for (var i = 0; i < n; i++) {
-        final a = rnd.nextDouble(), b = rnd.nextDouble(), s = rnd.nextDouble();
-        final rr = 0.9 * math.sqrt(a);
-        final ang = b * 2 * math.pi;
-        final px = c.dx + R * rr * math.cos(ang);
-        final py = c.dy + R * rr * math.sin(ang);
-        final size = R * 0.07 * (0.6 + 0.8 * s);
-        canvas.drawOval(
-          Rect.fromCenter(center: Offset(px, py), width: size * 2.2, height: size * 1.4),
-          Paint()..color = cellColor,
-        );
-      }
-    }
-
-    // Halation.
-    canvas.drawCircle(
-      c,
-      R * 2.0,
-      Paint()
-        ..blendMode = BlendMode.plus
-        ..shader = ui.Gradient.radial(c, R * 2.0, [
-          pal.sunCore.withValues(alpha: 0.22 * (1 + 0.2 * pulse)),
-          pal.sun.withValues(alpha: 0.16 * (1 + 0.2 * pulse)),
-          pal.sun.withValues(alpha: 0),
-        ], [0.0, 0.5, 1.0]),
-    );
-  }
-
-  Path _ribbonPath(_Projected Function(double) project, double th0, double th1, int n,
-      double Function(double) width) {
-    final outer = <Offset>[];
-    final inner = <Offset>[];
+  static Path _ribbon(double th0, double th1, int n, _Project project, double Function(double) width) {
+    final outer = <Offset>[], inner = <Offset>[];
     const eps = 0.002;
     for (var i = 0; i <= n; i++) {
       final th = th0 + (th1 - th0) * i / n;
-      final p = project(th);
-      final pa = project(th - eps);
-      final pb = project(th + eps);
-      var nx = -(pb.pt.dy - pa.pt.dy);
-      var ny = pb.pt.dx - pa.pt.dx;
+      final (pt, f) = project(th);
+      final pa = project(th - eps).$1, pb = project(th + eps).$1;
+      var nx = -(pb.dy - pa.dy), ny = pb.dx - pa.dx;
       final len = math.max(math.sqrt(nx * nx + ny * ny), 1e-9);
       nx /= len;
       ny /= len;
-      final hw = width(p.f) / 2;
-      outer.add(Offset(p.pt.dx + nx * hw, p.pt.dy + ny * hw));
-      inner.add(Offset(p.pt.dx - nx * hw, p.pt.dy - ny * hw));
+      final hw = width(f) / 2;
+      outer.add(Offset(pt.dx + nx * hw, pt.dy + ny * hw));
+      inner.add(Offset(pt.dx - nx * hw, pt.dy - ny * hw));
     }
-    final path = Path()..moveTo(outer.first.dx, outer.first.dy);
-    for (var i = 1; i < outer.length; i++) {
-      path.lineTo(outer[i].dx, outer[i].dy);
-    }
-    for (var i = inner.length - 1; i >= 0; i--) {
-      path.lineTo(inner[i].dx, inner[i].dy);
-    }
-    path.close();
-    return path;
+    return Path()..addPolygon([...outer, ...inner.reversed], true);
   }
 
-  @override
-  bool shouldRepaint(_OrbitPainter oldDelegate) =>
-      oldDelegate.args.time != args.time ||
-      oldDelegate.args.lineIndex != args.lineIndex ||
-      oldDelegate.args.canvas != args.canvas ||
-      oldDelegate.args.preview != args.preview ||
-      oldDelegate.args.settings != args.settings ||
-      oldDelegate.args.colors != args.colors ||
-      oldDelegate.args.albumBackground != args.albumBackground;
-}
-
-class _FlatWord {
-  _FlatWord(this.lineIndex, this.k, this.word, this.prevStart);
-  final int lineIndex;
-  final int k;
-  final LyricWord word;
-  final double? prevStart;
-}
-
-class _OrbitItem {
-  _OrbitItem({
-    required this.z,
-    required this.th,
-    required this.pt,
-    required this.f,
-    required this.word,
-    required this.vis,
-    required this.current,
-  });
-  final double z;
-  final double th;
-  final Offset pt;
-  final double f;
-  final _FlatWord word;
-  final double vis;
-  final bool current;
-}
-
-class _Projected {
-  const _Projected(this.pt, this.f);
-  final Offset pt;
-  final double f;
-}
-
-class _TextGlow {
-  const _TextGlow(this.text, this.origin, this.scale, this.alpha);
-  final String text;
-  final Offset origin;
-  final double scale;
-  final double alpha;
-}
-
-class _OrbitPalette {
-  _OrbitPalette(LyricColors colors, AlbumBackground? background) {
-    final hsv = HSVColor.fromColor(colors.highlight.color);
-    final neutral = hsv.saturation < 0.1;
-    sun = neutral ? const Color(0xFFFFCC8C) : HSVColor.fromAHSV(1, hsv.hue, hsv.saturation.clamp(0.55, 0.85), 1).toColor();
-    sunCore = blendColor(sun, Colors.white, 0.9);
-    sunLimb = HSVColor.fromAHSV(
-      1,
-      neutral ? 22 : hsv.hue,
-      (hsv.saturation.clamp(0.55, 0.85) * 1.12).clamp(0.0, 1.0),
-      0.76,
-    ).toColor();
-    corona = blendColor(sun, Colors.white, 0.22);
-    bloom = blendColor(sun, Colors.white, 0.35);
-    ring = blendColor(colors.text.color, sun, 0.28);
-    lit = colors.text.color;
-    unlit = colors.secondary.color;
-    accent = blendColor(colors.highlight.color, const Color(0xFFBFE0FF), 0.35);
-    dust = blendColor(background?.light.color ?? colors.highlight.color, sun, 0.35);
-    hue = neutral ? 0.09 : hsv.hue / 360.0;
-    sat = hsv.saturation;
-  }
-
-  late final Color sun;
-  late final Color sunCore;
-  late final Color sunLimb;
-  late final Color corona;
-  late final Color bloom;
-  late final Color ring;
-  late final Color lit;
-  late final Color unlit;
-  late final Color accent;
-  late final Color dust;
-  late final double hue;
-  late final double sat;
-
-  Color albedo(double a, double b) {
+  static RGBA _albedo(_Palette pal, double a, double b) {
     final comp = b < 0.22;
-    final h = (hue + (comp ? 0.5 + (a - 0.5) * 0.1 : (a - 0.5) * 0.18) + 2) % 1.0;
-    final s = sat < 0.1 ? 0.06 + 0.06 * b : 0.2 + 0.28 * b;
-    return HSVColor.fromAHSV(1, h * 360, s.clamp(0.0, 1.0), (0.72 + 0.24 * a).clamp(0.0, 1.0)).toColor();
+    final h = (pal.hue + (comp ? 0.5 + (a - 0.5) * 0.1 : (a - 0.5) * 0.18) + 2) % 1;
+    final s = pal.sat < 0.1 ? 0.06 + 0.06 * b : 0.2 + 0.28 * b;
+    return rgbaHsv(h, s, 0.72 + 0.24 * a);
   }
+
+  static void _drawWorld(Canvas canvas, _Item it, EffectLayout p, _Palette pal, double sinE, double cosE, double t, _Project project, double fFront,
+      double fBack, double detail, List<_Glow> glows) {
+    final fs = p.fontSize, u = p.unit;
+    final near = clamp01((it.f - fBack) / (fFront - fBack));
+    final (h1, h2, h3) = hash3(it.line.index, it.k, 31, p.seed);
+    final pr = math.max(1.25, fs * 0.135 * it.f * (0.8 + 0.45 * h1));
+    final body = _albedo(pal, h2, h3);
+    final pt = it.pt, vis = it.vis;
+    final ringW = math.max(0.55, 0.72 * u);
+    const white = RGBA(1, 1, 1), black = RGBA(0, 0, 0);
+
+    final tailAngle = it.th - (near > 0.55 ? 0.72 : 0.52);
+    final tail = project(tailAngle).$1;
+    final trailPath = _ribbon(tailAngle, it.th, 14, project, (f) => ringW * 1.85 * f);
+    final trailColor = body.mix(white, 0.55);
+    canvas.drawPath(
+        trailPath, Paint()..shader = ui.Gradient.linear(tail, pt, [trailColor.alpha(0).color, trailColor.alpha(0.62 * vis * (0.35 + 0.65 * near)).color]));
+    if (near > 0.45 && detail > 0.6) {
+      canvas.drawPath(
+          trailPath,
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(0.8, pr * 0.24))
+            ..shader = ui.Gradient.linear(tail, pt, [trailColor.alpha(0).color, trailColor.alpha(0.22 * vis * near).color]));
+    }
+    if (near > 0.3 && detail > 0.55) {
+      final sw = pr * 3.4, sh = math.max(1.0, pr * 0.62);
+      canvas.drawOval(
+          Rect.fromCenter(center: pt, width: sw, height: sh),
+          Paint()..shader = ui.Gradient.radial(pt, math.max(sw, sh) / 2, [RGBA(0, 0, 0, 0.42 * vis * near).color, const RGBA(0, 0, 0, 0).color]));
+    }
+    final moonActive = near > 0.35 && pr > 4.5 && h2 > 0.48 && detail > 0.55;
+    final moonPhase = t * (0.55 + 0.45 * h1) + h3 * 6.283;
+    final moonRadius = pr * (1.9 + 0.35 * h2);
+    final moonPt = Offset(pt.dx + math.cos(moonPhase) * moonRadius, pt.dy + math.sin(moonPhase) * moonRadius * math.max(0.28, sinE * 1.2) - pr * 0.25);
+    final moonR = math.max(0.65, pr * 0.17);
+    void drawMoon() {
+      canvas.drawCircle(moonPt, moonR, Paint()..color = body.mix(white, 0.55).alpha(0.86 * vis).color);
+      canvas.drawCircle(Offset(moonPt.dx - moonR * 0.25, moonPt.dy - moonR * 0.3), moonR * 0.45, Paint()..color = RGBA(1, 1, 1, 0.42 * vis).color);
+    }
+
+    if (moonActive && math.sin(moonPhase) < 0) drawMoon();
+
+    final lx = -math.cos(it.th), ly = math.sin(it.th) * sinE, lz = -math.sin(it.th) * cosE;
+    final dx = lx, dy = -ly;
+    final dl = math.sqrt(dx * dx + dy * dy);
+    final c = lz;
+    canvas.drawCircle(pt, pr, Paint()..color = RGBA(body.r * 0.055 + 0.012, body.g * 0.055 + 0.018, body.b * 0.055 + 0.032, vis).color);
+    canvas.drawCircle(pt, pr, macStroke(body.mix(white, 0.15).alpha(0.16 * vis).color, math.max(0.4, pr * 0.06)));
+    if (dl > 1e-3) {
+      final ux = dx / dl, uy = dy / dl, vx = -uy, vy = ux;
+      final pts = <Offset>[];
+      final n = pr > 6 ? 20 : 12;
+      for (var i = 0; i <= n; i++) {
+        final al = -math.pi / 2 + math.pi * i / n;
+        pts.add(Offset(pt.dx + pr * (math.cos(al) * ux + math.sin(al) * vx), pt.dy + pr * (math.cos(al) * uy + math.sin(al) * vy)));
+      }
+      for (var i = 0; i <= n; i++) {
+        final be = math.pi / 2 - math.pi * i / n;
+        pts.add(Offset(pt.dx + pr * (-c * math.cos(be) * ux + math.sin(be) * vx), pt.dy + pr * (-c * math.cos(be) * uy + math.sin(be) * vy)));
+      }
+      final sub = Offset(pt.dx + pr * dx, pt.dy + pr * dy);
+      canvas.drawPath(
+          Path()..addPolygon(pts, true),
+          Paint()
+            ..shader = ui.Gradient.radial(sub, pr * 2, [
+              body.mix(white, 0.24).alpha(vis).color,
+              body.alpha(vis).color,
+              body.mix(black, 0.42).alpha(vis).color,
+              body.mix(black, 0.84).alpha(vis).color,
+            ], const [0, 0.30, 0.68, 1]));
+      if (pr > 5.5 && detail > 0.6) {
+        for (var band = 0; band < 3; band++) {
+          final off = (band - 1) * pr * 0.28 + pr * 0.06 * math.sin(it.th * 2 + band);
+          final cloud = body.mix(white, band == 1 ? 0.38 : 0.20);
+          canvas.drawOval(Rect.fromLTWH(pt.dx - pr * 0.85, pt.dy + off - pr * 0.11, pr * 1.7, pr * 0.22),
+              Paint()..color = cloud.alpha((0.12 + 0.05 * band) * vis).color);
+        }
+      }
+      if (pr > 1.8) {
+        final atm = body.mix(const RGBA(0.75, 0.88, 1), 0.35).mix(white, 0.3);
+        final lw = math.max(0.5, pr * 0.15);
+        canvas.drawCircle(
+            pt,
+            pr - lw * 0.4,
+            macStroke(const Color(0xFFFFFFFF), lw)
+              ..shader = ui.Gradient.linear(Offset(pt.dx + ux * pr, pt.dy + uy * pr), Offset(pt.dx - ux * pr * 0.1, pt.dy - uy * pr * 0.1),
+                  [atm.alpha(0.92 * vis).color, atm.alpha(0).color]));
+        final back = clamp01((-c - 0.35) / 0.65);
+        if (back > 0.01) canvas.drawCircle(pt, pr + lw * 0.25, macStroke(atm.alpha(0.34 * back * back * vis).color, lw * 0.8));
+      }
+      final hx = lx, hy = ly, hz = lz + 1;
+      final hl = math.max(math.sqrt(hx * hx + hy * hy + hz * hz), 1e-6);
+      final spec = math.pow((1 + c) / 2, 1.5).toDouble();
+      if (pr > 3 && spec > 0.02) {
+        final sp = Offset(pt.dx + pr * 0.8 * hx / hl, pt.dy - pr * 0.8 * hy / hl);
+        final sr = math.max(0.8, pr * 0.25);
+        canvas.drawCircle(sp, sr, Paint()..shader = ui.Gradient.radial(sp, sr, [RGBA(1, 1, 1, 0.68 * spec * vis).color, const RGBA(1, 1, 1, 0).color]));
+      }
+    } else if (c > 0) {
+      canvas.drawCircle(pt, pr, Paint()..color = body.alpha(vis).color);
+    }
+
+    if (h3 > 0.72 && near > 0.28 && pr > 4.2 && detail > 0.55) {
+      final tilt = -0.42 + h1 * 0.84;
+      final rc = body.mix(white, 0.45);
+      canvas.save();
+      canvas.translate(pt.dx, pt.dy);
+      canvas.rotate(tilt);
+      final ringRect = Rect.fromCenter(center: Offset.zero, width: pr * 3.8, height: pr * 1.24);
+      canvas.drawOval(ringRect, macStroke(rc.alpha(0.48 * vis).color, math.max(0.5, pr * 0.12))..blendMode = BlendMode.plus);
+      canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: pr * 3.8 - pr * 0.48, height: pr * 1.24 - pr * 0.32), macStroke(rc.alpha(0.24 * vis).color, math.max(0.35, pr * 0.07))..blendMode = BlendMode.plus);
+      canvas.restore();
+    }
+    if (moonActive && math.sin(moonPhase) >= 0) drawMoon();
+
+    // The word label.
+    final w = it.w;
+    if (w.letters.isEmpty) return;
+    final visW = w.letters.last.x1;
+    final sz = (0.50 + 0.62 * math.pow(near, 0.82)) * (it.current ? 1.12 : 0.94);
+    final alpha = (0.14 + 0.86 * math.pow(near, 1.32)) * vis * (it.current ? 1.0 : 0.82);
+    if (alpha <= 0.015) return;
+    final labelY = math.min(p.H - fs * 0.68, math.max(fs * 0.62, pt.dy - pr - fs * sz * 0.68));
+    final lc = Offset(pt.dx, labelY);
+    final age = t - w.start;
+    final dur = math.max(w.end - w.start, 0.1);
+    final glow = Attack.light(age) * (1 - smoothstep(w.end, w.end + glowOut, t)) * vis;
+    if (near > 0.3) {
+      final a0 = Offset(pt.dx, pt.dy - pr - 2), a1 = Offset(lc.dx, lc.dy + fs * sz * 0.42);
+      canvas.drawLine(
+          a0,
+          a1,
+          macStroke(const Color(0xFFFFFFFF), math.max(0.45, 0.6 * u))
+            ..shader = ui.Gradient.linear(pt, lc, [pal.lit.alpha(0.32 * vis * near).color, pal.lit.alpha(0).color]));
+    }
+    if (near > 0.45) {
+      final srX = math.max(visW * sz * 1.05, fs * 2.2), srY = fs * sz * 1.25;
+      canvas.save();
+      canvas.translate(lc.dx, lc.dy);
+      canvas.scale(srX, srY);
+      canvas.drawCircle(
+          Offset.zero,
+          1,
+          Paint()
+            ..shader = ui.Gradient.radial(Offset.zero, 1, [
+              RGBA(0.01, 0.01, 0.03, 0.34 * near * alpha).color,
+              RGBA(0.01, 0.01, 0.03, 0.14 * near * alpha).color,
+              const RGBA(0.01, 0.01, 0.03, 0).color,
+            ], const [0, 0.45, 1]));
+      canvas.restore();
+    }
+    canvas.save();
+    canvas.translate(lc.dx, lc.dy);
+    canvas.scale(sz);
+    canvas.translate(-visW / 2, 0);
+    final shadowOffset = math.max(0.8, fs * 0.042 * sz) / sz;
+    p.drawWord(canvas, w.text, Offset(0, shadowOffset), _q(RGBA(0, 0, 0, 0.65 * alpha).color));
+    if (near > 0.55) {
+      final stroke = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = math.max(0.7, fs * 0.030 * sz) / sz
+        ..color = _q(RGBA(0.01, 0.01, 0.03, 0.50 * alpha).color);
+      MacText.drawWith(canvas, w.text, p.font, stroke, 'orbs|${stroke.color.toARGB32()}|${stroke.strokeWidth.toStringAsFixed(2)}', Offset.zero,
+          anchor: MacAnchor.leading);
+    }
+    if (age <= 0) {
+      p.drawWord(canvas, w.text, Offset.zero, _q(pal.unlit.alpha(alpha).color));
+    } else if (t > w.end + 0.25) {
+      p.drawWord(canvas, w.text, Offset.zero, _q(pal.lit.alpha(alpha).color));
+      if (glow > 0.004) glows.add(_Glow(w.text, Offset.zero, lc, sz, visW, glow));
+    } else {
+      for (final l in w.letters) {
+        final onset = w.start + dur * 0.88 * (l.x0 / math.max(visW, 1));
+        final lv = Attack.light(t - onset, tau: 0.03);
+        p.drawLetter(canvas, l, Offset.zero, _q(pal.unlit.mix(pal.lit, lv).alpha(alpha).color));
+        if (lv * glow > 0.004) glows.add(_Glow(l.text, Offset(l.x0, 0), lc, sz, visW, lv * glow));
+      }
+    }
+    canvas.restore();
+  }
+
+  static void _drawSun(Canvas canvas, Offset c, double R, _Palette pal, double pulse, double t, int seed, bool reduce) {
+    final pk = pulse.clamp(0.0, 1.4);
+    final live = 1 + 0.16 * pk;
+    final core = pal.sunCore, warm = pal.sun, limb = pal.sunLimb;
+    final haloR = R * 9.0;
+    final edgeFall = math.pow(R / haloR, 2.4).toDouble();
+    final hc = <Color>[], hs = <double>[];
+    for (var i = 0; i <= 20; i++) {
+      final x = i / 20;
+      final q = math.max(R / math.max(x * haloR, R), R / haloR);
+      final f = math.max(0.0, (math.pow(q, 2.4) - edgeFall) / math.max(1 - edgeFall, 1e-5));
+      hc.add(warm.alpha(0.20 * live * f).color);
+      hs.add(x);
+    }
+    canvas.drawCircle(c, haloR, Paint()
+      ..blendMode = BlendMode.plus
+      ..shader = ui.Gradient.radial(c, haloR, hc, hs));
+    final bloomR = R * 3.2;
+    canvas.drawCircle(
+        c,
+        bloomR,
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..shader = ui.Gradient.radial(c, bloomR, [core.alpha(0.52 * live).color, warm.alpha(0.30 * live).color, warm.alpha(0.09 * live).color, warm.alpha(0).color],
+              const [0, 0.34, 0.68, 1]));
+    if (!reduce && R > 6) {
+      for (var i = 0; i < 4; i++) {
+        final (a, b, s) = hash3(i, 19, 7, seed);
+        final start = t * (0.08 + 0.05 * a) + b * 6.283;
+        final span = 0.5 + 0.5 * s;
+        final rr = R * (1.05 + 0.07 * b);
+        final col = pal.corona.mix(limb, 0.35).alpha(0.20 + 0.10 * pk);
+        canvas.drawArc(
+            Rect.fromCircle(center: c, radius: rr),
+            start,
+            span,
+            false,
+            macStroke(col.color, math.max(0.8, R * 0.07), cap: StrokeCap.round)
+              ..blendMode = BlendMode.plus
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(0.8, R * 0.22)));
+      }
+    }
+    if (!reduce && R > 5) {
+      for (var i = 0; i < 10; i++) {
+        final (a, b, c3) = hash3(i, 5, 29, seed);
+        final angle = i / 10 * 2 * math.pi + t * 0.028 + (a - 0.5) * 0.24;
+        final long = i.isEven;
+        final length = R * ((long ? 4.2 : 2.6) + (b - 0.5) * 1.1 + 0.45 * pk);
+        final base = R * 1.04;
+        final spread = 0.035 + 0.02 * c3;
+        Offset polar(double r, double da) => Offset(c.dx + math.cos(angle + da) * r, c.dy + math.sin(angle + da) * r);
+        final p0 = polar(base, -spread), q1 = polar(base + (length - base) * 0.42, -spread * 0.55), tip = polar(length, 0);
+        final q2 = polar(base + (length - base) * 0.42, spread * 0.55), p1 = polar(base, spread);
+        final ray = Path()
+          ..moveTo(p0.dx, p0.dy)
+          ..quadraticBezierTo(q1.dx, q1.dy, tip.dx, tip.dy)
+          ..quadraticBezierTo(q2.dx, q2.dy, p1.dx, p1.dy)
+          ..close();
+        final rayAlpha = (0.16 + 0.07 * pk) * (long ? 1.0 : 0.72);
+        canvas.drawPath(ray, Paint()
+          ..blendMode = BlendMode.plus
+          ..shader = ui.Gradient.linear(c, tip, [core.alpha(rayAlpha).color, warm.alpha(0).color]));
+      }
+    }
+    final discR = R * 1.07;
+    canvas.drawCircle(
+        c,
+        discR,
+        Paint()
+          ..shader = ui.Gradient.radial(c, discR, [
+            core.color,
+            core.mix(warm, 0.35).color,
+            warm.mix(limb, 0.20).color,
+            warm.mix(limb, 0.62).color,
+            limb.color,
+            limb.alpha(0.65).color,
+            limb.alpha(0).color,
+          ], const [0, 0.22, 0.46, 0.72, 0.86, 0.93, 1]));
+    if (R >= 8) {
+      final cells = Path();
+      final n = math.min(110, (R * R * 0.10).floor());
+      for (var i = 0; i < n; i++) {
+        final (a, b, s) = hash3(i, 3, 17, seed);
+        final rr = 0.82 * math.sqrt(a), ang = b * 2 * math.pi;
+        final mu = math.sqrt(1 - rr * rr);
+        final sz = R * 0.06 * (0.6 + 0.8 * s);
+        final m = Matrix4.translationValues(c.dx + R * rr * math.cos(ang), c.dy + R * rr * math.sin(ang), 0)
+          ..rotateZ(ang)
+          ..scaleByDouble(math.max(mu, 0.3), 1, 1, 1);
+        cells.addPath(Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: sz)), Offset.zero, matrix4: m.storage);
+      }
+      canvas.drawPath(cells, Paint()..color = limb.mix(const RGBA(0, 0, 0), 0.15).alpha(0.09).color);
+    }
+    canvas.drawCircle(c, R * 0.72, Paint()
+      ..blendMode = BlendMode.plus
+      ..shader = ui.Gradient.radial(c, R * 0.72, [core.alpha(0.26 * live).color, core.alpha(0).color]));
+  }
+
+  static void _drawNebula(Canvas canvas, EffectLayout p, _Palette pal, double detail, Size size) {
+    final W = p.W, H = p.H;
+    final spots = [(0.18, 0.22, pal.dust, 0.18), (0.82, 0.28, pal.accent, 0.15), (0.50, 0.85, pal.sun, 0.10), (0.10, 0.78, pal.dust, 0.09)];
+    for (var i = 0; i < spots.length; i++) {
+      if (!(detail > 0.4 || i < 2)) continue;
+      final s = spots[i];
+      final c = Offset(W * s.$1 + math.sin(i * 2.1) * W * 0.03, H * s.$2 + math.cos(i * 1.7) * H * 0.02);
+      final radius = math.max(W, H) * (0.42 + 0.12 * (i % 2));
+      final a = s.$4 * detail;
+      canvas.drawCircle(c, radius, Paint()..shader = ui.Gradient.radial(c, radius, [s.$3.alpha(a).color, s.$3.alpha(a * 0.42).color, s.$3.alpha(0).color], const [0, 0.42, 1]));
+    }
+    if (detail > 0.6) {
+      final sigma = math.max(8.0, math.min(W, H) * 0.035);
+      canvas.saveLayer(Offset.zero & size, Paint()
+        ..blendMode = BlendMode.plus
+        ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma));
+      for (var i = 0; i < 3; i++) {
+        final (a, b, c) = hash3(i, 23, 9, p.seed);
+        final y0 = H * (0.2 + 0.6 * a);
+        final lane = Path()
+          ..moveTo(-W * 0.1, y0)
+          ..cubicTo(W * 0.3, y0 - H * (0.1 + 0.15 * c), W * 0.65, y0 + H * (0.08 + 0.12 * b), W * 1.1, y0 + H * (b - 0.5) * 0.3);
+        canvas.drawPath(lane, macStroke(pal.dust.alpha(0.055 * detail).color, math.max(2, 16 * (0.5 + c)), cap: StrokeCap.round));
+      }
+      canvas.restore();
+    }
+  }
+
+  static void _drawStars(Canvas canvas, EffectLayout p, Offset sunC, double R, double t, double detail, double strength) {
+    final n = (math.min(320, (p.W * p.H / 5200).floor()) * detail).floor();
+    if (n <= 4) return;
+    final paths = [Path(), Path(), Path()];
+    final glints = <(Offset, double, int)>[];
+    final cx = p.W / 2;
+    final m = math.max(p.unit, 0.7);
+    for (var i = 0; i < n; i++) {
+      final (a, b, c) = hash3(i, 7, 91, p.seed);
+      final (d, e, f) = hash3(i, 8, 91, p.seed);
+      final x = a * p.W, y = b * p.H;
+      final nx = (x - cx) / (p.W * 0.5), ny = (y - sunC.dy) / (p.H * 0.5);
+      final edge = 1 - smoothstep(0.5, 0.98, math.sqrt(nx * nx + ny * ny));
+      final ds = math.sqrt((x - sunC.dx) * (x - sunC.dx) + (y - sunC.dy) * (y - sunC.dy));
+      final fade = edge * smoothstep(R * 2.5, R * 6.5, ds);
+      if (d >= fade) continue;
+      final mag = c * c * c;
+      final twinkle = 0.55 + 0.45 * math.pow(math.max(0.0, math.sin(t * (0.35 + 0.75 * f) + a * 6.283 + b * 2.3)), 5);
+      final k = mag > 0.42 ? 2 : (mag > 0.1 ? 1 : 0);
+      final r = (0.38 + 0.55 * mag + 0.10 * e) * m;
+      paths[k].addOval(Rect.fromCircle(center: Offset(x, y), radius: r * (0.72 + 0.28 * twinkle)));
+      if (mag > 0.52 && twinkle > 0.52 && detail > 0.5) glints.add((Offset(x, y), r, k));
+    }
+    const tint = [RGBA(0.80, 0.86, 1), RGBA(0.92, 0.95, 1), RGBA(1, 0.97, 0.92)];
+    const alpha = [0.20, 0.38, 0.72];
+    for (var k = 0; k < 3; k++) {
+      canvas.drawPath(paths[k], Paint()..color = tint[k].alpha(alpha[k] * strength).color);
+    }
+    for (final (pt, r, k) in glints) {
+      final arm = math.max(1.5, r * 5.5);
+      final g = Path()
+        ..moveTo(pt.dx - arm, pt.dy)
+        ..lineTo(pt.dx + arm, pt.dy)
+        ..moveTo(pt.dx, pt.dy - arm)
+        ..lineTo(pt.dx, pt.dy + arm);
+      canvas.drawPath(g, macStroke(tint[k].alpha(0.42 * strength).color, math.max(0.45, r * 0.5), cap: StrokeCap.round)..blendMode = BlendMode.plus);
+      canvas.drawCircle(pt, r * 0.55, Paint()
+        ..blendMode = BlendMode.plus
+        ..color = RGBA(1, 1, 1, 0.55 * strength).color);
+    }
+  }
+
+  static void _drawOrbitDust(Canvas canvas, EffectLayout p, _Project project, _Palette pal, double ringA, double t, double detail) {
+    final count = (76 * detail).floor();
+    if (count <= 4 || ringA <= 0.003) return;
+    final motes = [Path(), Path()];
+    for (var i = 0; i < count; i++) {
+      final (a, b, c) = hash3(i, 12, 47, p.seed);
+      final (pt, f) = project(a * 2 * math.pi);
+      final alpha = ringA * (0.14 + 0.46 * c * c) * (0.5 + 0.5 * math.sin(t * (0.3 + c) + b * 6.283));
+      if (alpha <= 0.02) continue;
+      final r = (0.45 + 1.1 * c * c) * math.max(p.unit, 0.65) * f;
+      motes[c > 0.62 ? 1 : 0].addOval(Rect.fromCircle(center: pt, radius: r));
+    }
+    canvas.drawPath(motes[0], Paint()..color = pal.dust.alpha(0.22 * ringA).color);
+    canvas.drawPath(motes[1], Paint()..color = pal.lit.alpha(0.50 * ringA).color);
+  }
+
+  static void _drawForegroundDust(Canvas canvas, EffectLayout p, _Palette pal, double t, double detail, bool reduce) {
+    if (detail <= 0.56 || reduce) return;
+    final count = (14 * detail).floor();
+    for (var i = 0; i < count; i++) {
+      final (a, b, c) = hash3(i, 31, 13, p.seed);
+      final x = (a * p.W + t * (2 + 3 * b) * math.max(p.unit, 0.5)).remainder(math.max(p.W, 1));
+      final y = (b * p.H - t * (1.5 + 2.5 * c) * math.max(p.unit, 0.5)).remainder(math.max(p.H, 1));
+      final pt = Offset(x < 0 ? x + p.W : x, y < 0 ? y + p.H : y);
+      final r = math.max(1.2, (2.2 + 4.5 * c * c) * math.max(p.unit, 0.8));
+      final col = pal.dust.mix(pal.lit, a > 0.5 ? 0.45 : 0.15);
+      canvas.drawCircle(pt, r, Paint()
+        ..blendMode = BlendMode.plus
+        ..shader = ui.Gradient.radial(pt, r, [col.alpha(0.16 * c).color, col.alpha(0).color]));
+    }
+  }
+}
+
+class _Palette {
+  factory _Palette(MacEnv env) {
+    final h = env.colors.highlight;
+    final mx = math.max(h.r, math.max(h.g, h.b)), mn = math.min(h.r, math.min(h.g, h.b)), d = mx - mn;
+    var hh = 0.0;
+    if (d > 0) {
+      if (mx == h.r) {
+        hh = (h.g - h.b) / d;
+      } else if (mx == h.g) {
+        hh = (h.b - h.r) / d + 2;
+      } else {
+        hh = (h.r - h.g) / d + 4;
+      }
+      hh /= 6;
+      if (hh < 0) hh += 1;
+    }
+    final ss = mx == 0 ? 0.0 : d / mx;
+    final star = ss < 0.1 ? const RGBA(1, 0.80, 0.55) : rgbaHsv(hh, ss.clamp(0.55, 0.85), 1);
+    const white = RGBA(1, 1, 1);
+    return _Palette._(
+      sun: star,
+      sunCore: star.mix(white, 0.82),
+      sunLimb: rgbaHsv(ss < 0.1 ? 0.06 : hh, math.min(1, ss.clamp(0.55, 0.85) * 1.12), 0.76),
+      corona: star.mix(white, 0.22),
+      bloom: star.mix(white, 0.35),
+      ring: env.colors.text.mix(star, 0.28),
+      lit: env.colors.text,
+      unlit: env.colors.secondary,
+      accent: env.colors.highlight.mix(const RGBA(0.75, 0.88, 1), 0.35),
+      dust: (env.album?.light ?? env.colors.highlight).mix(star, 0.35),
+      hue: ss < 0.1 ? 0.09 : hh,
+      sat: ss,
+    );
+  }
+  const _Palette._(
+      {required this.sun,
+      required this.sunCore,
+      required this.sunLimb,
+      required this.corona,
+      required this.bloom,
+      required this.ring,
+      required this.lit,
+      required this.unlit,
+      required this.accent,
+      required this.dust,
+      required this.hue,
+      required this.sat});
+  final RGBA sun, sunCore, sunLimb, corona, bloom, ring, lit, unlit, accent, dust;
+  final double hue, sat;
 }
