@@ -100,7 +100,7 @@ class _Cut {
 _MosaicPrepared _prepareMosaic(EffectStageArgs args, double dpr) {
   final W = math.max(args.canvas.width, 1.0), H = math.max(args.canvas.height, 1.0);
   final lowPower = args.preview;
-  final fs = macEffectFontSize(90, args.canvas, preview: args.preview, sizeScale: args.settings.textScale);
+  final fs = macEffectFontSize(90, args.canvas, preview: !args.fullScreen, sizeScale: args.settings.textScale);
   final font = macLyricFont(fs, args.settings.font.family);
   final layout = buildGlyphLayout(args.lyrics, font, maxRow: W * 0.81, lineSpacing: 1.24);
   final score = MaterialScore.build(args.lyrics, layout, args.canvas);

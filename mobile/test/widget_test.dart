@@ -78,6 +78,13 @@ LyricController _controller(AppSettings settings, {LyricsApi? api}) {
   return controller;
 }
 
+Future<void> _pumpDesktop(WidgetTester tester, Widget app) async {
+  await tester.binding.setSurfaceSize(const Size(1180, 780));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(app);
+  await tester.pump();
+}
+
 Future<void> _pumpPhone(WidgetTester tester, Widget app) async {
   await tester.binding.setSurfaceSize(const Size(412, 915));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -91,55 +98,61 @@ Future<void> _unmount(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('live screen reveals words, plays the demo and switches palettes', (tester) async {
-    final settings = AppSettings.memory()..setPreviewAnimations(false);
+  AppSettings windowSettings() {
+    final settings = AppSettings.memory()
+      ..setPreviewAnimations(false)
+      ..setReduceMotion(true)
+      ..setOnboarded(true);
     addTearDown(settings.dispose);
+    return settings;
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<void> openPanel(WidgetTester tester, String name) async {
+    await tester.ensureVisible(find.byKey(Key('panel-$name')));
+    await tester.pump();
+    await tester.tap(find.byKey(Key('panel-$name')));
+    await settle(tester);
+  }
+
+  Future<void> flip(WidgetTester tester, String key) async {
+    await tester.tap(find.descendant(of: find.byKey(Key(key)), matching: find.byType(Switch)));
+    await tester.pump();
+  }
+
+  testWidgets('the window browses styles, selects and pins them, as on the Mac', (tester) async {
+    final settings = windowSettings();
     final controller = _controller(settings);
-    await _pumpPhone(tester, LyricScreenApp(settings: settings, controller: controller));
+    await _pumpDesktop(tester, LyricScreenApp(settings: settings, controller: controller));
 
-    expect(find.text('Midnight Navy'), findsWidgets);
-    expect(find.byKey(const Key('live-stage')), findsOneWidget);
+    expect(find.byKey(const Key('window-stage')), findsOneWidget);
+    expect(find.text('All styles'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('browsing-title'))).data, settings.style.title);
 
-    controller.setTimeForTest(4.95);
-    await tester.pump();
-    final activeFinder = find.byKey(const Key('live-word-1-1-active'));
-    expect(activeFinder, findsOneWidget);
-    expect(tester.widget<Text>(activeFinder).data, 'how');
-    final active = tester.widget<Text>(activeFinder);
-    final unlit = tester.widget<Text>(find.byKey(const Key('live-word-1-2')));
-    expect(active.style?.color, isNotNull);
-    expect(active.style?.color, isNot(unlit.style?.color));
+    await tester.tap(find.byKey(const Key('style-tile-ship')));
+    await settle(tester);
+    expect(tester.widget<Text>(find.byKey(const Key('browsing-title'))).data, 'Ship');
+    expect(settings.style, isNot(StyleID.ship), reason: 'browsing does not select');
 
-    await tester.tap(find.byKey(const Key('play-button')));
+    await tester.tap(find.byKey(const Key('select-style')));
     await tester.pump();
-    expect(controller.playing, isTrue);
-    await tester.tap(find.byKey(const Key('play-button')));
-    await tester.pump();
-    expect(controller.playing, isFalse);
+    expect(settings.style, StyleID.ship);
+    expect(find.text('Selected'), findsWidgets);
 
-    await tester.tap(find.byKey(const Key('live-true-match')));
+    final pinned = settings.pinned.contains(StyleID.ship);
+    await tester.tap(find.byKey(const Key('pin-style')));
     await tester.pump();
-    expect(settings.colorMatch, ColorMatch.trueMatch);
-    await tester.tap(find.byKey(const Key('live-album-switch')));
-    await tester.pump();
-    expect(settings.matchAlbum, isFalse);
-
-    final demoChip = find.byKey(const Key('demo-track-demo-dark-olive'));
-    await tester.ensureVisible(demoChip);
-    await tester.pump();
-    await tester.tap(demoChip);
-    await tester.pump();
-    expect(controller.track.id, 'demo-dark-olive');
-    expect(find.text('Olive Hours'), findsWidgets);
+    expect(settings.pinned.contains(StyleID.ship), !pinned);
 
     await _unmount(tester);
   });
 
-  testWidgets('full screen lyrics: keys change style, play and leave, as on the Mac', (tester) async {
-    final settings = AppSettings.memory()
-      ..setPreviewAnimations(false)
-      ..setReduceMotion(true);
-    addTearDown(settings.dispose);
+  testWidgets('full screen lyrics: opens on the browsed style; keys change style, play and leave', (tester) async {
+    final settings = windowSettings();
     final controller = _controller(settings);
     final windowCalls = <MethodCall>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('lyricscreen/window'), (call) async {
@@ -147,22 +160,27 @@ void main() {
       return call.method == 'setFullScreen' ? call.arguments : null;
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('lyricscreen/window'), null));
-    await _pumpPhone(tester, LyricScreenApp(settings: settings, controller: controller));
+    settings.setFollowPlayers(false);
+    await _pumpDesktop(tester, LyricScreenApp(settings: settings, controller: controller));
 
-    expect(find.byKey(const Key('open-full-screen-button')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('style-tile-fisheye')));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('open-full-screen-button')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     expect(find.byType(FullScreenStage), findsOneWidget);
-    expect(find.byKey(const Key('exit-full-screen')), findsOneWidget);
+    String fsStyle() => tester.widget<Text>(find.byKey(const Key('full-screen-style'))).data!;
+    expect(fsStyle(), 'Fisheye');
 
-    final before = settings.style;
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
-    expect(settings.style, isNot(before));
+    expect(fsStyle(), StyleID.values[StyleID.values.indexOf(StyleID.fisheye) + 1].title);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump();
-    expect(settings.style, before);
+    expect(fsStyle(), 'Fisheye');
+
+    await tester.tap(find.byKey(const Key('use-style')));
+    await tester.pump();
+    expect(settings.style, StyleID.fisheye);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump();
@@ -181,159 +199,122 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(FullScreenStage), findsNothing);
-    expect(find.byKey(const Key('live-stage')), findsOneWidget);
-    expect(
-      windowCalls.where((c) => c.method == 'setFullScreen').map((c) => c.arguments),
-      [true, false],
-    );
+    expect(windowCalls.where((c) => c.method == 'setFullScreen').map((c) => c.arguments), [true, false]);
 
     await _unmount(tester);
   });
 
-  testWidgets('styles gallery and settings panels update settings', (tester) async {
+  testWidgets('panels change size, font, colors and performance', (tester) async {
+    final settings = windowSettings();
+    final controller = _controller(settings);
+    await _pumpDesktop(tester, LyricScreenApp(settings: settings, controller: controller));
+
+    await openPanel(tester, 'size');
+    expect(find.text('Text Size'), findsOneWidget);
+    await tester.drag(find.byKey(const Key('text-size-slider')), const Offset(60, 0));
+    await tester.pump();
+    expect(settings.textScale, greaterThan(1));
+    await tester.tap(find.text('Reset'));
+    await tester.pump();
+    expect(settings.textScale, 1);
+
+    await openPanel(tester, 'font');
+    await tester.tap(find.byKey(const Key('font-futura')));
+    await tester.pump();
+    expect(settings.font, LyricFontChoice.futura);
+
+    await openPanel(tester, 'colors');
+    await flip(tester, 'settings-match-album');
+    expect(settings.matchAlbum, isFalse);
+    await flip(tester, 'settings-match-album');
+    expect(settings.matchAlbum, isTrue);
+    await tester.tap(find.text('True B&W'));
+    await tester.pump();
+    expect(settings.colorMatch, ColorMatch.trueNeutrals);
+    await tester.ensureVisible(find.byTooltip('Pure Black (#000000)').first);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Pure Black (#000000)').first);
+    await tester.pump();
+    expect(settings.textColorHex, '#000000');
+    await tester.ensureVisible(find.text('Reset Colors'));
+    await tester.tap(find.text('Reset Colors'));
+    await tester.pump();
+    expect(settings.textColorHex, isNot('#000000'));
+
+    await openPanel(tester, 'screen');
+    await flip(tester, 'settings-keep-awake');
+    expect(settings.keepAwake, isFalse);
+
+    await openPanel(tester, 'performance');
+    await tester.tap(find.text(FrameRateLimit.values.last.title));
+    await tester.pump();
+    expect(settings.frameRateLimit, FrameRateLimit.values.last);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('Live Lyrics finds a song on LRCLIB and plays it full screen', (tester) async {
+    var attempts = 0;
+    final api = _FakeApi((uri) async {
+      if (uri.path == '/api/search') {
+        attempts++;
+        if (attempts == 1) throw const LyricsApiException('offline');
+        return ApiResponse(200, jsonEncode([
+          _record(id: 201, title: 'Search Song', artist: 'Fake Artist', hasWordSync: true, lyricsfile: _wordLyricsfile),
+        ]));
+      }
+      return const ApiResponse(404, null);
+    });
+    final settings = windowSettings();
+    final controller = _controller(settings, api: api);
+    await _pumpDesktop(tester, LyricScreenApp(settings: settings, controller: controller));
+
+    await openPanel(tester, 'lyrics');
+    await tester.enterText(find.byKey(const Key('search-field')), 'Search');
+    await tester.tap(find.byKey(const Key('search-submit')));
+    await settle(tester);
+    expect(find.textContaining('offline'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('search-submit')));
+    await settle(tester);
+    expect(find.text('Search Song'), findsOneWidget);
+    await tester.tap(find.text('Search Song'));
+    await settle(tester);
+    expect(controller.track.title, 'Search Song');
+    expect(controller.lyrics.timing, LyricTiming.word);
+    expect(find.byType(FullScreenStage), findsOneWidget);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('first launch walks through three steps, then the window', (tester) async {
     final settings = AppSettings.memory()
       ..setPreviewAnimations(false)
       ..setReduceMotion(true);
     addTearDown(settings.dispose);
     final controller = _controller(settings);
-    await _pumpPhone(tester, LyricScreenApp(settings: settings, controller: controller));
+    await _pumpDesktop(tester, LyricScreenApp(settings: settings, controller: controller));
 
-    await tester.tap(find.byKey(const Key('nav-styles')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('All (40)'), findsOneWidget);
-    expect(find.byKey(const Key('style-tile-ship')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('style-tile-ship')));
-    await tester.pump();
-    expect(settings.style, StyleID.ship);
-    expect(find.text('Ship'), findsWidgets);
-
-    await tester.tap(find.byKey(const Key('family-filter-kineticType')));
-    await tester.pump();
-    expect(find.byKey(const Key('style-tile-ship')), findsOneWidget);
-    expect(find.byKey(const Key('style-tile-aurora')), findsNothing);
-
-    await tester.tap(find.byKey(const Key('nav-settings')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Settings'), findsWidgets);
-
-    await tester.tap(find.byKey(const Key('settings-match-album')));
-    await tester.pump();
-    expect(settings.matchAlbum, isFalse);
-    await tester.tap(find.byKey(const Key('settings-match-album')));
-    await tester.pump();
-    expect(settings.matchAlbum, isTrue);
-
-    final paletteTile = find.byKey(const Key('settings-palette-trueMatch'));
-    await tester.scrollUntilVisible(
-      paletteTile,
-      160,
-      scrollable: find.descendant(of: find.byKey(const Key('settings-scroll')), matching: find.byType(Scrollable)),
-    );
-    await tester.ensureVisible(paletteTile);
-    await tester.pump();
-    await tester.tap(paletteTile);
-    await tester.pump();
-    expect(settings.colorMatch, ColorMatch.trueMatch);
-
-    final fontChip = find.byKey(const Key('settings-font-futura'));
-    await tester.scrollUntilVisible(
-      fontChip,
-      160,
-      scrollable: find.descendant(of: find.byKey(const Key('settings-scroll')), matching: find.byType(Scrollable)),
-    );
-    await tester.tap(fontChip);
-    await tester.pump();
-    expect(settings.font, LyricFontChoice.futura);
-
-    final swatch = find.byKey(const Key('settings-highlight-#BF5AF2'));
-    await tester.drag(find.byKey(const Key('settings-scroll')), const Offset(0, 900));
-    await tester.pump();
-    await tester.ensureVisible(swatch);
-    await tester.pump();
-    await tester.tap(swatch);
-    await tester.pump();
-    expect(settings.highlightColorHex, '#BF5AF2');
-
-    final reset = find.byKey(const Key('settings-reset-colors'));
-    await tester.ensureVisible(reset);
-    await tester.pump();
-    await tester.tap(reset);
-    await tester.pump();
-    expect(settings.highlightColorHex, '#FFD60A');
+    expect(find.text('Lyrics across your screen'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('onboarding-continue')));
+    await settle(tester);
+    expect(find.text('Connect your player'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('onboarding-continue')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('onboarding-done')));
+    await settle(tester);
+    expect(settings.onboarded, isTrue);
+    expect(find.text('Lyrics across your screen'), findsNothing);
 
     await _unmount(tester);
   });
 
-  testWidgets('search loads LRCLIB results and opens one on the live stage', (tester) async {
-    final api = _FakeApi((uri) async {
-      if (uri.path == '/api/search') {
-        expect(uri.queryParameters['q'], 'Search');
-        return ApiResponse(200, jsonEncode([
-          _record(id: 201, title: 'Search Song', artist: 'Fake Artist', hasWordSync: true, lyricsfile: _wordLyricsfile),
-          _record(id: 202, title: 'Quiet Track', artist: 'Fake Artist', instrumental: true, duration: 92),
-        ]));
-      }
-      return const ApiResponse(404, null);
-    });
-    final settings = AppSettings.memory()..setPreviewAnimations(false);
-    addTearDown(settings.dispose);
-    final controller = _controller(settings, api: api);
+  testWidgets('the window fits a phone', (tester) async {
+    final settings = windowSettings();
+    final controller = _controller(settings);
     await _pumpPhone(tester, LyricScreenApp(settings: settings, controller: controller));
-
-    await tester.tap(find.byKey(const Key('nav-search')));
-    await tester.pump();
-    await tester.enterText(find.byKey(const Key('search-field')), 'Search');
-    await tester.tap(find.byKey(const Key('search-submit')));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const Key('search-result-201')), findsOneWidget);
-    expect(find.byKey(const Key('search-result-202')), findsOneWidget);
-    expect(find.text('Search Song'), findsOneWidget);
-    expect(find.text('Word sync'), findsOneWidget);
-    expect(find.text('Instrumental'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('search-result-201')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(controller.track.title, 'Search Song');
-    expect(controller.lyrics.timing, LyricTiming.word);
-    expect(find.byKey(const Key('live-stage')), findsOneWidget);
-    expect(find.text('Search Song'), findsWidgets);
-
-    await _unmount(tester);
-  });
-
-  testWidgets('search shows an error and retries cleanly', (tester) async {
-    var attempts = 0;
-    final api = _FakeApi((uri) async {
-      attempts++;
-      if (attempts == 1) throw const LyricsApiException('offline');
-      return ApiResponse(200, jsonEncode([
-        _record(id: 301, title: 'Recovered Song', syncedLyrics: '[00:01.00]Hello there'),
-      ]));
-    });
-    final settings = AppSettings.memory()..setPreviewAnimations(false);
-    addTearDown(settings.dispose);
-    final controller = _controller(settings, api: api);
-    await _pumpPhone(tester, LyricScreenApp(settings: settings, controller: controller));
-
-    await tester.tap(find.byKey(const Key('nav-search')));
-    await tester.pump();
-    await tester.enterText(find.byKey(const Key('search-field')), 'Lost');
-    await tester.tap(find.byKey(const Key('search-submit')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('search-error')), findsOneWidget);
-    expect(find.textContaining('offline'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('search-retry')));
-    await tester.pumpAndSettle();
-    expect(attempts, 2);
-    expect(find.byKey(const Key('search-result-301')), findsOneWidget);
-    expect(find.byKey(const Key('search-error')), findsNothing);
-
+    expect(find.byKey(const Key('window-stage')), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await _unmount(tester);
   });
 
@@ -368,46 +349,6 @@ void main() {
       expect(tester.takeException(), isNull, reason: style.title);
     }
     await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('settings exposes True Whites & Blacks and pure black swatch', (tester) async {
-    final settings = AppSettings.memory()..setPreviewAnimations(false);
-    addTearDown(settings.dispose);
-    final controller = _controller(settings);
-    await _pumpPhone(tester, LyricScreenApp(settings: settings, controller: controller));
-
-    await tester.tap(find.byKey(const Key('nav-settings')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-
-    final neutralTile = find.byKey(const Key('settings-palette-trueNeutrals'));
-    await tester.scrollUntilVisible(
-      neutralTile,
-      160,
-      scrollable: find.descendant(of: find.byKey(const Key('settings-scroll')), matching: find.byType(Scrollable)),
-    );
-    await tester.ensureVisible(neutralTile);
-    await tester.pump();
-    await tester.tap(neutralTile);
-    await tester.pump();
-    expect(settings.colorMatch, ColorMatch.trueNeutrals);
-    expect(find.byKey(const Key('settings-palette-trueNeutrals')), findsOneWidget);
-
-    await tester.drag(find.byKey(const Key('settings-scroll')), const Offset(0, 1200));
-    await tester.pump();
-    final blackSwatch = find.byKey(const Key('settings-text-#000000'));
-    await tester.scrollUntilVisible(
-      blackSwatch,
-      120,
-      scrollable: find.descendant(of: find.byKey(const Key('settings-scroll')), matching: find.byType(Scrollable)),
-    );
-    await tester.ensureVisible(blackSwatch);
-    await tester.pump();
-    await tester.tap(blackSwatch);
-    await tester.pump();
-    expect(settings.textColorHex, '#000000');
-
-    await _unmount(tester);
   });
 
   testWidgets('settings persist to disk and reload', (tester) async {

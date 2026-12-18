@@ -18,6 +18,7 @@ class EffectStageArgs {
     required this.canvas,
     required this.settings,
     required this.preview,
+    this.fullScreen = false,
   });
 
   final Lyrics lyrics;
@@ -27,7 +28,12 @@ class EffectStageArgs {
   final AlbumBackground? albumBackground;
   final Size canvas;
   final AppSettings settings;
+  /// Tiles: the lighter rendering paths.
   final bool preview;
+
+  /// The Mac's full-screen surface (content scale capped); false is its preview surface (window
+  /// stage and tiles).
+  final bool fullScreen;
 
   LyricLine get line => lyrics.lines[lineIndex];
 }
