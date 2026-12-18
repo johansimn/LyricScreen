@@ -23,6 +23,8 @@ import 'styles/mac_kit.dart';
 import 'styles/branches_style.dart';
 import 'styles/codestyle_style.dart';
 import 'styles/fisheye_style.dart';
+import 'styles/fx_kit.dart';
+import 'styles/neon_style.dart';
 import 'styles/ship_style.dart';
 import 'styles/typeset_style.dart';
 import 'styles/visual_style.dart';
@@ -193,7 +195,7 @@ class LyricStage extends StatelessWidget {
         ),
       StyleID.aurora => AuroraStage(args: effectArgs),
       StyleID.ink => InkStage(args: effectArgs),
-      StyleID.neon => _neonBody(wordWidgets, typography, colors, canvas),
+      StyleID.neon => MacStyleStage<EffectLayout>(style: const NeonStyle(), args: effectArgs),
       StyleID.matrix => MatrixStage(args: effectArgs),
       StyleID.vinyl => _vinylBody(wordWidgets, typography, colors, canvas, time),
       StyleID.stardust => StardustStage(args: effectArgs),
@@ -678,26 +680,6 @@ class LyricStage extends StatelessWidget {
   }
 
   // MARK: Visualizers
-
-  Widget _neonBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas) {
-    final glow = colors.highlight.color;
-    return SizedBox(
-      width: math.min(canvas.width * 0.92, 760),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
-        decoration: BoxDecoration(
-          color: const Color(0x550A0710),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: glow.withValues(alpha: 0.42), width: 1.4),
-          boxShadow: [
-            BoxShadow(color: glow.withValues(alpha: 0.35), blurRadius: 30, spreadRadius: 1),
-            BoxShadow(color: colors.secondary.color.withValues(alpha: 0.22), blurRadius: 46, spreadRadius: 4),
-          ],
-        ),
-        child: _wordsWrap(wordWidgets, spacing: 8),
-      ),
-    );
-  }
 
   Widget _vinylBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas, double time) {
     return SizedBox(
