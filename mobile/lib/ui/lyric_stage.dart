@@ -28,6 +28,7 @@ import 'styles/neon_style.dart';
 import 'styles/halo_style.dart';
 import 'styles/prism_style.dart';
 import 'styles/rain_style.dart';
+import 'styles/scope_style.dart';
 import 'styles/vinyl_style.dart';
 import 'styles/ship_style.dart';
 import 'styles/typeset_style.dart';
@@ -206,7 +207,7 @@ class LyricStage extends StatelessWidget {
       StyleID.prism => MacStyleStage<EffectLayout>(style: const PrismStyle(), args: effectArgs),
       StyleID.rain => MacStyleStage<EffectLayout>(style: const RainStyle(), args: effectArgs),
       StyleID.orbit => OrbitStage(args: effectArgs),
-      StyleID.scope => _scopeBody(wordWidgets, typography, colors, canvas, time),
+      StyleID.scope => MacStyleStage<EffectLayout>(style: const ScopeStyle(), args: effectArgs),
       StyleID.liquidGlass => _liquidGlassBody(wordWidgets, typography, colors, canvas),
       StyleID.halo => MacStyleStage<EffectLayout>(style: const HaloStyle(), args: effectArgs),
       StyleID.spatial => _spatialBody(wordWidgets, typography, colors, canvas),
@@ -679,20 +680,6 @@ class LyricStage extends StatelessWidget {
 
   // MARK: Visualizers
 
-  Widget _scopeBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas, double time) {
-    return SizedBox(
-      width: math.min(canvas.width * 0.92, 760),
-      height: math.max(160, math.min(canvas.height * 0.68, 330)),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned.fill(child: CustomPaint(painter: _ScopePainter(color: colors.highlight.color, t: time, active: colors.secondary.color))),
-          _wordsWrap(wordWidgets, spacing: 8),
-        ],
-      ),
-    );
-  }
-
   Widget _liquidGlassBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas) {
     return SizedBox(
       width: math.min(canvas.width * 0.92, 720),
@@ -933,47 +920,3 @@ class _CityGridPainter extends CustomPainter {
   bool shouldRepaint(_CityGridPainter oldDelegate) => oldDelegate.color != color;
 }
 
-class _ScopePainter extends CustomPainter {
-  _ScopePainter({required this.color, required this.active, required this.t});
-  final Color color;
-  final Color active;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = color.withValues(alpha: 0.10)
-      ..strokeWidth = 1;
-    for (double y = 0; y < size.height; y += size.height / 6) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
-    for (double x = 0; x < size.width; x += size.width / 8) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
-    }
-    final wave = Path();
-    final mid = size.height / 2;
-    for (double x = 0; x <= size.width; x += 4) {
-      final p = x / size.width * math.pi * 2;
-      final y = mid +
-          math.sin(p * 5 + t * 2.3) * size.height * 0.16 +
-          math.sin(p * 13 - t * 3.1) * size.height * 0.05;
-      if (x == 0) {
-        wave.moveTo(x, y);
-      } else {
-        wave.lineTo(x, y);
-      }
-    }
-    canvas.drawPath(
-      wave,
-      Paint()
-        ..color = color.withValues(alpha: 0.7)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8
-        ..maskFilter = const MaskFilter.blur(BlurStyle.solid, 0.8),
-    );
-    final beamX = ((t * 0.35) % 1.0) * size.width;
-    canvas.drawLine(Offset(beamX, 0), Offset(beamX, size.height), Paint()..color = active.withValues(alpha: 0.28)..strokeWidth = 2);
-  }
-
-  @override
-  bool shouldRepaint(_ScopePainter oldDelegate) => oldDelegate.t != t;
-}
