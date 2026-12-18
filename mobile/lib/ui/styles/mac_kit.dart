@@ -560,18 +560,29 @@ abstract class MacStyle<P> {
 /// The Mac's frame driver (`StageClock`): it sleeps while a style is idle, and with Reduce Motion
 /// on it draws an animating style at the style's own rate, at most 60 fps; otherwise every
 /// display frame. [last] is the song time of the frame on screen.
-bool macFrameDue<P>(MacStyle<P> style, P p, MacEnv env, double last, double t) {
+bool macFrameDue<P>(MacStyle<P> style, P p, MacEnv env, double last, double t) =>
+    macDemandDue((at) => style.demand(p, at, env), env.reduceMotion, last, t);
+
+/// [macFrameDue] for a stage that is not a [MacStyle]: [demand] is its port of the Mac style's
+/// `demand(_:at:env:)`, asked at [last], the song time of the frame on screen.
+bool macDemandDue(FrameDemand Function(double t) demand, bool reduceMotion, double last, double t) {
   if (t < last) return true; // a seek or a loop
   if (t == last) return false;
-  switch (style.demand(p, last, env)) {
+  switch (demand(last)) {
     case FrameIdle(:final until):
       return until != null && t >= until;
     case FrameAnimating(:final fps):
-      if (!env.reduceMotion) return true;
+      if (!reduceMotion) return true;
       final rate = math.min(fps, 60.0);
       // A little slack so a 60 Hz display does not drop a frame to timer jitter.
       return rate <= 0 || t - last >= 1 / rate - 0.004;
   }
+}
+
+/// The song time of the frame on screen, shared by a stage's successive painters (kept in the
+/// stage's State, so each stage on screen has its own).
+class MacShownFrame {
+  double? t;
 }
 
 class _Prepared {
@@ -593,13 +604,8 @@ class MacStyleStage<P> extends StatefulWidget {
   State<MacStyleStage<P>> createState() => _MacStyleStageState<P>();
 }
 
-/// The song time of the frame on screen, shared by a stage's successive painters.
-class _Shown {
-  double? t;
-}
-
 class _MacStyleStageState<P> extends State<MacStyleStage<P>> {
-  final _shown = _Shown();
+  final _shown = MacShownFrame();
 
   MacStyle<P> get style => widget.style;
   EffectStageArgs get args => widget.args;
@@ -627,7 +633,7 @@ class _MacPainter<P> extends CustomPainter {
   final P prepared;
   final double t;
   final MacEnv env;
-  final _Shown shown;
+  final MacShownFrame shown;
 
   @override
   void paint(Canvas canvas, Size size) {

@@ -78,11 +78,12 @@ class _Typing {
 }
 
 class MessagesPrepared {
-  MessagesPrepared(this.bubbles, this.typing, this.palette, this.s, this.colX, this.colW, this.stampY, this.bottomY)
+  MessagesPrepared(this.bubbles, this.typing, this.schedule, this.palette, this.s, this.colX, this.colW, this.stampY, this.bottomY)
       : appears = [for (final b in bubbles) b.appear];
   final List<_Bubble> bubbles;
   final List<double> appears;
   final List<_Typing> typing;
+  final PhoneSchedule schedule;
   final _Palette palette;
   final double s, colX, colW, stampY, bottomY;
   double get threadTop => stampY + 14 * s;
@@ -136,6 +137,7 @@ class MessagesStyle extends MacStyle<MessagesPrepared> {
     var out = rng.unit() < 0.5;
     var runLeft = 1 + PhoneKit.umod(rng.next(), 3);
     final bubbles = <_Bubble>[];
+    final windows = <(double, double, double)>[];
     final n = tl.lines.length;
     for (var li = 0; li < n; li++) {
       final line = tl.lines[li];
@@ -167,7 +169,18 @@ class MessagesStyle extends MacStyle<MessagesPrepared> {
         SettledSteps(times: times, values: [for (var k = 1; k <= para.words.length; k++) para.grown(k).height], initial: first.height, duration: 0.26, ease: PhoneKit.glide),
         card,
       ));
+
+      // The thread scrolls and the bubble springs in: full rate. A new word springs in and the
+      // bubble grows around it (full rate), then only settles in scale (60).
+      windows.add((appear, appear + 0.75, 120));
+      if (card != null) windows.add((appear + 0.35, appear + 1.0, 60));
+      for (final w in para.words) {
+        windows.add((w.start - wordLead, w.start + 0.4, 120));
+        windows.add((w.start + 0.4, w.start + 0.7, 60));
+        windows.add((w.end, w.end + 0.32, 60)); // 1.1x settles back
+      }
     }
+    // Typing indicator: through the intro, and in any gap long enough to notice.
     final typing = <_Typing>[];
     for (var bi = 0; bi < bubbles.length; bi++) {
       final b = bubbles[bi];
@@ -175,11 +188,22 @@ class MessagesStyle extends MacStyle<MessagesPrepared> {
       final show = bi == 0 ? -1e9 : prevEnd + 0.4;
       if (b.appear - math.max(show, 0) < (bi == 0 ? 0.3 : 1.6)) continue;
       typing.add(_Typing(show, b.appear, b.out, bi));
+      if (env.reduceMotion) {
+        windows.add((show, show + 0.35, 30));
+        windows.add((b.appear, b.appear + 0.35, 30));
+      } else {
+        // The thread scrolls up to make room for the indicator (full rate), then its dots bob.
+        windows.add((math.max(show, -1), b.appear + 0.35, 30));
+        if (bi > 0) windows.add((show, show + 0.32, 120));
+      }
     }
     final stampY = env.topInset + math.max(16 * s, 10 * u);
     final bottomMargin = env.fullScreen ? math.max(14 * u, 74.0) : 14 * u;
-    return MessagesPrepared(bubbles, typing, _Palette(env.album), s, colX, colW, stampY, H - bottomMargin);
+    return MessagesPrepared(bubbles, typing, PhoneSchedule(windows), _Palette(env.album), s, colX, colW, stampY, H - bottomMargin);
   }
+
+  @override
+  FrameDemand demand(MessagesPrepared p, double t, MacEnv env) => p.schedule.demand(t);
 
   // MARK: Drawing
 

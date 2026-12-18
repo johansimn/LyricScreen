@@ -28,13 +28,14 @@ class _Pay {
 }
 
 class MoneyPrepared {
-  MoneyPrepared(this.pays, this.arrivals, this.balance0, this.accent, this.panelFill, this.cardFill, this.pending, this.s, this.panel, this.headerY, this.listTop,
-      this.listBottom, this.x, this.w);
+  MoneyPrepared(this.pays, this.arrivals, this.balance0, this.accent, this.panelFill, this.cardFill, this.pending, this.schedule, this.s, this.panel, this.headerY,
+      this.listTop, this.listBottom, this.x, this.w);
   final List<_Pay> pays;
   final List<double> arrivals;
   final double balance0;
   final RGBA accent, panelFill, cardFill;
   final List<(double, double)> pending;
+  final PhoneSchedule schedule;
   final double s;
   final Rect panel;
   final double headerY, listTop, listBottom, x, w;
@@ -93,6 +94,7 @@ class MoneyStyle extends MacStyle<MoneyPrepared> {
     final cardInk = album != null ? _cardFill.mix(album.shadow.mix(album.surface, 0.32).alpha(0.96), 0.8) : _cardFill;
     var lastName = -1;
     final pays = <_Pay>[];
+    final windows = <(double, double, double)>[];
     var prevArrive = -1e9;
     for (var li = 0; li < tl.lines.length; li++) {
       final line = tl.lines[li];
@@ -129,13 +131,27 @@ class MoneyStyle extends MacStyle<MoneyPrepared> {
         arrive + tickDelay,
         heroH,
       ));
+      // Cards slide and fold at full rate; the spring's slow tail and the tick at 60.
+      windows.add((arrive, arrive + 0.9, 120));
+      windows.add((arrive + 0.9, arrive + 1.4, 60));
+      for (final w in line.words) {
+        windows.add((w.start, w.end + 0.52, 60));
+      }
     }
+    // Waiting: through the intro and any long instrumental gap, a quiet pending indicator.
     final pending = <(double, double)>[];
     for (var i = 0; i < pays.length; i++) {
       final from = i == 0 ? -1e9 : (pays[i - 1].para.words.isEmpty ? 0.0 : pays[i - 1].para.words.last.end) + 1.2;
-      if (i == 0 || pays[i].arrive - from > 2.5) pending.add((from, pays[i].arrive));
+      if (i == 0 || pays[i].arrive - from > 2.5) {
+        pending.add((from, pays[i].arrive));
+        if (!env.reduceMotion) {
+          windows.add((math.max(from, -1), pays[i].arrive + 0.3, 30));
+        } else {
+          windows.add((from, from + 0.4, 30));
+        }
+      }
     }
-    return MoneyPrepared(pays, [for (final p in pays) p.arrive], balance0, accent, panelInk, cardInk, pending, s, panel, headerY, listTop, panel.bottom - 8 * s, x, w);
+    return MoneyPrepared(pays, [for (final p in pays) p.arrive], balance0, accent, panelInk, cardInk, pending, PhoneSchedule(windows), s, panel, headerY, listTop, panel.bottom - 8 * s, x, w);
   }
 
   static _Slot _slotAt(MoneyPrepared p, int i, int m) {
@@ -173,6 +189,9 @@ class MoneyStyle extends MacStyle<MoneyPrepared> {
     }
     return total;
   }
+
+  @override
+  FrameDemand demand(MoneyPrepared p, double t, MacEnv env) => p.schedule.demand(t);
 
   @override
   void paint(Canvas canvas, Size size, MoneyPrepared p, double t, MacEnv env) {

@@ -7,6 +7,7 @@ import '../../core/album_colors.dart';
 import '../../core/models.dart';
 import '../color_utils.dart';
 import 'mac_kit.dart';
+import 'phone_kit.dart';
 
 /// Typeset, ported from TypesetStyle.swift: a fixed column of condensed Arial. New words appear in
 /// place as the whole block re-fits, every word easing to its new size and slot.
@@ -54,6 +55,7 @@ class TypesetStyle extends MacStyle<TypesetPrepared> {
         for (var s = 0; s < line.words.length; s += 10) line.words.sublist(s, math.min(s + 10, line.words.length)),
     ];
     final phrases = <TypesetPhrase>[];
+    final windows = <(double, double, double)>[];
     for (var index = 0; index < chunks.length; index++) {
       final chunk = chunks[index];
       final widths = [for (final w in chunk) MacText.measure(w.text, face).width * measureUnit];
@@ -101,10 +103,16 @@ class TypesetStyle extends MacStyle<TypesetPrepared> {
       final next = index + 1 < chunks.length ? chunks[index + 1].first.start - lead : tl.duration;
       final softLeave = math.max(chunk.last.end + 0.80, starts.last + reflow);
       final fade = softLeave + inkTime < next;
-      phrases.add(TypesetPhrase(words, start, fade ? softLeave : next, fade));
+      final leave = fade ? softLeave : next;
+      phrases.add(TypesetPhrase(words, start, leave, fade));
+      windows.add((start - 0.001, math.min(leave, starts.last + reflow + 0.03), 120));
+      windows.add((leave - 0.001, leave + (fade ? inkTime : 0.016), 120));
     }
-    return TypesetPrepared(phrases, [for (final p in phrases) p.start], colors(env.album, inverted).$2, face);
+    return TypesetPrepared(phrases, [for (final p in phrases) p.start], PhoneSchedule(windows), colors(env.album, inverted).$2, face);
   }
+
+  @override
+  FrameDemand demand(TypesetPrepared p, double t, MacEnv env) => p.schedule.demand(t);
 
   static (List<(int, int)>, double) _fit(List<double> widths, double width, double height, double maxSize, double space, double capHeight) {
     List<(int, int)> rows(double size) {
@@ -185,9 +193,10 @@ class TypesetPhrase {
 }
 
 class TypesetPrepared {
-  TypesetPrepared(this.phrases, this.starts, this.ink, this.font);
+  TypesetPrepared(this.phrases, this.starts, this.schedule, this.ink, this.font);
   final List<TypesetPhrase> phrases;
   final List<double> starts;
+  final PhoneSchedule schedule;
   final RGBA ink;
   final MacFont font;
 }

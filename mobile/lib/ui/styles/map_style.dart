@@ -463,7 +463,7 @@ class _Stop {
 }
 
 class MapPrepared {
-  MapPrepared(this.city, this.stops, this.total, this.card, this.theta, this.camX, this.camY, this.camZ, this.pulses, this.s, this.hud)
+  MapPrepared(this.city, this.stops, this.total, this.card, this.theta, this.camX, this.camY, this.camZ, this.pulses, this.schedule, this.s, this.hud)
       : starts = [for (final st in stops) st.start];
   final MapCity city;
   final List<_Stop> stops;
@@ -473,6 +473,7 @@ class MapPrepared {
   final double theta;
   final SettledSteps camX, camY, camZ;
   final List<(double, double)> pulses;
+  final PhoneSchedule schedule;
   final double s, hud;
 }
 
@@ -541,6 +542,7 @@ class MapStyle extends MacStyle<MapPrepared> {
     final stops = <_Stop>[];
     final times = <double>[], xs = <double>[], ys = <double>[], zs = <double>[];
     final pulses = <(double, double)>[];
+    final windows = <(double, double, double)>[];
     for (var li = 0; li < tl.lines.length; li++) {
       final line = tl.lines[li];
       final para = PhoneKit.layout(line.words, 32 * s, FontWeight.w600, lyricMax - 32 * s, 3, minScale: 0.7, leading: 1.16);
@@ -562,6 +564,12 @@ class MapStyle extends MacStyle<MapPrepared> {
       xs.add(cam.dx);
       ys.add(cam.dy);
       zs.add(math.log(z));
+      windows.add((line.words.first.start - 0.95, line.words.first.start + camTime, 60));
+      for (final w in line.words) {
+        windows.add((w.start - 0.02, w.end + 0.5, 60));
+      }
+
+      // A long break: pull back to an overview around where the walk paused.
       final lastEnd = line.words.last.end;
       if (li + 1 < tl.lines.length && next - lastEnd > 6.5) {
         final rest = city.route[b];
@@ -569,12 +577,18 @@ class MapStyle extends MacStyle<MapPrepared> {
         xs.add(rest.dx);
         ys.add(rest.dy);
         zs.add(math.log(z * 0.62));
+        windows.add((lastEnd + 0.98, lastEnd + 1.0 + camTime, 60));
         pulses.add((lastEnd + 0.6, next));
       }
     }
     final start0 = city.route.isEmpty ? Offset.zero : city.route.first;
     final z0 = math.log(zBase * 0.55);
     if (stops.isNotEmpty) pulses.insert(0, (-1e9, stops.first.start));
+    if (!env.reduceMotion) {
+      for (final (a, b) in pulses) {
+        windows.add((math.max(a, -1), b, 30));
+      }
+    }
     return MapPrepared(
       city,
       stops,
@@ -585,10 +599,14 @@ class MapStyle extends MacStyle<MapPrepared> {
       SettledSteps(times: times, values: ys, initial: start0.dy, duration: camTime),
       SettledSteps(times: times, values: zs, initial: z0, duration: camTime),
       pulses,
+      PhoneSchedule(windows),
       s,
       hud,
     );
   }
+
+  @override
+  FrameDemand demand(MapPrepared p, double t, MacEnv env) => p.schedule.demand(t);
 
   static double _walked(MapPrepared p, double t) {
     final li = PhoneKit.lastIndex(p.starts, t);
