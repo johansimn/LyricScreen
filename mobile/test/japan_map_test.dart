@@ -1,10 +1,14 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyricscreen_mobile/core/album_colors.dart';
 import 'package:lyricscreen_mobile/core/demo_content.dart';
+import 'package:lyricscreen_mobile/core/models.dart';
+import 'package:lyricscreen_mobile/core/style_catalog.dart';
 import 'package:lyricscreen_mobile/core/settings.dart';
+import 'package:lyricscreen_mobile/ui/lyric_stage.dart';
 import 'package:lyricscreen_mobile/ui/styles/district_geography.dart';
 import 'package:lyricscreen_mobile/ui/styles/effect_stage.dart';
 import 'package:lyricscreen_mobile/ui/styles/japan_map_style.dart';
@@ -25,7 +29,8 @@ void main() {
     expect(source.areas[0], isNotEmpty);
     expect(source.areas[1], isNotEmpty);
     final v = source.volumes;
-    expect(v.volumeCount, greaterThan(3000));
+    // 3019 footprints less the parts hidden inside others, plus the Umeda Sky Building.
+    expect(v.volumeCount, inInclusiveRange(2600, 3020));
     // Every piece is a triangle or a quad.
     expect(v.counts.every((c) => c == 3 || c == 4), isTrue);
     expect(source.terrain.elevation(0, 0), inInclusiveRange(-5, 15));
@@ -69,6 +74,54 @@ void main() {
         expect(geo.relief.lastPieces, greaterThan(0));
       }
     }
+  });
+
+  test('building parts inside a taller outline are left out', () {
+    // A 10 m box inside a 20 m box, and a 30 m box inside the same outline.
+    String ring(double a, double b) => '[[$a,$a],[$b,$a],[$b,$b],[$a,$b]]';
+    final json = '{"buildings":['
+        '{"p":${ring(0, 40)},"z":20,"b":0,"k":0},'
+        '{"p":${ring(5, 15)},"z":10,"b":0,"k":0},'
+        '{"p":${ring(20, 30)},"z":30,"b":0,"k":0}],'
+        '"roads":[],"areas":[],"places":[],"route":[[0,0],[50,0],[50,50]],'
+        '"terrain":{"step":35,"extent":875,"side":2,"heights":[0,0,0,0],"measured":0}}';
+    final volumes = decodeDistrict(Uint8List.fromList(json.codeUnits)).volumes;
+    // The outline, the tall part and the Umeda Sky Building: the hidden 10 m part is gone.
+    expect(volumes.volumeCount, 3);
+    // The tall part's walls start at the outline's 20 m roof.
+    final tall = volumes.ranges[2];
+    var lowest = double.infinity;
+    for (var i = tall; i < volumes.ranges[3]; i++) {
+      for (var q = 0; q < volumes.counts[i]; q++) {
+        lowest = lowest < volumes.pts[12 * i + 3 * q + 2] ? lowest : volumes.pts[12 * i + 3 * q + 2];
+      }
+    }
+    expect(lowest, closeTo(20, 1e-6));
+  });
+
+  testWidgets('Full Screen with no lyrics plays the ambient walk', (tester) async {
+    DistrictGeography.installForTest(geo);
+    final settings = AppSettings.memory();
+    addTearDown(settings.dispose);
+    final palette = AlbumColors.fallback().vibrant;
+    Widget stage(StyleID style, Lyrics lyrics, {bool fullScreen = true}) => MaterialApp(
+          home: SizedBox(
+            width: 800,
+            height: 500,
+            child: LyricStage(
+                style: style, lyrics: lyrics, time: 12, colors: palette.lyrics, albumBackground: null, settings: settings, fullScreen: fullScreen),
+          ),
+        );
+    await tester.pumpWidget(stage(StyleID.japanMap, const Lyrics(lines: [])));
+    expect(find.byType(MacStyleStage<JapanMapPrepared>), findsOneWidget);
+    await tester.pumpWidget(stage(StyleID.japanMap, const Lyrics(lines: [], source: 'Instrumental')));
+    expect(find.byType(MacStyleStage<JapanMapPrepared>), findsOneWidget);
+    expect(find.text('Instrumental track'), findsOneWidget);
+    // The window keeps its message, as on the Mac, and so does every other style.
+    await tester.pumpWidget(stage(StyleID.japanMap, const Lyrics(lines: []), fullScreen: false));
+    expect(find.byType(MacStyleStage<JapanMapPrepared>), findsNothing);
+    await tester.pumpWidget(stage(StyleID.map, const Lyrics(lines: [])));
+    expect(find.byType(MacStyleStage<JapanMapPrepared>), findsNothing);
   });
 
   testWidgets('the bundled survey loads off the UI thread', (tester) async {

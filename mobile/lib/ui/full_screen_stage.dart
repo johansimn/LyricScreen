@@ -10,6 +10,7 @@ import '../core/style_catalog.dart';
 import '../core/window_control.dart';
 import '../state/lyric_controller.dart';
 import 'lyric_stage.dart';
+import 'styles/japan_map_style.dart';
 
 /// Full Screen Lyrics, as on the Mac: the stage fills the display, the controls fade out (with
 /// the pointer) after a moment of stillness, Esc leaves, ← → change the style and Space plays or
@@ -46,6 +47,11 @@ class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProv
   late final Ticker _ticker;
   Duration? _lastTick;
 
+  /// Seconds since Full Screen opened: the clock of the no-lyrics overview scene.
+  double _ambient = 0;
+
+  bool get _overview => _style.drawsWithoutLyrics && (widget.controller.lyrics.isInstrumental || widget.controller.lyrics.lines.isEmpty);
+
   @override
   void initState() {
     super.initState();
@@ -59,7 +65,9 @@ class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProv
     final interval = widget.settings.frameRateLimit.frameInterval;
     if (interval != null && _lastTick != null && elapsed - _lastTick! < interval) return;
     _lastTick = elapsed;
+    _ambient = elapsed.inMicroseconds / 1e6;
     widget.controller.tick();
+    if (_overview) setState(() {});
   }
 
   void _stepStyle(int d) {
@@ -137,7 +145,7 @@ class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProv
                         child: LyricStage(
                           style: style,
                           lyrics: controller.lyrics,
-                          time: controller.time,
+                          time: _overview ? _ambient % JapanMapStyle.ambientDuration : controller.time,
                           colors: controller.colors,
                           albumBackground: controller.albumBackground,
                           settings: settings,
