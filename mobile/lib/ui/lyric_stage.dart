@@ -30,6 +30,7 @@ import 'styles/liquid_glass_style.dart';
 import 'styles/prism_style.dart';
 import 'styles/rain_style.dart';
 import 'styles/scope_style.dart';
+import 'styles/spatial_style.dart';
 import 'styles/vinyl_style.dart';
 import 'styles/ship_style.dart';
 import 'styles/typeset_style.dart';
@@ -211,7 +212,7 @@ class LyricStage extends StatelessWidget {
       StyleID.scope => MacStyleStage<EffectLayout>(style: const ScopeStyle(), args: effectArgs),
       StyleID.liquidGlass => MacStyleStage<EffectLayout>(style: const LiquidGlassStyle(), args: effectArgs),
       StyleID.halo => MacStyleStage<EffectLayout>(style: const HaloStyle(), args: effectArgs),
-      StyleID.spatial => _spatialBody(wordWidgets, typography, colors, canvas),
+      StyleID.spatial => MacStyleStage<EffectLayout>(style: const SpatialStyle(), args: effectArgs),
       StyleID.construction => ConstructionStage(args: effectArgs),
       StyleID.cables => CablesStage(args: effectArgs),
       StyleID.hyperspace => HyperspaceStage(args: effectArgs),
@@ -686,42 +687,6 @@ class LyricStage extends StatelessWidget {
     return key is ValueKey<String> && key.value.endsWith('-active');
   }
 
-  Widget _spatialBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas) {
-    return SizedBox(
-      width: math.min(canvas.width * 0.94, 760),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 10,
-        children: [
-          for (var i = 0; i < wordWidgets.length; i++)
-            Builder(builder: (context) {
-              final active = widgetKeyIsActive(wordWidgets[i]);
-              return AnimatedContainer(
-                duration: Duration.zero,
-                margin: EdgeInsets.symmetric(vertical: active ? 0 : 5),
-                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-                decoration: BoxDecoration(
-                  color: active ? Colors.white.withValues(alpha: 0.20) : Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(
-                    color: active ? colors.highlight.color.withValues(alpha: 0.65) : Colors.white.withValues(alpha: 0.16),
-                  ),
-                  boxShadow: active
-                      ? [
-                          BoxShadow(color: colors.highlight.color.withValues(alpha: 0.35), blurRadius: 24, offset: const Offset(0, 8)),
-                          const BoxShadow(color: Color(0x66000000), blurRadius: 16, offset: Offset(0, 8)),
-                        ]
-                      : null,
-                ),
-                child: Transform.scale(scale: active ? 1.08 : 0.96, child: wordWidgets[i]),
-              );
-            }),
-        ],
-      ),
-    );
-  }
 }
 
 class _MessageStage extends StatelessWidget {
