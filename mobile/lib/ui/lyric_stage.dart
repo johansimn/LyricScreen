@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/album_colors.dart';
-import '../core/lyric_context.dart';
 import '../core/models.dart';
 import '../core/settings.dart';
 import '../core/style_catalog.dart';
@@ -37,6 +36,7 @@ import 'styles/typeset_style.dart';
 import 'styles/visual_style.dart';
 import 'styles/flame_style.dart';
 import 'styles/hyperspace_style.dart';
+import 'styles/money_style.dart';
 import 'styles/notifications_style.dart';
 import 'styles/ink_style.dart';
 import 'styles/matrix_style.dart';
@@ -178,14 +178,7 @@ class LyricStage extends StatelessWidget {
           canvas: canvas,
         ),
       StyleID.notifications => MacStyleStage<NotificationsPrepared>(style: const NotificationsStyle(), args: effectArgs),
-      StyleID.money => _moneyBody(
-          wordWidgets: wordWidgets,
-          line: line,
-          lineIndex: lineIndex,
-          typography: typography,
-          colors: colors,
-          canvas: canvas,
-        ),
+      StyleID.money => MacStyleStage<MoneyPrepared>(style: const MoneyStyle(), args: effectArgs),
       StyleID.map || StyleID.japanMap => _mapBody(
           wordWidgets: wordWidgets,
           line: line,
@@ -377,112 +370,6 @@ class LyricStage extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _moneyBody({
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required int lineIndex,
-    required _Typography typography,
-    required LyricColors colors,
-    required Size canvas,
-  }) {
-    var runningBalance = 24800.0;
-    final cue = LyricContext.moneyCue(line.displayText, lineIndex);
-    for (var i = 0; i < lineIndex && i < lyrics.lines.length; i++) {
-      runningBalance += LyricContext.moneyCue(lyrics.lines[i].displayText, i).amountValue;
-    }
-    final lineDur = math.max(0.45, line.end - line.start);
-    final clearK = ((time - line.start) / (lineDur * 0.55)).clamp(0.0, 1.0);
-    runningBalance += cue.amountValue * clearK;
-    final isDebit = cue.isDebit;
-    final roleCol = isDebit ? const Color(0xFFFF5E62) : const Color(0xFF45E38A);
-    final sign = isDebit ? '-' : '+';
-    final amountText = '$sign${LyricContext.formatMoney(cue.amountValue.abs())}';
-
-    return _phoneFrame(
-      canvas: canvas,
-      child: Padding(
-        padding: EdgeInsets.all(math.min(18.0, math.max(8.0, canvas.width * 0.045))),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              CircleAvatar(
-                radius: 15,
-                backgroundColor: roleCol.withValues(alpha: 0.22),
-                child: Icon(isDebit ? Icons.north_east_rounded : Icons.south_west_rounded, color: roleCol, size: 17),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 3,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      cue.counterparty,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: typography.textStyle(color: colors.text.color, size: typography.size * 0.42, weight: FontWeight.w700),
-                    ),
-                    Text(
-                      '${cue.statusNoun} · now',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: typography.textStyle(color: roleCol, size: 11, weight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                flex: 2,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      amountText,
-                      maxLines: 1,
-                      style: typography.textStyle(color: roleCol, size: typography.size * 0.48, weight: FontWeight.w800),
-                    ),
-                  ),
-                ),
-              ),
-            ]),
-            const SizedBox(height: 12),
-            Text('PAYMENT NOTE', maxLines: 1, overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.secondary.color, size: 10, weight: FontWeight.w600).copyWith(letterSpacing: 1.4)),
-            const SizedBox(height: 6),
-            _wordsWrap(wordWidgets, wrapAlignment: WrapAlignment.start, spacing: 4),
-            const SizedBox(height: 12),
-            Row(children: [
-              Icon(Icons.account_balance_wallet_outlined, color: colors.secondary.color, size: 15),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text('Balance', maxLines: 1, overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.secondary.color, size: 12, weight: FontWeight.w500)),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      LyricContext.formatMoney(runningBalance),
-                      maxLines: 1,
-                      style: typography.textStyle(color: Colors.white, size: 13, weight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ),
-            ]),
-          ],
-        ),
       ),
     );
   }
