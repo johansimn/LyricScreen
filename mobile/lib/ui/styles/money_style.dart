@@ -72,7 +72,7 @@ class MoneyStyle extends MacStyle<MoneyPrepared> {
     final u = PhoneKit.unit(env);
     final s = u * env.sizeScale;
     final W = env.W, H = env.H;
-    final margin = math.max(12 * u, 8 * u);
+    final margin = math.max(12 * u, env.topInset + 8 * u);
     final panelW = math.min(680 * s, W - 2 * margin);
     final panel = Rect.fromLTWH((W - panelW) / 2, margin, panelW, H - 2 * margin);
     final inset = 16 * s;

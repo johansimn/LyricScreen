@@ -1,6 +1,5 @@
 // ignore_for_file: library_private_types_in_public_api
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -175,6 +174,13 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
   }
 
   @override
+  FrameDemand demand(JapanMapPrepared p, double t, MacEnv env) {
+    if (env.reduceMotion) return const FrameAnimating(30);
+    if (env.fullScreen) return const FrameAnimating(120);
+    return FrameAnimating(env.lowPower ? 30 : 60);
+  }
+
+  @override
   void paint(Canvas canvas, Size size, JapanMapPrepared p, double t, MacEnv env) {
     final immersive = env.fullScreen;
     canvas.save();
@@ -203,10 +209,10 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
             p.camHeading!.valueAt(cameraTime), math.min(0.96, math.max(0.76, p.camPitch!.valueAt(cameraTime))));
     final camera = DistrictCamera(walk.progress, geo, size, framing);
     canvas.drawRect(Offset.zero & size, Paint()..color = PhoneKit.color(0x202834));
-    final views = ui.PlatformDispatcher.instance.views;
+    final views = WidgetsBinding.instance.platformDispatcher.views;
     final dpr = views.isEmpty ? 2.0 : views.first.devicePixelRatio;
     geo.basemap.draw(canvas, camera, camera.zoom * dpr);
-    geo.relief.draw(canvas, camera);
+    geo.relief.draw(canvas, camera, pixelRatio: dpr);
 
     _drawRoute(canvas, camera, geo, walk, p.scale, env.reduceMotion);
     final scale = math.max(0.52, math.min(1.0, math.min(size.width / 1350, size.height / 760)));
@@ -336,27 +342,33 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
         ..lineTo(edge.dx + 9 * s, edge.dy)
         ..close();
     }
-    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, alpha.clamp(0.0, 1.0)));
+    // `ink.opacity *= alpha` fades each drawing on its own: the bubble with its shadow (one fill
+    // under a shadow filter), the header and the words.
+    final a = alpha.clamp(0.0, 1.0);
+    canvas.save();
     if (motion) {
       final growth = math.min(1.0, 0.86 + 0.14 * Ease.outBack(arrive, 1.4)) - 0.06 * exit;
       canvas.translate(edge.dx, edge.dy);
       canvas.scale(growth);
       canvas.translate(-edge.dx, -edge.dy);
     }
+    canvas.saveLayer(bubble.getBounds().inflate(20 * s), Paint()..color = Color.fromRGBO(0, 0, 0, a));
     canvas.drawPath(
         bubble.shift(Offset(0, 3 * s)),
         Paint()
           ..color = const Color.fromRGBO(0, 0, 0, 0.52)
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, 4.5 * s));
     canvas.drawPath(bubble, Paint()..color = PhoneKit.color(0x222B38, 0.97));
+    canvas.restore();
     final distance = geo.length * active.fraction;
     final header = 'STOP ${active.ordinal}  ·  ${distance < 1000 ? '${distance.toInt()} m' : '${(distance / 1000).toStringAsFixed(1)} km'}';
-    MacText.draw(canvas, header, PhoneKit.font(12 * s, FontWeight.w700).tracking(1.2 * s), MapStyle.route.color, Offset(rect.left + 16 * s, rect.top + 16 * s),
+    MacText.draw(canvas, header, PhoneKit.font(12 * s, FontWeight.w700).tracking(1.2 * s), MapStyle.route.alpha(MapStyle.route.a * a).color,
+        Offset(rect.left + 16 * s, rect.top + 16 * s),
         anchor: MacAnchor.leading);
     canvas.save();
     canvas.clipRect(rect);
     PhoneKit.paint(canvas, box, Offset(rect.left + 16 * s, rect.top + 30 * s), t,
-        dim: PhoneKit.color(0xECF3FD, 0.42), lit: PhoneKit.color(0xECF3FD), hot: PhoneKit.color(0x81C8FF), afterglow: 0.5);
+        dim: PhoneKit.color(0xECF3FD, 0.42 * a), lit: PhoneKit.color(0xECF3FD, a), hot: PhoneKit.color(0x81C8FF, a), afterglow: 0.5);
     canvas.restore();
     canvas.restore();
     return rect;

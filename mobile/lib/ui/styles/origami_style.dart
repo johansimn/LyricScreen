@@ -75,7 +75,7 @@ class _Flyer {
 }
 
 class OrigamiPrepared {
-  OrigamiPrepared(this.figures, this.bits, this.flyers, this.unit, this.font, this.ascent, this.starts);
+  OrigamiPrepared(this.figures, this.bits, this.flyers, this.unit, this.font, this.ascent, this.starts, this.firstEvent, this.lastEvent);
   final List<_Figure> figures;
   final List<_Bit> bits;
   final List<_Flyer> flyers;
@@ -83,6 +83,7 @@ class OrigamiPrepared {
   final MacFont font;
   final double ascent;
   final List<double> starts;
+  final double firstEvent, lastEvent;
 }
 
 class _Paper {
@@ -122,7 +123,7 @@ class OrigamiStyle extends MacStyle<OrigamiPrepared> {
   @override
   OrigamiPrepared prepare(MacTimeline tl, MacEnv env) {
     final W = env.W, H = env.H;
-    const topInset = 0.0;
+    final topInset = env.topInset;
     final usableH = math.max(H - topInset, 1.0);
     final unit = math.max(math.min(math.min(W / 1512, H / 560), env.maxContentScale), 0.24);
     final fontSize = math.max(11.0, (76 * unit * env.sizeScale).roundToDouble());
@@ -136,6 +137,7 @@ class OrigamiStyle extends MacStyle<OrigamiPrepared> {
     final blockCenterY = topInset + usableH * (env.fullScreen ? 0.51 : 0.50);
     final figures = <_Figure>[];
     final starts = <double>[];
+    final events = <double>[];
     for (var li = 0; li < tl.lines.length; li++) {
       final line = tl.lines[li];
       final words = [for (final w in line.words) if (w.text.trim().isNotEmpty) w];
@@ -190,6 +192,15 @@ class OrigamiStyle extends MacStyle<OrigamiPrepared> {
       final exit = li + 1 < tl.lines.length ? math.max(enter + 0.95, tl.lines[li + 1].start - 0.94) : math.max(lastWordEnd + 1.20, enter + 1.25);
       figures.add(_Figure(placed, Offset(W / 2, blockCenterY), enter, exit, li % 4, li.isEven ? 1 : -1));
       starts.add(enter);
+      events.add(enter - 0.35);
+      for (final w in placed) {
+        events
+          ..add(w.start - wordLead)
+          ..add(w.end);
+      }
+      events
+        ..add(exit)
+        ..add(exit + exitTime + 1.05);
     }
     final bitRng = SeededRandom(env.seed, 0x0A16A11);
     final bits = [
@@ -218,7 +229,16 @@ class OrigamiStyle extends MacStyle<OrigamiPrepared> {
       final wobble = flyRng.range(4.5, 12) * unit;
       flyers.add(_Flyer(kind, y, scale, period, phase, i.isEven ? 1 : -1, tilt, wobble, flyRng.unit()));
     }
-    return OrigamiPrepared(figures, bits, flyers, unit, font, ascent, starts);
+    return OrigamiPrepared(figures, bits, flyers, unit, font, ascent, starts,
+        events.isEmpty ? 0 : events.reduce(math.min), events.isEmpty ? 0 : events.reduce(math.max));
+  }
+
+  @override
+  FrameDemand demand(OrigamiPrepared p, double t, MacEnv env) {
+    if (p.figures.isEmpty) return const FrameIdle(null);
+    if (t < p.firstEvent - 0.9) return FrameIdle(p.firstEvent - 0.9);
+    if (t > p.lastEvent + 1.4) return const FrameIdle(null);
+    return FrameAnimating(env.reduceMotion ? 30 : (env.lowPower ? 60 : 120));
   }
 
   /// Per-letter fold geometry. The Mac takes each glyph's outline bounds; the letter's advance

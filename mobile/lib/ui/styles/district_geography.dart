@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'district_gpu.dart';
 import 'mac_kit.dart';
 
 /// Japan Map's world, ported from DistrictGeography.swift and DistrictRelief.swift: the Osaka
@@ -16,8 +17,9 @@ import 'mac_kit.dart';
 ///
 /// The Mac bakes one 6144 px basemap and rasterises the buildings with Metal against a depth
 /// buffer. Here the basemap is cut into 8 x 8 tiles rendered on demand at the Mac's resolution
-/// (768 px per tile; 384 px when zoomed out), kept in a small LRU, and the buildings are drawn as
-/// one `drawVertices` call per frame in painter's order (far to near, back faces culled).
+/// (lighter tiles when zoomed out), kept in an LRU. The buildings go through Flutter GPU with a
+/// depth buffer like the Mac's ([DistrictGpu]); without it they are one `drawVertices` call per
+/// frame in painter's order (far to near, back faces culled).
 
 // MARK: - Decoded data (built in a background isolate; plain Dart only)
 
@@ -26,7 +28,7 @@ import 'mac_kit.dart';
 /// viewing ray the nearer surface has the larger ground depth (its distance toward the viewer),
 /// so drawing small pieces far to near reproduces the Mac's depth buffer closely.
 class DistrictVolumes {
-  DistrictVolumes(this.pts, this.counts, this.colors, this.normals, this.keys, this.bounds, this.ranges);
+  DistrictVolumes(this.pts, this.counts, this.colors, this.normals, this.keys, this.bounds, this.ranges, this.mesh);
 
   /// 12 floats per piece: up to four x, y, z points.
   final Float32List pts;
@@ -45,15 +47,24 @@ class DistrictVolumes {
   /// [start, end).
   final Float32List bounds;
   final Int32List ranges;
+
+  /// The same faces whole, as the Mac's Metal mesh holds them, for a depth-buffered GPU pass:
+  /// triangles of three vertices, each x, y, z, r, g, b, a.
+  final Float32List mesh;
   int get count => counts.length;
   int get volumeCount => ranges.length ~/ 2;
 }
 
 class DistrictVolumeBuilder {
-  static const piece = 12.0;
+  static const piece = 24.0;
   final _pts = <double>[], _counts = <int>[], _colors = <int>[], _normals = <double>[], _keys = <double>[];
   final _bounds = <double>[], _ranges = <int>[];
+  final _mesh = <double>[];
   int _start = 0;
+
+  void _meshVertex(double x, double y, double z, int color) {
+    _mesh.addAll([x, y, z, ((color >> 16) & 0xFF) / 255, ((color >> 8) & 0xFF) / 255, (color & 0xFF) / 255, ((color >> 24) & 0xFF) / 255]);
+  }
 
   void begin() => _start = _counts.length;
 
@@ -85,6 +96,12 @@ class DistrictVolumeBuilder {
   /// A wall from a to b between heights (za0, za1) at a and (zb0, zb1) at b, cut into strips.
   /// [bias] pushes the sort point along the normal (window panes laid on a wall).
   void wall(double ax, double ay, double bx, double by, double za0, double za1, double zb0, double zb1, int color, double nx, double ny, {double bias = 0}) {
+    _meshVertex(ax, ay, za0, color);
+    _meshVertex(bx, by, zb0, color);
+    _meshVertex(bx, by, zb1, color);
+    _meshVertex(ax, ay, za0, color);
+    _meshVertex(bx, by, zb1, color);
+    _meshVertex(ax, ay, za1, color);
     final len = math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
     final k = math.max(1, (len / piece).ceil());
     for (var i = 0; i < k; i++) {
@@ -97,6 +114,11 @@ class DistrictVolumeBuilder {
 
   /// An upward-facing triangle, split into four until its sides are at most [piece] metres.
   void tri(double ax, double ay, double az, double bx, double by, double bz, double cx, double cy, double cz, int color, [int depth = 0]) {
+    if (depth == 0) {
+      _meshVertex(ax, ay, az, color);
+      _meshVertex(bx, by, bz, color);
+      _meshVertex(cx, cy, cz, color);
+    }
     double d(double px, double py, double qx, double qy) => (px - qx) * (px - qx) + (py - qy) * (py - qy);
     final longest = math.max(d(ax, ay, bx, by), math.max(d(bx, by, cx, cy), d(cx, cy, ax, ay)));
     if (longest > piece * piece && depth < 7) {
@@ -113,7 +135,8 @@ class DistrictVolumeBuilder {
   }
 
   DistrictVolumes build() => DistrictVolumes(Float32List.fromList(_pts), Uint8List.fromList(_counts), Int32List.fromList(_colors),
-      Float32List.fromList(_normals), Float32List.fromList(_keys), Float32List.fromList(_bounds), Int32List.fromList(_ranges));
+      Float32List.fromList(_normals), Float32List.fromList(_keys), Float32List.fromList(_bounds), Int32List.fromList(_ranges),
+      Float32List.fromList(_mesh));
 }
 
 class DistrictTerrain {
@@ -1186,6 +1209,12 @@ class DistrictRelief {
   ui.Vertices? _vertices;
   List<double>? _cameraKey;
 
+  DistrictGpu? _gpu;
+  bool _gpuStarted = false;
+
+  /// Whether the last frame came from the depth-buffered GPU pass (for tests).
+  bool lastOnGpu = false;
+
   /// Pieces drawn in the last frame (for tests and tuning).
   int lastPieces = 0;
 
@@ -1196,8 +1225,22 @@ class DistrictRelief {
     _proj = Float32List(n * 8)..setRange(0, _proj.length, _proj);
   }
 
-  /// Draws the city volumes for [cam].
-  void draw(Canvas canvas, DistrictCamera cam) {
+  /// Draws the city volumes for [cam]: through Flutter GPU against a depth buffer, as the Mac
+  /// does, when it is available ([pixelRatio] device pixels a point); otherwise, and until its
+  /// shaders load, as small pieces in painter's order.
+  void draw(Canvas canvas, DistrictCamera cam, {double pixelRatio = 1}) {
+    if (!_gpuStarted) {
+      _gpuStarted = true;
+      DistrictGpu.start(volumes, DistrictGpu.repaint)?.then((g) => _gpu = g);
+    }
+    final image = _gpu?.render(cam, pixelRatio);
+    lastOnGpu = image != null;
+    if (image != null) {
+      canvas.drawImageRect(image, Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()), Offset.zero & cam.size,
+          Paint()..filterQuality = FilterQuality.low);
+      lastPieces = 0;
+      return;
+    }
     final key = [cam.center.dx, cam.center.dy, cam.zoom, cam.angle, cam.pitch, cam.size.width, cam.size.height];
     final last = _cameraKey;
     var same = last != null && _vertices != null;

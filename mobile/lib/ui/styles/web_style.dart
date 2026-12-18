@@ -423,7 +423,7 @@ class WebStyle extends MacStyle<WebPrepared> {
       final half = math.min(size.width * 0.44, labelW * dynScale * 0.52 + 12);
       final left = half - web.center.dx, right = size.width - web.center.dx - half;
       final vPad = p.fontSize * (0.68 + 0.24 * isNewest);
-      final top = vPad - web.center.dy, bottom = size.height - web.center.dy - vPad;
+      final top = math.max(env.topInset + vPad, vPad) - web.center.dy, bottom = size.height - web.center.dy - vPad;
       final tip = Offset((rawTip.dx + d.dx * half * 0.44).clamp(left, math.max(left, right)), (rawTip.dy + d.dy * p.fontSize * 0.24).clamp(top, math.max(top, bottom)));
       final appear = smoothstep(s.appear + shoot * 0.55, s.appear + shoot + 0.08, t);
       final on = onset(w, t);

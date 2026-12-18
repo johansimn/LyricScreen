@@ -10,6 +10,7 @@ import 'package:lyricscreen_mobile/core/style_catalog.dart';
 import 'package:lyricscreen_mobile/core/settings.dart';
 import 'package:lyricscreen_mobile/ui/lyric_stage.dart';
 import 'package:lyricscreen_mobile/ui/styles/district_geography.dart';
+import 'package:lyricscreen_mobile/ui/styles/district_gpu.dart';
 import 'package:lyricscreen_mobile/ui/styles/effect_stage.dart';
 import 'package:lyricscreen_mobile/ui/styles/japan_map_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/mac_kit.dart';
@@ -40,6 +41,69 @@ void main() {
     // An L shape: 6 corners, 4 triangles.
     final ids = districtTriangulate([0, 2, 2, 1, 1, 0], [0, 0, 1, 1, 2, 2]);
     expect(ids.length, 12);
+  });
+
+  test('the GPU pass projects like the camera, with the Mac depth', () {
+    final cam = DistrictCamera(0.3, geo, const Size(1440, 900), DistrictFraming(geo.position(0.3), 1.7, 0.9, 0.84));
+    final m = DistrictGpu.mvp(cam);
+    (double, double, double) clip(double x, double y, double z) =>
+        (m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+    for (final q in [cam.center, cam.center + const Offset(120, -80), cam.center + const Offset(-300, 210)]) {
+      final (nx, ny, _) = clip(q.dx, q.dy, 0);
+      final screen = cam.apply(q);
+      expect((nx + 1) / 2 * 1440, closeTo(screen.dx, 1e-2));
+      expect((1 - ny) / 2 * 900, closeTo(screen.dy, 1e-2));
+      // A point raised by h rises on screen by zoom * sqrt(1 - pitch^2) * h, and comes nearer.
+      final (_, ry, rz) = clip(q.dx, q.dy, 40);
+      expect((1 - ry) / 2 * 900, closeTo(screen.dy - cam.zoom * cam.altitudeScale * 40, 1e-2));
+      expect(rz, lessThan(clip(q.dx, q.dy, 0).$3));
+    }
+    // The ground point nearer the viewer (larger ground depth) is nearer in the depth buffer too.
+    final toward = Offset(cam.sinA, cam.cosA) * 50;
+    expect(clip(cam.center.dx + toward.dx, cam.center.dy + toward.dy, 0).$3, lessThan(clip(cam.center.dx, cam.center.dy, 0).$3));
+    // Depth stays inside the clip range across the survey.
+    for (final corner in [const Offset(-1380, -1380), const Offset(1380, 1380), const Offset(1380, -1380)]) {
+      final z = clip(corner.dx, corner.dy, 200).$3;
+      expect(z, inInclusiveRange(0.0, 1.0));
+    }
+  });
+
+  test('the GPU mesh holds every face whole', () {
+    final v = geo.source.volumes;
+    expect(v.mesh.length % 21, 0);
+    // Pieces split walls and roofs; the mesh keeps them whole, so it has fewer triangles.
+    var pieceTriangles = 0;
+    for (var i = 0; i < v.count; i++) {
+      pieceTriangles += v.counts[i] == 4 ? 2 : 1;
+    }
+    expect(v.mesh.length ~/ 21, inExclusiveRange(1000, pieceTriangles));
+    for (var i = 3; i < v.mesh.length; i += 7) {
+      expect(v.mesh[i + 3], 1.0, reason: 'faces are opaque');
+    }
+  });
+
+  testWidgets('Flutter GPU draws the buildings when it is available', (tester) async {
+    // Runs under `flutter test --enable-impeller --enable-flutter-gpu`; elsewhere the painter's
+    // path stands in, which the frame tests above cover.
+    final start = DistrictGpu.start(geo.source.volumes, () {});
+    if (start == null) {
+      markTestSkipped('Flutter GPU is unavailable here');
+      return;
+    }
+    final renderer = await tester.runAsync(() => start);
+    expect(renderer, isNotNull);
+    final cam = DistrictCamera(0.3, geo, const Size(400, 300), null);
+    final image = renderer!.render(cam, 1)!;
+    expect((image.width, image.height), (400, 300));
+    final pixels = (await tester.runAsync(() => image.toByteData(format: ui.ImageByteFormat.rawRgba)))!;
+    var covered = 0;
+    for (var i = 3; i < pixels.lengthInBytes; i += 4) {
+      if (pixels.getUint8(i) > 0) covered++;
+    }
+    // Buildings cover part of the view; the rest stays clear for the basemap.
+    expect(covered / (400 * 300), inExclusiveRange(0.05, 0.95));
+    // The same camera reuses its frame.
+    expect(identical(renderer.render(cam, 1), image), isTrue);
   });
 
   test('continuous corners follow the curve SwiftUI draws', () {

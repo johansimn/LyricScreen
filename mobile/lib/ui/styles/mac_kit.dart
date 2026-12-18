@@ -61,7 +61,7 @@ class MacEnv {
   double get maxContentScale =>
       fullScreen ? math.max(0.3, math.min(math.min(W / 1100, H / 760), 1.35)) : double.infinity;
 
-  static MacEnv of(EffectStageArgs a, {double topInset = 0}) => MacEnv(
+  static MacEnv of(EffectStageArgs a) => MacEnv(
         canvas: a.canvas,
         font: a.settings.font,
         sizeScale: a.settings.textScale,
@@ -72,7 +72,7 @@ class MacEnv {
         lowPower: a.preview,
         // The demo song's ID is "style-preview" on the Mac, so layouts match it exactly.
         seed: identical(a.lyrics, StyleSample.lyrics) ? macStableHash('style-preview') : fxSongSeed(a.lyrics),
-        topInset: a.fullScreen ? topInset : 0,
+        topInset: a.fullScreen ? a.topInset : 0,
       );
 
   /// Everything prepare() may depend on.
@@ -529,12 +529,49 @@ Paint macGlow(Color c, double radius) => Paint()
 
 // MARK: - The stage
 
+/// `FrameDemand`: how often the stage must redraw at song time t.
+sealed class FrameDemand {
+  const FrameDemand();
+}
+
+/// Nothing moves until song time [until] (null: nothing moves again).
+final class FrameIdle extends FrameDemand {
+  const FrameIdle(this.until);
+  final double? until;
+}
+
+/// Something moves; [fps] is the lowest rate at which it still looks smooth.
+final class FrameAnimating extends FrameDemand {
+  const FrameAnimating(this.fps);
+  final double fps;
+}
+
 /// A ported style: `prepare` once per song and environment, `paint` per frame.
 abstract class MacStyle<P> {
   const MacStyle();
   String get id;
   P prepare(MacTimeline tl, MacEnv env);
   void paint(Canvas canvas, Size size, P p, double t, MacEnv env);
+
+  /// What the frame driver needs at t (`LyricStyle.demand`). Default: always animating at 60.
+  FrameDemand demand(P p, double t, MacEnv env) => const FrameAnimating(60);
+}
+
+/// The Mac's frame driver (`StageClock`): it sleeps while a style is idle, and with Reduce Motion
+/// on it draws an animating style at the style's own rate, at most 60 fps; otherwise every
+/// display frame. [last] is the song time of the frame on screen.
+bool macFrameDue<P>(MacStyle<P> style, P p, MacEnv env, double last, double t) {
+  if (t < last) return true; // a seek or a loop
+  if (t == last) return false;
+  switch (style.demand(p, last, env)) {
+    case FrameIdle(:final until):
+      return until != null && t >= until;
+    case FrameAnimating(:final fps):
+      if (!env.reduceMotion) return true;
+      final rate = math.min(fps, 60.0);
+      // A little slack so a 60 Hz display does not drop a frame to timer jitter.
+      return rate <= 0 || t - last >= 1 / rate - 0.004;
+  }
 }
 
 class _Prepared {
@@ -546,15 +583,30 @@ class _Prepared {
 final LinkedHashMap<String, _Prepared> _preparedCache = LinkedHashMap();
 
 /// Draws a [MacStyle] for the stage arguments, keeping its prepared layout across frames.
-class MacStyleStage<P> extends StatelessWidget {
+class MacStyleStage<P> extends StatefulWidget {
   const MacStyleStage({super.key, required this.style, required this.args});
 
   final MacStyle<P> style;
   final EffectStageArgs args;
 
   @override
+  State<MacStyleStage<P>> createState() => _MacStyleStageState<P>();
+}
+
+/// The song time of the frame on screen, shared by a stage's successive painters.
+class _Shown {
+  double? t;
+}
+
+class _MacStyleStageState<P> extends State<MacStyleStage<P>> {
+  final _shown = _Shown();
+
+  MacStyle<P> get style => widget.style;
+  EffectStageArgs get args => widget.args;
+
+  @override
   Widget build(BuildContext context) {
-    final env = MacEnv.of(args, topInset: MediaQuery.maybePaddingOf(context)?.top ?? 0);
+    final env = MacEnv.of(args);
     final lyrics = args.lyrics;
     final duration = args.duration ?? (lyrics.lines.isEmpty ? 0.0 : lyrics.lines.last.end + 4);
     final key = '${style.id}|${identityHashCode(lyrics)}|$duration|${env.key}';
@@ -564,20 +616,22 @@ class MacStyleStage<P> extends StatelessWidget {
     if (_preparedCache.length > 90) _preparedCache.remove(_preparedCache.keys.first);
     return CustomPaint(
       size: args.canvas,
-      painter: _MacPainter<P>(style, hit.value as P, args.time, env, GlyphSampler.revision),
+      painter: _MacPainter<P>(style, hit.value as P, args.time, env, _shown, GlyphSampler.revision),
     );
   }
 }
 
 class _MacPainter<P> extends CustomPainter {
-  _MacPainter(this.style, this.prepared, this.t, this.env, Listenable repaint) : super(repaint: repaint);
+  _MacPainter(this.style, this.prepared, this.t, this.env, this.shown, Listenable repaint) : super(repaint: repaint);
   final MacStyle<P> style;
   final P prepared;
   final double t;
   final MacEnv env;
+  final _Shown shown;
 
   @override
   void paint(Canvas canvas, Size size) {
+    shown.t = t;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     style.paint(canvas, size, prepared, t, env);
@@ -585,7 +639,11 @@ class _MacPainter<P> extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MacPainter<P> old) => old.t != t || !identical(old.prepared, prepared) || old.env.key != env.key;
+  bool shouldRepaint(_MacPainter<P> old) {
+    if (!identical(old.prepared, prepared) || old.env.key != env.key || !identical(old.style, style)) return true;
+    final last = shown.t;
+    return last == null || macFrameDue(style, prepared, env, last, t);
+  }
 }
 
 // MARK: - Glyph samples

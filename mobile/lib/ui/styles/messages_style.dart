@@ -176,7 +176,7 @@ class MessagesStyle extends MacStyle<MessagesPrepared> {
       if (b.appear - math.max(show, 0) < (bi == 0 ? 0.3 : 1.6)) continue;
       typing.add(_Typing(show, b.appear, b.out, bi));
     }
-    final stampY = math.max(16 * s, 10 * u);
+    final stampY = env.topInset + math.max(16 * s, 10 * u);
     final bottomMargin = env.fullScreen ? math.max(14 * u, 74.0) : 14 * u;
     return MessagesPrepared(bubbles, typing, _Palette(env.album), s, colX, colW, stampY, H - bottomMargin);
   }

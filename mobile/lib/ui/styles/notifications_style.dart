@@ -80,7 +80,7 @@ class NotificationsStyle extends MacStyle<NotificationsPrepared> {
     final panelHeight = heights.take(2).fold(0.0, (s, h) => s + h) + 60 * unit;
     final anchor = env.fullScreen ? H * 0.36 : H * 0.25;
     final bottom = env.fullScreen ? 76.0 : 12 * unit;
-    final top = math.max(14 * unit, math.min(anchor, math.max(H * 0.16, H - panelHeight - bottom)));
+    final top = math.max(env.topInset + 14 * unit, math.min(anchor, math.max(H * 0.16, H - panelHeight - bottom)));
     final album = env.album;
     final accents = album != null
         ? [album.surface.color, album.light.color, album.light.mix(const RGBA(1, 1, 1), 0.38).color]
