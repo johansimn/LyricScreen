@@ -41,7 +41,8 @@ class DistrictVolumes {
   /// Ground point (x, y) per piece that it sorts by.
   final Float32List keys;
 
-  /// Per volume: bounds (l, t, r, b) and its piece range [start, end).
+  /// Per volume: ground bounds and heights (l, t, r, b, lowest z, highest z) and its piece range
+  /// [start, end).
   final Float32List bounds;
   final Int32List ranges;
   int get count => counts.length;
@@ -58,7 +59,15 @@ class DistrictVolumeBuilder {
 
   void end(Rect r) {
     if (_counts.length == _start) return;
-    _bounds.addAll([r.left, r.top, r.right, r.bottom]);
+    var lo = double.infinity, hi = -double.infinity;
+    for (var i = _start; i < _counts.length; i++) {
+      for (var q = 0; q < _counts[i]; q++) {
+        final z = _pts[12 * i + 3 * q + 2];
+        if (z < lo) lo = z;
+        if (z > hi) hi = z;
+      }
+    }
+    _bounds.addAll([r.left, r.top, r.right, r.bottom, lo, hi]);
     _ranges.addAll([_start, _counts.length]);
   }
 
@@ -308,6 +317,7 @@ DistrictSource decodeDistrict(Uint8List bytes) {
   const walls = [0x384351, 0x3B4959, 0x435160];
   final volumes = DistrictVolumeBuilder();
   final footprints = [<DistrictLine>[], <DistrictLine>[], <DistrictLine>[]];
+  final parts = <_Footprint>[];
   for (final raw in j['buildings'] as List<dynamic>) {
     final b = raw as Map<String, dynamic>;
     final kind = (b['k'] as num).toInt();
@@ -320,34 +330,43 @@ DistrictSource decodeDistrict(Uint8List bytes) {
     }
     if (xs.length < 3 || kind < 0 || kind > 2) continue;
     final xy = Float64List(xs.length * 2);
-    var area = 0.0;
     for (var i = 0; i < xs.length; i++) {
       xy[2 * i] = xs[i];
       xy[2 * i + 1] = ys[i];
+    }
+    final ground = terrain.elevation(xs[0], ys[0]);
+    final part = _Footprint(xs, ys, xy, _boundsOf(xy), kind, ground + (b['b'] as num).toDouble(), ground + (b['z'] as num).toDouble());
+    parts.add(part);
+    footprints[kind].add(DistrictLine(xy, part.bounds));
+  }
+  _hideNestedParts(parts);
+  for (final f in parts) {
+    if (f.hidden) continue;
+    final xs = f.xs, ys = f.ys, kind = f.kind, roof = f.roof, wallFloor = f.wallFloor;
+    var area = 0.0;
+    for (var i = 0; i < xs.length; i++) {
       final k = (i + 1) % xs.length;
       area += xs[i] * ys[k] - ys[i] * xs[k];
     }
-    final ground = terrain.elevation(xs[0], ys[0]);
-    final floor = ground + (b['b'] as num).toDouble(), roof = ground + (b['z'] as num).toDouble();
     final sign = area > 0 ? 1.0 : -1.0;
-    final bounds = _boundsOf(xy);
     volumes.begin();
-    for (var i = 0; i < xs.length; i++) {
-      final k = (i + 1) % xs.length;
-      final ex = xs[k] - xs[i], ey = ys[k] - ys[i];
-      final len = math.sqrt(ex * ex + ey * ey);
-      if (len <= 0) continue;
-      final color = _argb(walls[kind], 0.83 + 0.16 * math.cos(math.atan2(ey, ex) - 0.4));
-      // Outward normal: (e.y, -e.x) for a ring that winds counter-clockwise in a y-up frame.
-      volumes.wall(xs[i], ys[i], xs[k], ys[k], floor, roof, floor, roof, color, sign * ey / len, -sign * ex / len);
+    if (wallFloor < roof) {
+      for (var i = 0; i < xs.length; i++) {
+        final k = (i + 1) % xs.length;
+        final ex = xs[k] - xs[i], ey = ys[k] - ys[i];
+        final len = math.sqrt(ex * ex + ey * ey);
+        if (len <= 0) continue;
+        final color = _argb(walls[kind], 0.83 + 0.16 * math.cos(math.atan2(ey, ex) - 0.4));
+        // Outward normal: (e.y, -e.x) for a ring that winds counter-clockwise in a y-up frame.
+        volumes.wall(xs[i], ys[i], xs[k], ys[k], wallFloor, roof, wallFloor, roof, color, sign * ey / len, -sign * ex / len);
+      }
     }
     final ids = districtTriangulate(xs, ys);
     final cap = _argb(caps[kind]);
     for (var t = 0; t + 2 < ids.length; t += 3) {
       volumes.tri(xs[ids[t]], ys[ids[t]], roof, xs[ids[t + 1]], ys[ids[t + 1]], roof, xs[ids[t + 2]], ys[ids[t + 2]], roof, cap);
     }
-    volumes.end(bounds);
-    footprints[kind].add(DistrictLine(xy, bounds));
+    volumes.end(f.bounds);
   }
   _umeda(volumes);
 
@@ -400,6 +419,103 @@ DistrictSource decodeDistrict(Uint8List bytes) {
   }
 
   return DistrictSource(volumes.build(), roads, areas, footprints, dashes, [for (final r in relief) Float64List.fromList(r)], terrain, _roundTurns(reversed));
+}
+
+class _Footprint {
+  _Footprint(this.xs, this.ys, this.xy, this.bounds, this.kind, this.floor, this.roof) : wallFloor = floor;
+  final List<double> xs, ys;
+  final Float64List xy;
+  final Rect bounds;
+  final int kind;
+  final double floor, roof;
+
+  /// Where its walls start: raised to the roof of a part it stands inside.
+  double wallFloor;
+
+  /// Wholly inside another part and no taller: never seen, even with the Mac's depth buffer.
+  bool hidden = false;
+
+  /// Place in the tallest-first order.
+  int rank = 0;
+
+  /// [x, y] is inside the ring or within 5 cm of its edge.
+  bool covers(double x, double y) {
+    var inside = false;
+    final n = xs.length;
+    for (var i = 0, j = n - 1; i < n; j = i++) {
+      final xi = xs[i], yi = ys[i], xj = xs[j], yj = ys[j];
+      if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+      final dx = xj - xi, dy = yj - yi;
+      final len2 = dx * dx + dy * dy;
+      final t = len2 == 0 ? 0.0 : (((x - xi) * dx + (y - yi) * dy) / len2).clamp(0.0, 1.0);
+      final px = xi + dx * t - x, py = yi + dy * t - y;
+      if (px * px + py * py < 0.0025) return true;
+    }
+    return inside;
+  }
+}
+
+/// OpenStreetMap maps building parts inside their outline. Painter's order cannot hide a part's
+/// walls behind the roof of the volume around it, so drop parts that are wholly inside another
+/// and no taller, and start a taller part's walls at that roof: what the Mac's depth buffer shows.
+void _hideNestedParts(List<_Footprint> parts) {
+  // A grid over the footprints' bounds finds the candidates.
+  const cell = 40.0;
+  final grid = <int, List<int>>{};
+  int key(int i, int j) => (i + 4096) * 8192 + (j + 4096);
+  for (var k = 0; k < parts.length; k++) {
+    final r = parts[k].bounds;
+    for (var i = (r.left / cell).floor(); i <= (r.right / cell).floor(); i++) {
+      for (var j = (r.top / cell).floor(); j <= (r.bottom / cell).floor(); j++) {
+        (grid[key(i, j)] ??= []).add(k);
+      }
+    }
+  }
+  List<_Footprint> around(_Footprint inner) {
+    final r = inner.bounds;
+    final out = <_Footprint>[];
+    for (final k in grid[key((r.left / cell).floor(), (r.top / cell).floor())] ?? const <int>[]) {
+      final outer = parts[k];
+      if (identical(outer, inner)) continue;
+      final o = outer.bounds;
+      if (o.left > r.left + 0.05 || o.top > r.top + 0.05 || o.right < r.right - 0.05 || o.bottom < r.bottom - 0.05) continue;
+      if (outer.floor > inner.floor + 0.5 || outer.roof <= inner.floor) continue;
+      var all = true;
+      for (var q = 0; q < inner.xs.length && all; q++) {
+        all = outer.covers(inner.xs[q], inner.ys[q]);
+      }
+      if (all) out.add(outer);
+    }
+    return out;
+  }
+
+  // Tallest first, so a part is only hidden inside one that is still drawn. Of two parts with the
+  // same footprint and roof, the earlier one stays.
+  final order = List<int>.generate(parts.length, (i) => i)..sort((a, b) {
+      final c = parts[b].roof.compareTo(parts[a].roof);
+      return c != 0 ? c : a.compareTo(b);
+    });
+  for (var i = 0; i < order.length; i++) {
+    parts[order[i]].rank = i;
+  }
+  final containers = <_Footprint, List<_Footprint>>{};
+  for (final k in order) {
+    final inner = parts[k];
+    final outers = containers[inner] = around(inner);
+    for (final outer in outers) {
+      if (!outer.hidden && outer.roof >= inner.roof - 0.01 && outer.rank < inner.rank) {
+        inner.hidden = true;
+        break;
+      }
+    }
+  }
+  // A taller part standing in a drawn one: its walls start at that roof.
+  for (final inner in parts) {
+    if (inner.hidden) continue;
+    for (final outer in containers[inner]!) {
+      if (!outer.hidden && outer.roof < inner.roof) inner.wallFloor = math.max(inner.wallFloor, outer.roof);
+    }
+  }
 }
 
 // MARK: - The Umeda Sky Building (DistrictRelief.Mesh.umeda)
@@ -756,13 +872,6 @@ class DistrictBasemap {
     const e = DistrictGeography.basemapExtent;
     canvas.save();
     canvas.transform(camera.matrix);
-    final overview = _overview;
-    if (overview == null) {
-      _renderOverview();
-    } else {
-      canvas.drawImageRect(overview, Rect.fromLTWH(0, 0, overview.width.toDouble(), overview.height.toDouble()), const Rect.fromLTWH(-e, -e, 2 * e, 2 * e),
-          Paint()..filterQuality = FilterQuality.medium);
-    }
     final lod = pixelsPerMeter >= 1.5 ? 0 : 1;
     final px = lod == 0 ? 768 : 384;
     final v = camera.visible;
@@ -770,6 +879,8 @@ class DistrictBasemap {
     final j0 = ((v.top + e) / tileSpan).floor().clamp(0, tiles - 1), j1 = ((v.bottom + e) / tileSpan).floor().clamp(0, tiles - 1);
     final paint = Paint()..filterQuality = FilterQuality.medium;
     final wanted = <int>{};
+    final ready = <(ui.Image, Rect)>[];
+    var missing = false;
     for (var i = i0; i <= i1; i++) {
       for (var j = j0; j <= j1; j++) {
         final r = tileRect(i, j);
@@ -783,10 +894,23 @@ class DistrictBasemap {
           image = _cache[_key(1 - lod, i, j)];
           _request(lod, i, j, px);
         }
-        if (image == null) continue;
-        final p = pad.toDouble();
-        canvas.drawImageRect(image, Rect.fromLTWH(p, p, image.width - 2 * p, image.height - 2 * p), r, paint);
+        if (image == null) {
+          missing = true;
+        } else {
+          ready.add((image, r));
+        }
       }
+    }
+    // The whole-map overview stands in only while a visible tile is still rendering.
+    final overview = _overview;
+    if (overview == null) _renderOverview();
+    if (missing && overview != null) {
+      canvas.drawImageRect(overview, Rect.fromLTWH(0, 0, overview.width.toDouble(), overview.height.toDouble()), const Rect.fromLTWH(-e, -e, 2 * e, 2 * e),
+          paint);
+    }
+    final p = pad.toDouble();
+    for (final (image, r) in ready) {
+      canvas.drawImageRect(image, Rect.fromLTWH(p, p, image.width - 2 * p, image.height - 2 * p), r, paint);
     }
     canvas.restore();
     _evict(wanted);
@@ -1028,51 +1152,103 @@ class DistrictRelief {
   final DistrictVolumes volumes;
   var _pos = Float32List(1 << 17);
   var _col = Int32List(1 << 16);
+
+  /// Kept pieces this frame: the piece index, its depth and its projected points (8 floats).
   var _ids = Int32List(1 << 14);
   var _keys = Float64List(1 << 14);
-  var _sorted = Int32List(1 << 14);
+  var _proj = Float32List(8 << 14);
+  var _order = Int32List(1 << 14);
   var _bucket = Int32List(1 << 12);
+
+  ui.Vertices? _vertices;
+  List<double>? _cameraKey;
 
   /// Pieces drawn in the last frame (for tests and tuning).
   int lastPieces = 0;
 
+  void _growPieces() {
+    final n = _ids.length * 2;
+    _ids = Int32List(n)..setRange(0, _ids.length, _ids);
+    _keys = Float64List(n)..setRange(0, _keys.length, _keys);
+    _proj = Float32List(n * 8)..setRange(0, _proj.length, _proj);
+  }
+
   /// Draws the city volumes for [cam].
   void draw(Canvas canvas, DistrictCamera cam) {
-    final c = cam.cosA, s = cam.sinA, p = cam.pitch, w = cam.altitudeScale, z = cam.zoom;
-    final hw = cam.size.width / 2, hh = cam.size.height / 2;
-    final cx = cam.center.dx, cy = cam.center.dy;
-    final vis = cam.visible;
-    final fl = vis.left - 250, ft = vis.top - 310, fr = vis.right + 250, fb = vis.bottom + 310;
-    final v = volumes;
-    final bounds = v.bounds, ranges = v.ranges, normals = v.normals, keys = v.keys;
+    final key = [cam.center.dx, cam.center.dy, cam.zoom, cam.angle, cam.pitch, cam.size.width, cam.size.height];
+    final last = _cameraKey;
+    var same = last != null && _vertices != null;
+    for (var k = 0; same && k < key.length; k++) {
+      same = last![k] == key[k];
+    }
+    if (!same) {
+      _vertices?.dispose();
+      _vertices = _build(cam);
+      _cameraKey = key;
+    }
+    final vertices = _vertices;
+    if (vertices != null) canvas.drawVertices(vertices, BlendMode.dst, Paint());
+  }
 
-    // Front-facing pieces of the volumes near the view, with their ground depth toward the viewer.
+  ui.Vertices? _build(DistrictCamera cam) {
+    final c = cam.cosA, s = cam.sinA, p = cam.pitch, w = cam.altitudeScale, z = cam.zoom;
+    final width = cam.size.width, height = cam.size.height;
+    final hw = width / 2, hh = height / 2;
+    final cx = cam.center.dx, cy = cam.center.dy;
+    final v = volumes;
+    final bounds = v.bounds, ranges = v.ranges, normals = v.normals, keys = v.keys, pts = v.pts, counts = v.counts;
+    // Screen x and y of ground point (x, y) at height h.
+    double sx(double x, double y) => hw + z * (c * (x - cx) - s * (y - cy));
+    double sy(double x, double y, double h) => hh + z * (p * (s * (x - cx) + c * (y - cy)) - w * h);
+
+    // Front-facing, on-screen pieces with their ground depth toward the viewer.
     var n = 0;
     var kmin = double.infinity, kmax = -double.infinity;
     for (var b = 0; b < v.volumeCount; b++) {
-      if (bounds[4 * b] >= fr || bounds[4 * b + 2] <= fl || bounds[4 * b + 1] >= fb || bounds[4 * b + 3] <= ft) continue;
+      final o = 6 * b;
+      final l = bounds[o], t = bounds[o + 1], r = bounds[o + 2], bt = bounds[o + 3], zlo = bounds[o + 4], zhi = bounds[o + 5];
+      // The volume's screen box: its ground rectangle's corners, raised from its lowest to highest z.
+      final x0 = sx(l, t), x1 = sx(r, t), x2 = sx(l, bt), x3 = sx(r, bt);
+      if (math.max(math.max(x0, x1), math.max(x2, x3)) < 0 || math.min(math.min(x0, x1), math.min(x2, x3)) > width) continue;
+      final y0 = sy(l, t, 0), y1 = sy(r, t, 0), y2 = sy(l, bt, 0), y3 = sy(r, bt, 0);
+      final ylo = math.min(math.min(y0, y1), math.min(y2, y3)), yhi = math.max(math.max(y0, y1), math.max(y2, y3));
+      if (ylo - z * w * zhi > height || yhi - z * w * zlo < 0) continue;
       for (var i = ranges[2 * b]; i < ranges[2 * b + 1]; i++) {
         final nx = normals[2 * i], ny = normals[2 * i + 1];
         if ((nx != 0 || ny != 0) && nx * s + ny * c <= 0) continue;
-        final key = s * (keys[2 * i] - cx) + c * (keys[2 * i + 1] - cy);
-        if (n == _ids.length) {
-          _ids = Int32List(n * 2)..setRange(0, n, _ids);
-          _keys = Float64List(n * 2)..setRange(0, n, _keys);
+        if (n == _ids.length) _growPieces();
+        final count = counts[i];
+        final q0 = 12 * i, d0 = 8 * n;
+        var minX = double.infinity, maxX = -double.infinity, minY = double.infinity, maxY = -double.infinity;
+        for (var q = 0; q < count; q++) {
+          final px = pts[q0 + 3 * q], py = pts[q0 + 3 * q + 1];
+          final X = sx(px, py), Y = sy(px, py, pts[q0 + 3 * q + 2]);
+          _proj[d0 + 2 * q] = X;
+          _proj[d0 + 2 * q + 1] = Y;
+          if (X < minX) minX = X;
+          if (X > maxX) maxX = X;
+          if (Y < minY) minY = Y;
+          if (Y > maxY) maxY = Y;
         }
+        if (maxX < 0 || minX > width || maxY < 0 || minY > height) continue;
+        if (count == 3) {
+          _proj[d0 + 6] = double.nan; // marks a triangle
+        }
+        final k = s * (keys[2 * i] - cx) + c * (keys[2 * i + 1] - cy);
         _ids[n] = i;
-        _keys[n] = key;
+        _keys[n] = k;
         n++;
-        if (key < kmin) kmin = key;
-        if (key > kmax) kmax = key;
+        if (k < kmin) kmin = k;
+        if (k > kmax) kmax = k;
       }
     }
     lastPieces = n;
-    if (n == 0) return;
+    if (n == 0) return null;
 
     // Far to near: a counting sort on the depth in 0.25 m steps.
-    final buckets = math.min(1 << 20, ((kmax - kmin) * 4).floor() + 2);
+    final buckets = ((kmax - kmin) * 4).floor() + 2;
     if (_bucket.length < buckets + 1) _bucket = Int32List(buckets + 1);
-    if (_sorted.length < n) _sorted = Int32List(_ids.length);
+    if (_order.length < n) _order = Int32List(_ids.length);
     _bucket.fillRange(0, buckets + 1, 0);
     for (var k = 0; k < n; k++) {
       _bucket[((_keys[k] - kmin) * 4).floor() + 1]++;
@@ -1081,43 +1257,47 @@ class DistrictRelief {
       _bucket[k] += _bucket[k - 1];
     }
     for (var k = 0; k < n; k++) {
-      _sorted[_bucket[((_keys[k] - kmin) * 4).floor()]++] = _ids[k];
+      _order[_bucket[((_keys[k] - kmin) * 4).floor()]++] = k;
     }
 
-    // Project and emit triangles.
-    final pts = v.pts, counts = v.counts, colors = v.colors;
+    // Emit triangles (a quad is two).
+    final colors = v.colors;
     var m = 0; // vertices written
-    final sx = Float64List(4), sy = Float64List(4);
+    if (_col.length < n * 6) {
+      _pos = Float32List(n * 12);
+      _col = Int32List(n * 6);
+    }
     for (var k = 0; k < n; k++) {
-      final i = _sorted[k];
-      final count = counts[i];
-      if ((m + 6) > _col.length) {
-        _pos = Float32List(_pos.length * 2)..setRange(0, m * 2, _pos);
-        _col = Int32List(_col.length * 2)..setRange(0, m, _col);
-      }
-      final o = 12 * i;
-      for (var q = 0; q < count; q++) {
-        final dx = pts[o + 3 * q] - cx, dy = pts[o + 3 * q + 1] - cy;
-        sx[q] = hw + z * (c * dx - s * dy);
-        sy[q] = hh + z * (p * (s * dx + c * dy) - w * pts[o + 3 * q + 2]);
-      }
-      final color = colors[i];
-      for (var t = 1; t + 1 < count; t++) {
-        final j = m * 2;
-        _pos[j] = sx[0];
-        _pos[j + 1] = sy[0];
-        _pos[j + 2] = sx[t];
-        _pos[j + 3] = sy[t];
-        _pos[j + 4] = sx[t + 1];
-        _pos[j + 5] = sy[t + 1];
+      final slot = _order[k];
+      final d0 = 8 * slot;
+      final color = colors[_ids[slot]];
+      final quad = !_proj[d0 + 6].isNaN;
+      final j = m * 2;
+      _pos[j] = _proj[d0];
+      _pos[j + 1] = _proj[d0 + 1];
+      _pos[j + 2] = _proj[d0 + 2];
+      _pos[j + 3] = _proj[d0 + 3];
+      _pos[j + 4] = _proj[d0 + 4];
+      _pos[j + 5] = _proj[d0 + 5];
+      _col[m] = color;
+      _col[m + 1] = color;
+      _col[m + 2] = color;
+      m += 3;
+      if (quad) {
+        final j2 = m * 2;
+        _pos[j2] = _proj[d0];
+        _pos[j2 + 1] = _proj[d0 + 1];
+        _pos[j2 + 2] = _proj[d0 + 4];
+        _pos[j2 + 3] = _proj[d0 + 5];
+        _pos[j2 + 4] = _proj[d0 + 6];
+        _pos[j2 + 5] = _proj[d0 + 7];
         _col[m] = color;
         _col[m + 1] = color;
         _col[m + 2] = color;
         m += 3;
       }
     }
-    final vertices = ui.Vertices.raw(VertexMode.triangles, Float32List.sublistView(_pos, 0, m * 2), colors: Int32List.sublistView(_col, 0, m));
-    canvas.drawVertices(vertices, BlendMode.dst, Paint()..isAntiAlias = true);
-    vertices.dispose();
+    // Vertices copies the lists, so the scratch buffers are free for the next frame.
+    return ui.Vertices.raw(VertexMode.triangles, Float32List.sublistView(_pos, 0, m * 2), colors: Int32List.sublistView(_col, 0, m));
   }
 }

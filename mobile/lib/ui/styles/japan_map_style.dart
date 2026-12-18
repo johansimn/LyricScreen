@@ -58,6 +58,8 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
   @override
   String get id => 'japanMap';
 
+  /// The ambient walk's loop when there are no lyrics (DistrictMapStyle.ambientDuration).
+  static const ambientDuration = 150.0;
   static const walkingSpeed = 11.0;
   static const _pinLift = 44.0, _pointer = 10.0;
   /// SwiftUI's blur radius 5 as a Gaussian sigma (radius / 2, as macGlow does).

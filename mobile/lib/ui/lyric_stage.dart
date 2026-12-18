@@ -114,7 +114,33 @@ class LyricStage extends StatelessWidget {
     });
   }
 
+  /// The Mac's Full Screen overview: with no lyrics to show, a style that draws without lyrics
+  /// (Japan Map) plays its ambient scene, looping over [JapanMapStyle.ambientDuration].
+  Widget? _overview(Size canvas) {
+    if (!fullScreen || !style.drawsWithoutLyrics || !(lyrics.isInstrumental || lyrics.lines.isEmpty)) return null;
+    const none = Lyrics(lines: []);
+    final scene = MacStyleStage<JapanMapPrepared>(
+      style: const JapanMapStyle(),
+      args: EffectStageArgs(
+        lyrics: none,
+        lineIndex: 0,
+        time: time,
+        colors: colors,
+        albumBackground: albumBackground,
+        canvas: canvas,
+        settings: settings,
+        preview: preview,
+        fullScreen: true,
+        duration: JapanMapStyle.ambientDuration,
+      ),
+    );
+    if (!lyrics.isInstrumental) return scene;
+    return Stack(fit: StackFit.expand, children: [scene, _MessageStage(text: 'Instrumental track', colors: colors, style: style)]);
+  }
+
   Widget _buildBody(BuildContext context, Size canvas) {
+    final overview = _overview(canvas);
+    if (overview != null) return overview;
     if (lyrics.isInstrumental) {
       return _MessageStage(text: 'Instrumental track', colors: colors, style: style);
     }
