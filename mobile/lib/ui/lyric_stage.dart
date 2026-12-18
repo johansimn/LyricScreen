@@ -25,6 +25,7 @@ import 'styles/codestyle_style.dart';
 import 'styles/fisheye_style.dart';
 import 'styles/fx_kit.dart';
 import 'styles/neon_style.dart';
+import 'styles/vinyl_style.dart';
 import 'styles/ship_style.dart';
 import 'styles/typeset_style.dart';
 import 'styles/visual_style.dart';
@@ -197,7 +198,7 @@ class LyricStage extends StatelessWidget {
       StyleID.ink => InkStage(args: effectArgs),
       StyleID.neon => MacStyleStage<EffectLayout>(style: const NeonStyle(), args: effectArgs),
       StyleID.matrix => MatrixStage(args: effectArgs),
-      StyleID.vinyl => _vinylBody(wordWidgets, typography, colors, canvas, time),
+      StyleID.vinyl => MacStyleStage<EffectLayout>(style: const VinylStyle(), args: effectArgs),
       StyleID.stardust => StardustStage(args: effectArgs),
       StyleID.prism => _paintedVisualizerBody(
           painter: _PrismPainter(colors: colors, t: time),
@@ -681,30 +682,6 @@ class LyricStage extends StatelessWidget {
 
   // MARK: Visualizers
 
-  Widget _vinylBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas, double time) {
-    return SizedBox(
-      height: math.max(180, math.min(canvas.height * 0.8, 360)),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Transform.rotate(
-            angle: time * 0.25,
-            child: CustomPaint(
-              size: const Size(240, 240),
-              painter: _VinylPainter(accent: colors.highlight.color, colors: colors),
-            ),
-          ),
-          Container(
-            width: math.min(canvas.width * 0.74, 360),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(color: const Color(0xCC120E0C), borderRadius: BorderRadius.circular(14)),
-            child: _wordsWrap(wordWidgets, spacing: 6),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _paintedVisualizerBody({
     required CustomPainter painter,
     required List<Widget> wordWidgets,
@@ -1038,40 +1015,6 @@ class _CityGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CityGridPainter oldDelegate) => oldDelegate.color != color;
-}
-
-class _VinylPainter extends CustomPainter {
-  _VinylPainter({required this.accent, required this.colors});
-  final Color accent;
-  final LyricColors colors;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final r = size.shortestSide / 2;
-    canvas.drawCircle(c, r, Paint()..color = const Color(0xFF0B0A0A));
-    final groove = Paint()
-      ..color = Colors.white.withValues(alpha: 0.08)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (var i = 1; i <= 10; i++) {
-      canvas.drawCircle(c, r * (0.32 + i * 0.062), groove);
-    }
-    canvas.drawCircle(c, r * 0.30, Paint()..color = accent.withValues(alpha: 0.82));
-    canvas.drawCircle(c, r * 0.045, Paint()..color = const Color(0xFF0B0A0A));
-    final sheen = Paint()
-      ..shader = SweepGradient(
-        colors: [Colors.transparent, colors.secondary.color.withValues(alpha: 0.20), Colors.transparent, accent.withValues(alpha: 0.16), Colors.transparent],
-      ).createShader(Rect.fromCircle(center: c, radius: r));
-    canvas.drawCircle(c, r * 0.92, sheen);
-    final arm = Paint()
-      ..color = Colors.white.withValues(alpha: 0.55)
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(size.width * 0.82, size.height * 0.16), Offset(size.width * 0.68, size.height * 0.6), arm);
-  }
-
-  @override
-  bool shouldRepaint(_VinylPainter oldDelegate) => false;
 }
 
 class _PrismPainter extends CustomPainter {

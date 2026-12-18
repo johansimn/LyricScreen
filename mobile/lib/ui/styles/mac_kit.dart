@@ -1,5 +1,6 @@
 import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -431,6 +432,14 @@ abstract final class MacText {
 }
 
 // MARK: - Shapes
+
+/// SwiftUI's `.radialGradient(Gradient(colors:), center:, startRadius:, endRadius:)`: evenly spaced
+/// colours (or [stops]) from startRadius to endRadius.
+Shader macRadial(Offset c, double startR, double endR, List<Color> colors, [List<double>? stops]) {
+  final s0 = endR <= 0 ? 0.0 : (startR / endR).clamp(0.0, 1.0);
+  final base = stops ?? [for (var i = 0; i < colors.length; i++) colors.length == 1 ? 0.0 : i / (colors.length - 1)];
+  return ui.Gradient.radial(c, math.max(endR, 0.001), colors, [for (final x in base) s0 + (1 - s0) * x]);
+}
 
 Path macCircle(Offset c, double r) => Path()..addOval(Rect.fromCircle(center: c, radius: r));
 
