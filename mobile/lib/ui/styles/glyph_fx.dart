@@ -228,6 +228,7 @@ class GlyphFont {
         fontSize: size,
         fontFamily: family,
         fontWeight: weight,
+        fontVariations: [FontVariation('wght', weight.value.toDouble()), FontVariation('opsz', size)],
       );
 }
 

@@ -254,11 +254,11 @@ class MacFont {
   /// Also ask a variable font for this weight on its wght axis (static faces ignore it).
   final bool variable;
 
-  List<FontVariation>? get variations => variable ? [FontVariation('wght', weight.value.toDouble())] : null;
+  List<FontVariation>? get variations => variable ? [FontVariation('wght', weight.value.toDouble()), FontVariation('opsz', size)] : null;
 
   factory MacFont.lyric(LyricFontChoice choice, double size, {bool bold = true}) {
     final weight = bold ? FontWeight.w700 : FontWeight.w500;
-    return MacFont(size, family: choice.family, weight: weight);
+    return MacFont(size, family: choice.family, weight: weight, variable: true);
   }
 
   /// The system font (Phone Screen styles, labels).
@@ -268,12 +268,12 @@ class MacFont {
         : rounded
             ? LyricFontChoice.sfRounded.family
             : LyricFontChoice.sfPro.family;
-    return MacFont(size, family: family, weight: weight, fontFeatures: mono ? const [FontFeature.tabularFigures()] : null);
+    return MacFont(size, family: family, weight: weight, fontFeatures: mono ? const [FontFeature.tabularFigures()] : null, variable: true);
   }
 
-  MacFont withSize(double s) => MacFont(s, family: family, weight: weight, letterSpacing: letterSpacing, fontFeatures: fontFeatures);
-  MacFont withWeight(FontWeight w) => MacFont(size, family: family, weight: w, letterSpacing: letterSpacing, fontFeatures: fontFeatures);
-  MacFont tracking(double t) => MacFont(size, family: family, weight: weight, letterSpacing: t, fontFeatures: fontFeatures);
+  MacFont withSize(double s) => MacFont(s, family: family, weight: weight, letterSpacing: letterSpacing, fontFeatures: fontFeatures, variable: variable);
+  MacFont withWeight(FontWeight w) => MacFont(size, family: family, weight: w, letterSpacing: letterSpacing, fontFeatures: fontFeatures, variable: variable);
+  MacFont tracking(double t) => MacFont(size, family: family, weight: weight, letterSpacing: t, fontFeatures: fontFeatures, variable: variable);
 
   String get key => '${size.toStringAsFixed(2)}|$family|${weight.value}|$letterSpacing|${fontFeatures?.length}|$variable';
 
