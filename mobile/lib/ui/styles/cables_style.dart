@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models.dart';
 import '../color_utils.dart';
 import 'effect_stage.dart';
+import 'glyph_fx.dart';
 import 'style_paint_utils.dart';
 
 /// Cables: dozens of stacked industrial, braided, coaxial and fiber-optic cables blanket the
@@ -103,18 +104,19 @@ _CablesLayout _cablesLayoutFor(EffectStageArgs args) {
   final unit = math.max(math.min(W / 1512.0, H / 560.0), 0.18);
   final full = !args.preview;
   final reduce = args.settings.reduceMotion;
-  final scale = args.preview ? 1.0 : args.settings.textScale.clamp(0.65, 1.45).toDouble();
-  final fs = (math.min(W * 0.114, H * 0.22) * scale).clamp(13.0, 102.0).toDouble();
-  final lineHeight = fs * 1.18;
+  // 1.1.27: EffectBuilder at 84 pt (76 in previews), the user's lyric font in bold, 1.26 leading.
+  final maxContent = full ? math.max(0.3, math.min(math.min(W / 1100, H / 760), 1.35)) : double.infinity;
+  final fs = macEffectFontSize(full ? 84 : 76, args.canvas, preview: args.preview, sizeScale: args.settings.textScale) *
+      (maxContent > 1.2 ? 0.94 : 1.0);
+  final lineHeight = fs * 1.26;
   final family = args.settings.font.family;
 
   final wrapped = wrapLyrics(
     args.lyrics,
     fontSize: fs,
-    maxWidth: W * (args.preview ? 0.84 : 0.80),
+    maxWidth: W * (args.preview ? 0.78 : 0.80),
     fontFamily: family,
-    weight: FontWeight.w900,
-    letterSpacing: -fs * 0.02,
+    weight: FontWeight.w700,
   );
 
   const seed = 0xCA81E5;
@@ -587,9 +589,8 @@ class _CablesPainter extends CustomPainter {
         text: text,
         style: TextStyle(
           fontSize: fs,
-          fontWeight: FontWeight.w900,
+          fontWeight: FontWeight.w700,
           fontFamily: layout.fontFamily,
-          letterSpacing: -fs * 0.02,
           height: 1.02,
           foreground: foreground,
         ),

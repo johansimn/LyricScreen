@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -7,17 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import 'effect_stage.dart';
 import 'glyph_fx.dart';
 
-/// Cereal: looking down into a big bowl of milk on a gingham tablecloth. Every word pops up out of
-/// the milk letter by letter as puffy toasted cereal (a splash crown, flying droplets and a ring
-/// ripple where each letter breaches, the milk running off it as it springs into place). Words
-/// that are still to come wait under the surface as faint shapes. While a word is sung the karaoke
-/// edge frosts each letter with an album-coloured glaze and makes it hop. At the end of the line a
-/// spoon dips in, sweeps along the line in reading order scooping the letters up, and lifts out of
-/// frame dripping milk, while loops, flakes and puffs drift around the rim.
+/// Cereal: individual toasted letters break the milk surface, float through the lyric, and sink
+/// back through a moving meniscus. While a word is sung the karaoke edge frosts each letter with an
+/// album-coloured glaze. Loops, flakes and puffs drift around the rim of the bowl.
 ///
-/// Flutter twin of the macOS `CerealStyle`. The bowl, the milk and every cereal piece (each letter
-/// toasted, frosted and its milk shadow) are baked once into images; a frame draws one plate, a
-/// few dozen sprites and a handful of batched paths. Everything is closed-form in song time.
+/// Flutter twin of the macOS `CerealStyle` (1.1.27). The bowl, the milk and every cereal piece
+/// (each letter toasted, frosted and its milk shadow) are baked once into images; a frame draws one
+/// plate, a few dozen sprites and a handful of batched paths. Everything is closed-form in song time.
 class CerealStage extends StatelessWidget {
   const CerealStage({super.key, required this.args});
 
@@ -89,9 +84,7 @@ class _Glyph {
   final double x0; // left edge relative to the word's left edge (karaoke)
   final double breach; // the letter breaks the surface
   final double lit; // the karaoke edge reaches it (hop)
-  double capture = 0; // the spoon scoops it
-  Offset pile = Offset.zero; // its spot in the spoon, in bowl radii
-  double pileRot = 0;
+  double sink = 0; // the letter starts to sink back under the milk
   final double phase;
   final int word, order;
   final double width, height;
@@ -107,22 +100,14 @@ class _Line {
     required this.words,
     required this.glyphs,
     required this.enter,
-    required this.plunge,
-    required this.sweepStart,
-    required this.sweepEnd,
-    required this.liftEnd,
+    required this.sinkDuration,
+    required this.clear,
     required this.done,
-    required this.sx0,
-    required this.sx1,
-    required this.tilt,
-    required this.pileScale,
   });
 
   final List<_Word> words;
   final List<_Glyph> glyphs;
-  final double enter, plunge, sweepStart, sweepEnd, liftEnd, done;
-  final double sx0, sx1; // spoon bowl centre at the start / end of the sweep (from centre x)
-  final double tilt, pileScale;
+  final double enter, sinkDuration, clear, done;
 }
 
 class _Floater {
@@ -136,15 +121,6 @@ class _Geometry {
   final double cx, cy;
   final Rect rim, wall, belly, milk;
   final double lip, persp;
-}
-
-class _Spoon {
-  const _Spoon(this.bowl, this.handle, this.silhouette, this.pool, this.rim, this.shine, this.bx, this.by, this.handleWidth,
-      this.angle, this.extX, this.extY);
-  final Path bowl, handle, silhouette, pool, rim, shine;
-  final double bx, by, handleWidth;
-  final double angle; // puts the handle toward the lower right
-  final double extX, extY; // half extents of the rotated bowl
 }
 
 class _CerealPalette {
@@ -175,7 +151,6 @@ class _CerealPalette {
     final shadow = album != null ? fxFromRgba(album.shadow) : fxRgb(0.17, 0.07, 0.07);
     clothBase = fxOpaque(fxMix(shadow, fxRgb(0.13, 0.06, 0.06), 0.35));
     clothCheck = fxOpaque(fxMix(album != null ? fxFromRgba(album.light) : fxRgb(0.98, 0.45, 0.40), candy, 0.18));
-    steel = fxMix(fxRgb(0.70, 0.73, 0.79), bowlBase, 0.06);
     final alt = fxSaturated(second, 0.45, 0.95);
     final altSat = fxMax3(second) - fxMin3(second);
     ringGlazes = [
@@ -194,11 +169,7 @@ class _CerealPalette {
   final Color toastDeep = fxRgb(0.66, 0.36, 0.10);
   final Color crust = fxRgb(0.44, 0.21, 0.06);
   final Color ink = fxRgb(0.27, 0.12, 0.03);
-  late final Color hint = fxMix(fxRgb(0.74, 0.58, 0.40), milkShade, 0.25);
   late final Color bowlLight, bowl, bowlDeep, wall, stripe, clothBase, clothCheck;
-  final Color steelLight = fxRgb(0.97, 0.98, 1.0);
-  late final Color steel;
-  final Color steelDark = fxRgb(0.34, 0.37, 0.44);
   late final List<Color> ringGlazes;
 }
 
@@ -213,14 +184,12 @@ class _CerealPrepared {
     required this.plateScale,
     required this.palette,
     required this.geo,
-    required this.spoon,
     required this.font,
     required this.baseline,
     required this.W,
     required this.H,
     required this.fontSize,
     required this.unit,
-    required this.exitDistance,
   });
 
   final List<_Line> lines;
@@ -232,30 +201,26 @@ class _CerealPrepared {
   final double plateScale;
   final _CerealPalette palette;
   final _Geometry geo;
-  final _Spoon spoon;
   final GlyphFont font;
-  final double baseline, W, H, fontSize, unit, exitDistance;
+  final double baseline, W, H, fontSize, unit;
 }
 
 const double _lead = 0.62; // a word starts to breach this long before it is sung
-const double _plungeTime = 0.30;
-const double _liftTime = 0.62;
-const double _captureTime = 0.26;
-const double _handleDir = 0.64; // the spoon handle points this far below the horizontal, to the right
+const double _sinkTime = 0.48;
 
-/// A line's schedule, for tests: (enter, sweep start, sweep end, done, captures in reading order).
+/// A line's schedule, for tests: (enter, clear, done, breaches and sinks in reading order).
 @visibleForTesting
-List<({double enter, double sweepStart, double sweepEnd, double done, List<double> captures})> debugCerealSchedule(
+List<({double enter, double clear, double done, List<double> breaches, List<double> sinks})> debugCerealSchedule(
     EffectStageArgs args) {
   final p = _cerealPrepared(args);
   return [
     for (final l in p.lines)
       (
         enter: l.enter,
-        sweepStart: l.sweepStart,
-        sweepEnd: l.sweepEnd,
+        clear: l.clear,
         done: l.done,
-        captures: [for (final g in l.glyphs) g.capture],
+        breaches: [for (final g in l.glyphs) g.breach],
+        sinks: [for (final g in l.glyphs) g.sink],
       ),
   ];
 }
@@ -268,7 +233,7 @@ _CerealPrepared _cerealPrepared(EffectStageArgs a) {
   final c = a.colors, bg = a.albumBackground;
   final key = '${identityHashCode(a.lyrics)}|${a.lyrics.lines.length}|${a.canvas.width.toStringAsFixed(1)}x'
       '${a.canvas.height.toStringAsFixed(1)}|${a.settings.textScale.toStringAsFixed(3)}|${a.preview}|'
-      '${a.settings.reduceMotion}|${c.text.argb}|${c.highlight.argb}|${c.secondary.argb}|${bg?.shadow.argb}|'
+      '${a.settings.reduceMotion}|${a.settings.font.name}|${c.text.argb}|${c.highlight.argb}|${c.secondary.argb}|${bg?.shadow.argb}|'
       '${bg?.surface.argb}|${bg?.light.argb}';
   final hit = _cerealCache[key];
   if (hit != null) return hit;
@@ -284,15 +249,14 @@ _CerealPrepared _prepareCereal(EffectStageArgs args) {
   final availH = math.max(H - top, 1.0);
   final full = !args.preview;
   final lowPower = args.preview;
-  final rm = args.settings.reduceMotion;
   final pal = _CerealPalette.of(args);
   final seed = fxSongSeed(args.lyrics);
 
-  final base = args.preview ? math.min(W * 0.09, H * 0.17) : math.min(W * 0.075, H * 0.15);
-  final fs = (base * (args.preview ? 1.0 : args.settings.textScale)).clamp(11.0, 96.0).toDouble();
-  final font = GlyphFont(size: fs, family: 'SF Pro Rounded', weight: FontWeight.w800);
+  // EffectBuilder sizing at 82 pt, in the chosen lyric font, bold (1.1.27).
+  final fs = macEffectFontSize(82, args.canvas, preview: args.preview, sizeScale: args.settings.textScale);
+  final font = macLyricFont(fs, args.settings.font.family);
   final layout = buildGlyphLayout(args.lyrics, font, maxRow: W * 0.74, lineSpacing: 1.22);
-  final u = fs / 76;
+  final u = macEffectUnit(args.canvas, preview: args.preview);
 
   // Bowl, seen from above at a slight angle: the far inner wall shows above the milk. (On a tall
   // phone the rim is kept wider than tall so the bowl still reads as seen from above.)
@@ -309,12 +273,6 @@ _CerealPrepared _prepareCereal(EffectStageArgs args) {
       .shift(Offset(0, math.min(availH * 0.075, rimRy * 0.14)));
   final geo = _Geometry(cx, cy, rim, wall, belly, milk, lip, (milkRy / milkRx).clamp(0.42, 0.78).toDouble());
 
-  // Spoon: bowl radii follow the type so a whole line fits in one scoop.
-  final bx = 1.85 * fs, by = 1.25 * fs;
-  const angle = _handleDir - math.pi;
-  final extX = math.sqrt(math.pow(bx * math.cos(angle), 2) + math.pow(by * math.sin(angle), 2));
-  final extY = math.sqrt(math.pow(bx * math.sin(angle), 2) + math.pow(by * math.cos(angle), 2));
-  final spoon = _spoonShape(bx, by, angle, extX, extY);
 
   final baseline = layout.baseline;
   final bakeScale = math.min(3.0, 460.0 / math.max(fs * 1.5, 1));
@@ -333,6 +291,9 @@ _CerealPrepared _prepareCereal(EffectStageArgs args) {
     return sprites.length - 1;
   }
 
+  // The song's length, as the Mac timeline gives it: the last line can take its time to sink.
+  final lastEnd = args.lyrics.lines.isEmpty ? 0.0 : args.lyrics.lines.map((l) => l.end).reduce(math.max);
+  final songEnd = math.max(args.lyrics.estimatedDuration ?? 0.0, lastEnd + 4);
   final lines = <_Line>[];
   for (var li = 0; li < layout.lines.length; li++) {
     final line = layout.lines[li];
@@ -360,7 +321,7 @@ _CerealPrepared _prepareCereal(EffectStageArgs args) {
           cx: w.x + x,
           cy: rowY + y,
           x0: x0,
-          breach: w.start - _lead + k * stagger,
+          breach: math.max(lines.isEmpty ? -1.0 : lines.last.clear, w.start - _lead + k * stagger),
           lit: w.start + edge * dur,
           phase: rng.range(0, 6.283),
           word: words.length,
@@ -373,65 +334,27 @@ _CerealPrepared _prepareCereal(EffectStageArgs args) {
     }
     if (glyphs.isEmpty) continue;
 
-    // Exit: the spoon sweeps the line in reading order once it has been sung, finishing before
-    // the next line takes over (or a couple of seconds after the last word in a long gap).
-    final firstBreach = glyphs.map((g) => g.breach).reduce(math.min);
-    final lastBreach = glyphs.map((g) => g.breach).reduce(math.max);
-    final lastEnd = line.lastWordEnd;
-    final left = glyphs.map((g) => g.cx - g.width / 2).reduce(math.min);
-    final right = glyphs.map((g) => g.cx + g.width / 2).reduce(math.max);
-    double sweepEnd;
-    if (li + 1 < layout.lines.length) {
-      final next = layout.lines[li + 1];
-      final nextStart = math.min(next.start, next.words.isEmpty ? next.start : next.words.first.start);
-      sweepEnd = math.min(math.max(lastEnd + 0.15, math.min(nextStart - 0.95, lastEnd + 2.6)), nextStart - 0.05);
-    } else {
-      sweepEnd = lastEnd + 1.5;
+    final first = glyphs.map((g) => g.breach).reduce(math.min);
+    final next = li + 1 < layout.lines.length ? layout.lines[li + 1].start : songEnd;
+    final last = line.words.isEmpty ? line.start : line.words.last.start;
+    // Divide a fast handoff between reading, submersion and the next rise.
+    // No solid letters from adjacent lines share the same spot.
+    final room = math.max(0.025, next - last);
+    final duration = math.min(_sinkTime, room * 0.34);
+    final spread = math.min(0.18, room * 0.10);
+    final clear = math.min(next - math.min(0.42, room * 0.24), line.lastWordEnd + 1.25);
+    final sinkAt = clear - duration - spread;
+    for (var i = 0; i < glyphs.length; i++) {
+      final fraction = i / math.max(1, glyphs.length - 1);
+      glyphs[i].sink = sinkAt + spread * fraction;
     }
-    sweepEnd = math.max(sweepEnd, lastBreach + 0.75);
-    final sweepDur = math.min(math.max(0.36 + 0.5 * (right - left) / (0.74 * W), 0.42), 0.88);
-    final sweepStart = sweepEnd - sweepDur;
-    final sx0 = left - 0.35 * extX, sx1 = right - 0.05 * extX;
-    for (final g in glyphs) {
-      final f = fxClamp01((g.cx - 0.95 * extX - sx0) / math.max(sx1 - sx0, 1));
-      final swept = sweepStart + math.acos(1 - 2 * f) / math.pi * sweepDur;
-      // A word still being sung (say on a second row) hops in once it is done.
-      g.capture = math.min(math.max(swept, words[g.word].end + 0.04), sweepEnd + 0.12);
-    }
-    // Pile the letters into the spoon in capture order (a sunflower spiral fills the bowl).
-    final order = List<int>.generate(glyphs.length, (i) => i)..sort((a, b) => glyphs[a].capture.compareTo(glyphs[b].capture));
-    final n = order.length.toDouble();
-    for (var k = 0; k < order.length; k++) {
-      final gi = order[k];
-      final rng = FxRandom(seed, li * 4099 + gi * 13 + 0x5B00);
-      final r = math.sqrt((k + 0.5) / n) * 0.62;
-      final a = k * 2.39996 + li;
-      glyphs[gi].pile = Offset(r * math.cos(a), r * math.sin(a));
-      glyphs[gi].pileRot = rng.range(-0.5, 0.5);
-    }
-    var areaSum = 0.0;
-    for (final g in glyphs) {
-      areaSum += g.width * g.height;
-    }
-    final avgArea = areaSum / n;
-    final pileArea = math.pi * (0.62 * 0.95 * bx) * (0.62 * 0.9 * by);
-    final pileScale = math.min(0.6, math.max(0.26, math.sqrt(pileArea * 0.95 / (n * math.max(avgArea, 1)))));
-    final tiltRng = FxRandom(seed, li * 31 + 0x7117);
-    final liftEnd = sweepEnd + _liftTime;
-    final done = rm ? sweepStart + 0.6 : liftEnd + 0.95;
     lines.add(_Line(
       words: words,
       glyphs: glyphs,
-      enter: firstBreach - 0.45,
-      plunge: sweepStart - _plungeTime,
-      sweepStart: sweepStart,
-      sweepEnd: sweepEnd,
-      liftEnd: liftEnd,
-      done: done,
-      sx0: sx0,
-      sx1: sx1,
-      tilt: tiltRng.range(-0.08, 0.08),
-      pileScale: pileScale,
+      enter: first - 0.12,
+      sinkDuration: duration,
+      clear: clear,
+      done: clear + 0.48,
     ));
   }
 
@@ -511,51 +434,15 @@ _CerealPrepared _prepareCereal(EffectStageArgs args) {
     plateScale: plateScale,
     palette: pal,
     geo: geo,
-    spoon: spoon,
     font: font,
     baseline: baseline,
     W: W,
     H: H,
     fontSize: fs,
     unit: u,
-    exitDistance: (availH * 0.5 + 2.4 * by) / math.sin(_handleDir),
   );
 }
 
-// MARK: - Spoon shape
-
-_Spoon _spoonShape(double bx, double by, double angle, double extX, double extY) {
-  // Bowl: an oval a little broader toward the tip (+x), narrowing into the neck (-x).
-  final bowl = Path()
-    ..moveTo(bx, 0)
-    ..cubicTo(bx, by * 0.58, bx * 0.56, by, 0, by)
-    ..cubicTo(-bx * 0.52, by, -bx, by * 0.44, -bx, 0)
-    ..cubicTo(-bx, -by * 0.44, -bx * 0.52, -by, 0, -by)
-    ..cubicTo(bx * 0.56, -by, bx, -by * 0.58, bx, 0)
-    ..close();
-  // Handle: a narrow neck, then a long gently widening stem running out of frame.
-  final hw0 = 0.22 * by, hw1 = 0.12 * by, hw2 = 0.21 * by;
-  final neck = -bx * 1.32, end = -bx * 10.5;
-  final handle = Path()
-    ..moveTo(-bx * 0.78, -hw0)
-    ..cubicTo(-bx * 1.0, -hw0 * 0.8, -bx * 1.15, -hw1, neck, -hw1)
-    ..lineTo(end, -hw2)
-    ..quadraticBezierTo(end - hw2 * 2, 0, end, hw2)
-    ..lineTo(neck, hw1)
-    ..cubicTo(-bx * 1.15, hw1, -bx * 1.0, hw0 * 0.8, -bx * 0.78, hw0)
-    ..close();
-  final silhouette = Path()
-    ..addPath(handle, Offset.zero)
-    ..addPath(bowl, Offset.zero);
-  Path scaled(Path p, double sx, double sy, double tx) =>
-      p.transform(Float64List.fromList([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, tx, 0, 0, 1]));
-  final pool = scaled(bowl, 0.80, 0.74, 0.05 * bx);
-  final rim = scaled(bowl, 0.93, 0.91, 0.02 * bx);
-  final shineBase = Path()..addOval(Rect.fromLTWH(-0.24 * bx, -0.075 * by, 0.48 * bx, 0.15 * by));
-  final c = math.cos(0.42), s = math.sin(0.42);
-  final shine = shineBase.transform(Float64List.fromList([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0.38 * bx, -0.50 * by, 0, 1]));
-  return _Spoon(bowl, handle, silhouette, pool, rim, shine, bx, by, hw2, angle, extX, extY);
-}
 
 // MARK: - Baking
 
@@ -663,7 +550,7 @@ void _innerShadow(Canvas c, _Shape shape, Rect bounds, double dx, double dy, dou
 
 /// A puffy toasted piece of cereal in [shape]: a toasted side wall, a golden body that is darker
 /// toward its edges, a lit rim, specks and a sheen. With [glaze] it is sugar-frosted.
-void _cereal(Canvas c, _Shape shape, double fs, _CerealPalette pal, Color? glaze, int seed, {double wall = 0.065}) {
+void _cereal(Canvas c, _Shape shape, double fs, _CerealPalette pal, Color? glaze, int seed, {double wall = 0.038}) {
   final box = shape.box;
   final e = wall * fs;
   const steps = 8;
@@ -715,7 +602,7 @@ void _cereal(Canvas c, _Shape shape, double fs, _CerealPalette pal, Color? glaze
     sr,
     Paint()
       ..blendMode = BlendMode.srcATop
-      ..shader = ui.Gradient.radial(sc, sr, [Color.fromRGBO(255, 255, 255, glaze == null ? 0.42 : 0.7), const Color(0x00FFFFFF)]),
+      ..shader = ui.Gradient.radial(sc, sr, [Color.fromRGBO(255, 255, 255, glaze == null ? 0.30 : 0.42), const Color(0x00FFFFFF)]),
   );
   if (glaze != null) {
     // Sugar crystals.
@@ -725,7 +612,7 @@ void _cereal(Canvas c, _Shape shape, double fs, _CerealPalette pal, Color? glaze
       final r = rng.range(0.007, 0.016) * fs;
       c.drawCircle(Offset(x, y), r, atop..color = fxAlpha(pal.sugar, rng.range(0.55, 0.95)));
     }
-    final sparkles = math.max(1, (area * 3).floor());
+    final sparkles = (area * 1.1).floor();
     final star = Path();
     for (var i = 0; i < sparkles; i++) {
       final x = rng.range(box.left + w * 0.2, box.right - w * 0.2);
@@ -742,7 +629,7 @@ void _cereal(Canvas c, _Shape shape, double fs, _CerealPalette pal, Color? glaze
     c.drawPath(star, atop..color = pal.sugar);
   }
   c.restore();
-  shape.stroke(c, fxAlpha(pal.ink, 0.72), math.max(0.6, 0.02 * fs));
+  shape.stroke(c, fxAlpha(pal.ink, 0.57), math.max(0.4, 0.012 * fs));
 }
 
 /// What a piece leaves on the milk: a soft shadow to the lower right and a bright milk collar.
@@ -1000,32 +887,8 @@ class _Pose {
     required this.sx,
     required this.sy,
     required this.salpha,
-    required this.capture,
   });
-  final double x, y, rot, scale, alpha, frost, coat, lift, sx, sy, salpha, capture;
-}
-
-class _SpoonPose {
-  const _SpoonPose(this.c, this.twist, this.scale, this.alpha, this.height, this.submerge, this.speed);
-  final Offset c;
-  final double twist, scale, alpha, height, submerge, speed;
-}
-
-class _Drip {
-  const _Drip(this.release, this.land, this.from, this.to);
-  final double release, land;
-  final Offset from, to;
-}
-
-Offset _rotate(Offset v, double a) {
-  final c = math.cos(a), s = math.sin(a);
-  return Offset(v.dx * c - v.dy * s, v.dx * s + v.dy * c);
-}
-
-double _hopCurve(double a) {
-  if (a <= 0 || a >= 0.42) return 0;
-  if (a < 0.30) return math.sin(math.pi * a / 0.30);
-  return -0.18 * math.sin(math.pi * (a - 0.30) / 0.12); // a little dunk on landing
+  final double x, y, rot, scale, alpha, frost, coat, lift, sx, sy, salpha;
 }
 
 class _CerealPainter extends CustomPainter {
@@ -1069,11 +932,6 @@ class _CerealPainter extends CustomPainter {
     _drawFloaters(canvas);
     for (final j in onStage) {
       _drawLine(canvas, p.lines[j]);
-    }
-    if (!rm) {
-      for (final j in onStage) {
-        _drawSpoon(canvas, p.lines[j]);
-      }
     }
   }
 
@@ -1145,7 +1003,7 @@ class _CerealPainter extends CustomPainter {
   }
 
   void _lineRings(_Line l, List<_Ring> rings) {
-    final fs = p.fontSize, geo = p.geo, s = p.spoon;
+    final fs = p.fontSize, geo = p.geo;
     for (final g in l.glyphs) {
       final a = t - g.breach;
       if (a <= 0) continue;
@@ -1154,41 +1012,19 @@ class _CerealPainter extends CustomPainter {
         rings.add(_Ring(base, g.width * 0.45 + 0.9 * fs * easeOutCubicFx(a), 0.5 * math.pow(1 - a, 1.4)));
       }
       final h = t - g.lit - 0.30;
-      if (h > 0 && h < 0.85 && t < g.capture) {
+      if (h > 0 && h < 0.85 && t < g.sink) {
         final k = h / 0.85;
         rings.add(_Ring(base, g.width * 0.40 + 0.5 * fs * easeOutCubicFx(k), 0.55 * math.pow(1 - k, 1.6)));
       }
     }
-    // The spoon: a splash ring where it dips in, a wake along the sweep, one where it lifts out.
-    final a0 = t - l.sweepStart;
-    if (a0 > 0 && a0 < 1.3) {
-      final k = a0 / 1.3;
-      rings.add(_Ring(Offset(geo.cx + l.sx0, geo.cy), s.extX * 0.8 + 1.3 * fs * easeOutCubicFx(k), 0.85 * math.pow(1 - k, 1.5)));
-    }
-    final step = lowPower ? 0.24 : 0.16;
-    for (var k = 1;; k++) {
-      final tk = l.sweepStart + k * step;
-      if (tk >= l.sweepEnd || tk >= t) break;
-      final a = t - tk;
-      final sp = a < 0.8 ? _spoonPose(l, tk) : null;
-      if (sp != null) {
-        final q = a / 0.8;
-        rings.add(_Ring(sp.c, s.extX * 0.72 + 0.5 * fs * easeOutCubicFx(q), 0.28 * math.pow(1 - q, 1.5)));
-      }
-    }
-    final a1 = t - l.sweepEnd;
-    if (a1 > 0 && a1 < 1.2) {
-      final q = a1 / 1.2;
-      rings.add(_Ring(Offset(geo.cx + l.sx1, geo.cy), s.extX * 0.85 + 1.1 * fs * easeOutCubicFx(q), 0.7 * math.pow(1 - q, 1.5)));
-    }
-    for (var d = 0; d < 3; d++) {
-      final drip = _drip(l, d);
-      if (drip == null) continue;
-      final a = t - drip.land;
-      if (a > 0 && a < 0.8) {
-        final q = a / 0.8;
-        rings.add(_Ring(drip.to, 0.08 * fs + 0.5 * fs * easeOutCubicFx(q), 0.6 * math.pow(1 - q, 1.5)));
-      }
+    // Each letter leaves a ring where it sinks back under the milk.
+    for (var i = 0; i < l.glyphs.length; i++) {
+      if (lowPower && i.isOdd) continue;
+      final g = l.glyphs[i];
+      final a = (t - g.sink - 0.15) / 0.8;
+      if (a < 0 || a >= 1) continue;
+      final c = Offset(geo.cx + g.cx, geo.cy + g.cy + 0.13 * fs);
+      rings.add(_Ring(c, g.width * 0.38 + fs * 0.86 * easeOutCubicFx(a), 0.70 * (1 - a) * (1 - a)));
     }
   }
 
@@ -1233,59 +1069,36 @@ class _CerealPainter extends CustomPainter {
 
   _Pose? _pose(_Glyph g, _Line l, double at, bool reduce) {
     final age = at - g.breach;
-    if (age < 0) return null;
-    final fs = p.fontSize, u = p.unit;
-    final w = l.words[g.word];
-    final restX = p.geo.cx + g.cx, restY = p.geo.cy + g.cy;
-    final side = g.order.isEven ? -1.0 : 1.0;
-    double rise, appear, settle;
-    if (reduce) {
-      rise = fxSmoothstep(0, 0.4, age);
-      appear = rise;
-      settle = 0;
-    } else {
-      rise = springFx(age, response: 0.46, damping: 0.48);
-      appear = fxSmoothstep(0, 0.09, age);
-      settle = fxSmoothstep(0.12, 0.9, age);
-    }
-    final bobY = math.sin(at * 1.3 + g.phase) * 2.4 * u * settle;
-    final bobX = math.sin(at * 0.73 + g.phase * 1.7) * 1.3 * u * settle;
-    var rot = reduce ? 0.0 : (1 - math.min(1.0, rise)) * 0.3 * side + math.sin(at * 0.95 + g.phase * 2.3) * 0.05 * settle;
-    var scale = reduce ? 0.94 + 0.06 * rise : 0.45 + 0.55 * rise;
-    final glow = fxSmoothstep(w.start - 0.08, w.start + 0.14, at) * (1 - fxSmoothstep(w.end, w.end + 0.4, at));
-    final hop = reduce ? 0.0 : _hopCurve(at - g.lit);
-    final lift = (0.07 * glow + 0.17 * hop) * fs;
-    rot += hop * 0.12 * side;
-    scale *= 1 + 0.07 * glow;
-    final x = restX + bobX;
-    var y = restY + (1 - rise) * (reduce ? 0.10 : 0.34) * fs + bobY - lift;
-    final progress = at <= w.start ? 0.0 : fxClamp01((at - w.start) / math.max(w.end - w.start, 0.1));
-    final f = 0.1 * fs;
-    final edge = -f + (w.width + 2 * f) * progress;
-    final frost = progress > 0 ? fxSmoothstep(g.x0 - f, g.x0 + f, edge) : 0.0;
-    final coat = reduce ? 0.0 : 1 - fxSmoothstep(0, 0.42, age);
-    var alpha = appear;
-    if (reduce) {
-      final fade = 1 - fxSmoothstep(l.sweepStart, l.sweepStart + 0.5, at);
-      alpha *= fade;
-      y += (1 - fade) * 0.12 * fs;
-    }
-    final capture = reduce ? 0.0 : easeInOutCubicFx(fxClamp01((at - g.capture) / _captureTime));
-    final lifted = math.min(1.0, math.max(lift, 0) / (0.15 * fs));
-    final sAlpha = appear * (1 - capture) * (1 - 0.75 * lifted) * (reduce ? alpha : 1);
+    final sink = fxSmoothstep(g.sink, g.sink + l.sinkDuration, at);
+    if (age < 0 || sink >= 1) return null;
+    final fs = p.fontSize, w = l.words[g.word];
+    final rise = fxSmoothstep(0, math.min(0.34, math.max(0.012, w.start - g.breach)), age);
+    final depth = math.max(1 - rise, sink);
+    final wet = reduce ? 0.0 : depth;
+    final drift = reduce ? 0.0 : (1 - depth) * p.unit;
+    final bob = math.sin(at * 1.6 + g.phase) * drift;
+    final glow = fxSmoothstep(w.start - 0.05, w.start + 0.11, at) * (1 - fxSmoothstep(w.end, w.end + 0.3, at));
+    final crest = math.sin(math.pi * fxClamp01((age - 0.19) / 0.38));
+    final pulse = math.sin(math.pi * fxClamp01((at - g.lit) / 0.33));
+    final lift = reduce ? 0.0 : fs * (0.046 * crest + 0.033 * glow + 0.042 * pulse) * (1 - depth);
+    final x = p.geo.cx + g.cx + 0.72 * drift * math.sin(at * 0.87 + g.phase);
+    final y = p.geo.cy + g.cy + fs * 0.25 * wet + bob - lift;
+    final rot = reduce ? 0.0 : 0.018 * math.sin(at + g.phase) + 0.085 * wet * math.sin(g.phase);
+    final edge = fxClamp01((at - w.start) / math.max(w.end - w.start, 0.1)) * (w.width + fs * 0.2) - fs * 0.1;
+    final frost = fxSmoothstep(g.x0 - fs * 0.10, g.x0 + fs * 0.10, edge);
+    final a = reduce ? 1 - depth : 1 - fxSmoothstep(0.56, 1, depth);
     return _Pose(
       x: x,
       y: y,
       rot: rot,
-      scale: scale,
-      alpha: alpha,
+      scale: 1 - 0.105 * wet,
+      alpha: a,
       frost: frost,
-      coat: coat,
+      coat: wet,
       lift: lift,
-      sx: x + math.max(lift, 0) * 0.15,
-      sy: restY + bobY * 0.6 + math.max(lift, 0) * 0.2,
-      salpha: sAlpha,
-      capture: capture,
+      sx: x,
+      sy: p.geo.cy + g.cy + bob,
+      salpha: (1 - depth) * (1 - 0.45 * glow),
     );
   }
 
@@ -1310,10 +1123,12 @@ class _CerealPainter extends CustomPainter {
     canvas.scale(scale, scale);
     if (frost < 0.995) _image(canvas, sp.plain, sp.rect, alpha);
     if (frost > 0.005) _image(canvas, sp.frosted, sp.rect, alpha * frost);
-    if (coat > 0.01) {
-      // Milk still running off the letter: a film that clears from the top down.
+    if (coat > 0.001) {
+      // Each glyph is occluded bottom-up by milk, with a narrow light lip.
       final h = sp.box.height / 2;
-      final milk = pal.milkLight;
+      final water = (1 - 2 * coat) * (h + 0.07 * p.fontSize);
+      final feather = p.fontSize * 0.065;
+      final milk = pal.milk;
       paintGlyphTextWith(
         canvas,
         sp.text,
@@ -1321,8 +1136,12 @@ class _CerealPainter extends CustomPainter {
         sp.textAt,
         p.baseline,
         Paint()
-          ..shader = ui.Gradient.linear(Offset(0, -h), Offset(0, h),
-              [fxAlpha(milk, coat * coat * 0.92 * alpha), fxAlpha(milk, math.sqrt(coat) * 0.96 * alpha)]),
+          ..shader = ui.Gradient.linear(
+            Offset(0, water - feather),
+            Offset(0, water + feather),
+            [fxAlpha(milk, 0), fxAlpha(pal.milkLight, alpha), fxAlpha(milk, alpha)],
+            const [0, 0.45, 1],
+          ),
       );
     }
     canvas.restore();
@@ -1331,32 +1150,13 @@ class _CerealPainter extends CustomPainter {
   void _drawLine(Canvas canvas, _Line l) {
     final fs = p.fontSize, u = p.unit, geo = p.geo;
 
-    // 1. Words still to come wait under the surface as faint shapes.
-    final hintIn = fxSmoothstep(l.enter, l.enter + 0.45, t);
-    if (hintIn > 0.01) {
-      final c = fxAlpha(pal.hint, 0.11 * hintIn);
-      for (final g in l.glyphs) {
-        if (t >= g.breach) continue;
-        final sp = p.sprites[g.sprite];
-        final wob = rm ? 0.0 : math.sin(t * 1.7 + g.phase) * 1.5 * u;
-        for (final o in [Offset(-1.2 * u, -0.8 * u), Offset(1.2 * u, 0.8 * u)]) {
-          canvas.save();
-          // Twice, a little apart, so the shapes look soft under the milk.
-          canvas.translate(geo.cx + g.cx + wob + o.dx, geo.cy + g.cy + 0.09 * fs + o.dy);
-          canvas.scale(0.93, 0.93);
-          paintGlyphText(canvas, sp.text, p.font, sp.textAt, p.baseline, color: c);
-          canvas.restore();
-        }
-      }
-    }
-
     // 2. A glow of the highlight colour in the milk under the word being sung.
     for (final w in l.words) {
       final glow = fxSmoothstep(w.start - 0.08, w.start + 0.14, t) * (1 - fxSmoothstep(w.end, w.end + 0.4, t));
       if (glow <= 0.01) continue;
       final rx = w.width * 0.55 + 0.45 * fs;
       fxEllipseGlow(canvas, Offset(geo.cx + w.left + w.width / 2, geo.cy + w.cy + 0.12 * fs), rx, rx * math.max(geo.persp, 0.55),
-          [fxAlpha(pal.glaze, 0.34 * glow), fxAlpha(pal.glaze, 0)]);
+          [fxAlpha(pal.glaze, 0.18 * glow), fxAlpha(pal.glaze, 0)]);
     }
 
     final poses = <(int, _Pose)>[];
@@ -1373,9 +1173,8 @@ class _CerealPainter extends CustomPainter {
       _image(canvas, sp.surface, sp.surfaceRect.shift(Offset(ps.sx, ps.sy)), ps.salpha);
     }
 
-    // 4. The cereal letters (scooped ones are drawn with the spoon).
+    // 4. Letters and waterlines.
     for (final (i, ps) in poses) {
-      if (ps.capture > 0) continue;
       _drawLetter(canvas, l.glyphs[i].sprite, ps.x, ps.y, ps.rot, ps.scale, ps.alpha, ps.frost, ps.coat);
     }
 
@@ -1383,7 +1182,7 @@ class _CerealPainter extends CustomPainter {
     if (rm) return;
     final drops = Path();
     var anyDrop = false;
-    final perLetter = lowPower ? 4 : 7;
+    final perLetter = lowPower ? 2 : 4;
     for (final (i, _) in poses) {
       final g = l.glyphs[i];
       final a = t - g.breach;
@@ -1405,7 +1204,7 @@ class _CerealPainter extends CustomPainter {
         final r = g.width * 0.42 + 0.06 * fs + (0.9 + 0.8 * h2) * fs * a;
         final z = (1.45 + 0.7 * h3) * fs * a - 5.6 * fs * a * a;
         if (z <= -0.03 * fs) continue;
-        final rad = (0.026 + 0.02 * h3) * fs * (1 - 0.55 * a / 0.56);
+        final rad = (0.014 + 0.012 * h3) * fs * (1 - 0.55 * a / 0.56);
         final dx = math.cos(th) * r, dy = math.sin(th) * r * geo.persp - math.max(z, 0);
         drops.addOval(Rect.fromCircle(center: Offset(baseX + dx, baseY + dy), radius: rad));
         anyDrop = true;
@@ -1440,188 +1239,4 @@ class _CerealPainter extends CustomPainter {
     );
   }
 
-  // MARK: Spoon
-
-  _SpoonPose? _spoonPose(_Line l, double at) {
-    if (at < l.plunge || at > l.liftEnd) return null;
-    final geo = p.geo, s = p.spoon;
-    if (at < l.sweepStart) {
-      // Dipping in from above: big and high, shrinking onto the milk.
-      final k = fxClamp01((at - l.plunge) / math.max(l.sweepStart - l.plunge, 0.01));
-      final e = easeOutCubicFx(k);
-      final c = Offset(geo.cx + l.sx0 - (1 - e) * 0.45 * s.bx, geo.cy - (1 - e) * 0.55 * s.by);
-      return _SpoonPose(c, -(1 - e) * 0.16, 1 + 0.45 * (1 - e), fxSmoothstep(0, 0.35, k), 1 - e, fxSmoothstep(0.65, 1, k), 0);
-    }
-    if (at < l.sweepEnd) {
-      final k = (at - l.sweepStart) / math.max(l.sweepEnd - l.sweepStart, 0.01);
-      final f = 0.5 - 0.5 * math.cos(math.pi * k);
-      final c = Offset(geo.cx + l.sx0 + (l.sx1 - l.sx0) * f, geo.cy + math.sin(math.pi * k) * 0.10 * s.by);
-      return _SpoonPose(c, math.sin(math.pi * k) * 0.07, 1, 1, 0, 1, math.sin(math.pi * k));
-    }
-    // Lifting out toward the eater: up (bigger), along the handle and out of frame.
-    final k = fxClamp01((at - l.sweepEnd) / _liftTime);
-    final e = k * k * (1.7 - 0.7 * k);
-    final d = p.exitDistance * e;
-    final c = Offset(geo.cx + l.sx1 + math.cos(_handleDir) * d,
-        geo.cy + math.sin(_handleDir) * d - math.sin(math.pi * math.min(1, k * 1.6)) * 0.25 * s.by);
-    return _SpoonPose(c, 0.22 * e, 1 + 0.55 * fxSmoothstep(0, 1, k), 1 - fxSmoothstep(0.80, 1, k), fxSmoothstep(0, 0.5, k),
-        1 - fxSmoothstep(0, 0.28, k), 0);
-  }
-
-  Offset _shadowOffset(double height) {
-    final k = (0.10 + 0.85 * height) * p.spoon.by;
-    return Offset(k * 0.55, k);
-  }
-
-  _Drip? _drip(_Line l, int d) {
-    final td = l.sweepEnd + 0.06 + 0.13 * d;
-    final sp = _spoonPose(l, td);
-    if (sp == null) return null;
-    final s = p.spoon;
-    final angle = s.angle + l.tilt + sp.twist;
-    final down = _rotate(const Offset(0, 1), -angle);
-    final spread = (d - 1) * 0.35;
-    final local = Offset(down.dx * s.bx * 0.82 - down.dy * spread * s.bx, down.dy * s.by * 0.82 + down.dx * spread * s.by);
-    final w = _rotate(local, angle);
-    final from = Offset(sp.c.dx + w.dx * sp.scale, sp.c.dy + w.dy * sp.scale);
-    final off = _shadowOffset(sp.height);
-    return _Drip(td, td + 0.26, from, Offset(from.dx + off.dx, from.dy + off.dy + 0.2 * s.by));
-  }
-
-  void _drawSpoon(Canvas canvas, _Line l) {
-    final s = p.spoon, u = p.unit, fs = p.fontSize;
-
-    // Drips falling back from the lifted spoon.
-    final drops = Path();
-    var anyDrop = false;
-    for (var d = 0; d < 3; d++) {
-      final drip = _drip(l, d);
-      if (drip == null) continue;
-      final a = (t - drip.release) / (drip.land - drip.release);
-      if (a < 0 || a >= 1) continue;
-      final e = a * a;
-      final x = drip.from.dx + (drip.to.dx - drip.from.dx) * e;
-      final y = drip.from.dy + (drip.to.dy - drip.from.dy) * e;
-      final r = 0.04 * fs;
-      drops.addOval(Rect.fromLTWH(x - r * 0.8, y - r * 1.25, r * 1.6, r * 2.5));
-      anyDrop = true;
-    }
-    void drawDrops() {
-      if (!anyDrop) return;
-      canvas.drawPath(drops.shift(Offset(0.5 * u, 1.5 * u)), Paint()..color = fxAlpha(pal.milkDeep, 0.5));
-      canvas.drawPath(drops, Paint()..color = pal.milkLight);
-    }
-
-    final pose = _spoonPose(l, t);
-    if (pose == null) {
-      drawDrops();
-      return;
-    }
-    final angle = s.angle + l.tilt + pose.twist;
-
-    // Shadow on the milk: further off and fainter the higher the spoon is.
-    final off = _shadowOffset(pose.height);
-    canvas.save();
-    canvas.translate(pose.c.dx + off.dx, pose.c.dy + off.dy);
-    canvas.rotate(angle);
-    canvas.scale(pose.scale, pose.scale);
-    canvas.drawPath(s.silhouette, Paint()..color = fxAlpha(pal.milkDeep, pose.alpha * (0.30 - 0.15 * pose.height)));
-    canvas.restore();
-
-    // Bow wave pushed ahead of the bowl while it sweeps.
-    if (pose.speed > 0.02) {
-      final crest = Path(), trough = Path();
-      for (var k = 0; k <= 14; k++) {
-        final phi = -1.2 + 2.4 * k / 14;
-        final a = Offset(pose.c.dx + math.cos(phi) * s.extX * 1.04, pose.c.dy + math.sin(phi) * s.extY * 1.02);
-        final b = Offset(pose.c.dx + math.cos(phi) * (s.extX * 1.04 + 3.5 * u), pose.c.dy + math.sin(phi) * (s.extY * 1.02 + 3.5 * u));
-        if (k == 0) {
-          crest.moveTo(a.dx, a.dy);
-          trough.moveTo(b.dx, b.dy);
-        } else {
-          crest.lineTo(a.dx, a.dy);
-          trough.lineTo(b.dx, b.dy);
-        }
-      }
-      canvas.drawPath(
-          trough,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = math.max(1, 2.6 * u)
-            ..strokeCap = StrokeCap.round
-            ..color = fxAlpha(pal.milkDeep, 0.38 * pose.speed));
-      canvas.drawPath(
-          crest,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = math.max(1, 4.0 * u)
-            ..strokeCap = StrokeCap.round
-            ..color = fxAlpha(pal.milkLight, pose.speed));
-    }
-
-    canvas.save();
-    canvas.translate(pose.c.dx, pose.c.dy);
-    canvas.rotate(angle);
-    canvas.scale(pose.scale, pose.scale);
-    final a = pose.alpha;
-    final hw = s.handleWidth;
-    canvas.drawPath(
-      s.handle,
-      Paint()
-        ..shader = ui.Gradient.linear(Offset(0, -hw), Offset(0, hw),
-            [fxAlpha(pal.steelDark, a), fxAlpha(pal.steelLight, a), fxAlpha(pal.steel, a), fxAlpha(pal.steelDark, a)], const [0, 0.36, 0.68, 1]),
-    );
-    // The bowl is concave, so the side facing away from the light is the bright one.
-    final toLight = _rotate(const Offset(-0.7071, -0.7071), -angle);
-    canvas.drawPath(
-      s.bowl,
-      Paint()
-        ..shader = ui.Gradient.linear(Offset(toLight.dx * s.bx, toLight.dy * s.by), Offset(-toLight.dx * s.bx, -toLight.dy * s.by),
-            [fxAlpha(pal.steelDark, a), fxAlpha(pal.steel, a), fxAlpha(pal.steelLight, a)], const [0, 0.5, 1]),
-    );
-    canvas.drawPath(
-        s.rim,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(1, 2.6 * u)
-          ..color = fxAlpha(pal.steelLight, 0.95 * a));
-    canvas.drawPath(s.shine, Paint()..color = Color.fromRGBO(255, 255, 255, 0.6 * a));
-    if (pose.submerge > 0.01) canvas.drawPath(s.bowl, Paint()..color = fxAlpha(pal.milk, 0.6 * pose.submerge * a));
-    final pool = t >= l.sweepStart ? 1 - pose.submerge : 0.0;
-    if (pool > 0.01) {
-      final pa = a * pool;
-      canvas.drawPath(
-        s.pool,
-        Paint()
-          ..shader = ui.Gradient.linear(Offset(-toLight.dx * s.bx * 0.7, -toLight.dy * s.by * 0.7),
-              Offset(toLight.dx * s.bx * 0.7, toLight.dy * s.by * 0.7),
-              [fxAlpha(pal.milkLight, pa), fxAlpha(pal.milk, pa), fxAlpha(pal.milkShade, pa)], const [0, 0.5, 1]),
-      );
-    }
-    canvas.restore();
-
-    // Letters sliding into the spoon and riding in it.
-    for (final gl in l.glyphs) {
-      if (t < gl.capture) continue;
-      final fp = _pose(gl, l, t, false);
-      if (fp == null) continue;
-      final cap = fp.capture;
-      final local = Offset(gl.pile.dx * s.bx * 0.95, gl.pile.dy * s.by * 0.9);
-      final wv = _rotate(local, angle);
-      final tx = pose.c.dx + wv.dx * pose.scale, ty = pose.c.dy + wv.dy * pose.scale;
-      final arc = math.sin(math.pi * cap) * 0.28 * fs;
-      _drawLetter(
-        canvas,
-        gl.sprite,
-        fp.x + (tx - fp.x) * cap,
-        fp.y + (ty - fp.y) * cap - arc,
-        fp.rot + (gl.pileRot + pose.twist - fp.rot) * cap,
-        fp.scale + (l.pileScale * pose.scale - fp.scale) * cap,
-        pose.alpha * fp.alpha,
-        fp.frost,
-        0,
-      );
-    }
-    drawDrops();
-  }
 }

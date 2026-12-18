@@ -78,4 +78,30 @@ void main() {
     await frame(5.6); // final dissolve
     await frame(6.8); // after everything has left
   });
+
+  test('Mosaic tiles open into the line, stay placed while it is sung, and fold away after', () {
+    final settings = AppSettings.memory();
+    addTearDown(settings.dispose);
+    final colors = AlbumColors.fallback().vibrant.lyrics;
+    EffectStageArgs args() => EffectStageArgs(
+          lyrics: _lyrics,
+          lineIndex: 0,
+          time: 0,
+          colors: colors,
+          albumBackground: null,
+          canvas: const Size(1280, 720),
+          settings: settings,
+          preview: false,
+        );
+    final early = debugMosaicFrame(args(), -0.1);
+    final sung = debugMosaicFrame(args(), 2.0);
+    final after = debugMosaicFrame(args(), 9.0);
+    expect(sung.lines, 1);
+    expect(sung.tiles, greaterThan(40));
+    expect(sung.placed, greaterThan(0.99));
+    expect(early.placed, lessThan(sung.placed));
+    expect(after.lines, 0);
+    settings.setReduceMotion(true);
+    expect(debugMosaicFrame(args(), 0.2).placed, 1.0);
+  });
 }

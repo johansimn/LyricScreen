@@ -21,7 +21,7 @@ void main() {
     );
   }
 
-  testWidgets('CerealStage paints the bowl, breaching letters, frosting and the spoon without errors',
+  testWidgets('CerealStage paints the bowl, rising letters, frosting and the sink without errors',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -37,13 +37,14 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'time $t');
     }
 
-    // Before the line, breaching and frosting, the spoon's sweep, the lift and the next line.
+    // Before the line, rising and frosting, sinking, and the next line.
+    final sinkMid = (schedule.sinks.first + schedule.clear) / 2;
     for (final t in [
       -1.0,
       schedule.enter + 0.1,
       schedule.enter + 0.6,
-      (schedule.sweepStart + schedule.sweepEnd) / 2,
-      schedule.sweepEnd + 0.2,
+      sinkMid,
+      schedule.clear + 0.1,
       schedule.done + 0.3,
       9.0,
     ]) {
@@ -55,22 +56,30 @@ void main() {
 
     settings.setReduceMotion(true);
     await frame(schedule.enter + 0.6);
-    await frame((schedule.sweepStart + schedule.sweepEnd) / 2);
+    await frame(sinkMid);
   });
 
-  test('the spoon scoops every letter during its sweep, after the line is sung', () {
+  test('letters rise before they are sung and sink before the next line rises', () {
     final settings = AppSettings.memory();
     addTearDown(settings.dispose);
     final lines = debugCerealSchedule(args(settings, 0));
     expect(lines, isNotEmpty);
-    for (final l in lines) {
-      expect(l.enter, lessThan(l.sweepStart));
-      expect(l.sweepStart, lessThan(l.sweepEnd));
-      expect(l.sweepEnd, lessThanOrEqualTo(l.done));
-      expect(l.captures, isNotEmpty);
-      for (final c in l.captures) {
-        expect(c, greaterThanOrEqualTo(l.sweepStart - 1e-9));
-        expect(c, lessThanOrEqualTo(l.sweepEnd + 0.12 + 1e-9));
+    for (var i = 0; i < lines.length; i++) {
+      final l = lines[i];
+      expect(l.breaches, isNotEmpty);
+      expect(l.sinks.length, l.breaches.length);
+      expect(l.enter, lessThan(l.breaches.reduce((a, b) => a < b ? a : b)));
+      expect(l.clear, lessThan(l.done));
+      // Letters sink in reading order, and all before the line clears.
+      for (var k = 1; k < l.sinks.length; k++) {
+        expect(l.sinks[k], greaterThanOrEqualTo(l.sinks[k - 1]));
+      }
+      expect(l.sinks.last, lessThan(l.clear));
+      // No letter of the next line breaks the surface before this one has cleared.
+      if (i + 1 < lines.length) {
+        for (final b in lines[i + 1].breaches) {
+          expect(b, greaterThanOrEqualTo(l.clear - 1e-9));
+        }
       }
     }
   });

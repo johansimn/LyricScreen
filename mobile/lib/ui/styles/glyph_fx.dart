@@ -383,6 +383,25 @@ GlyphWord measureGlyphWord(String text, GlyphFont font) {
 
 // MARK: - Line layout (Swift EffectBuilder twin)
 
+/// The Mac EffectBuilder's type unit for a canvas: `min(W / 1512, H / 560)`, capped on the live
+/// (full-screen) stage so typography stays comfortable, as `StyleEnvironment.maxContentScale` does.
+/// A portrait phone is narrower than any Mac canvas, so it keeps words readable with a width floor.
+double macEffectUnit(Size canvas, {required bool preview}) {
+  final w = math.max(canvas.width, 1.0), h = math.max(canvas.height, 1.0);
+  final maxContent = preview ? double.infinity : math.max(0.3, math.min(math.min(w / 1100, h / 760), 1.35));
+  var unit = math.max(math.min(math.min(w / 1512, h / 560), maxContent), 0.16);
+  if (h > w && !preview) unit = math.max(unit, w / 900);
+  return unit;
+}
+
+/// `EffectBuilder`'s point size: `max(7, round(baseSize * unit * sizeScale))`.
+double macEffectFontSize(double baseSize, Size canvas, {required bool preview, double sizeScale = 1}) =>
+    math.max(7.0, (baseSize * macEffectUnit(canvas, preview: preview) * (preview ? 1.0 : sizeScale)).roundToDouble());
+
+/// The bold face of the user's lyric font, as `FontChoice.nsFont(size:)` picks it on the Mac.
+GlyphFont macLyricFont(double size, String? family) => GlyphFont(size: size, family: family, weight: FontWeight.w700);
+
+
 class GlyphLayoutWord {
   const GlyphLayoutWord({
     required this.text,
@@ -634,4 +653,76 @@ void fxEllipseGlow(Canvas canvas, Offset c, double rx, double ry, List<Color> co
       ..shader = RadialGradient(colors: colors, stops: stops).createShader(rect),
   );
   canvas.restore();
+}
+
+// MARK: - MaterialLyrics twin
+
+/// One line of a [MaterialScore]: the common fold (enter → ready, release → gone) and its fit scale.
+class MaterialLine {
+  const MaterialLine({
+    required this.source,
+    required this.enter,
+    required this.ready,
+    required this.release,
+    required this.gone,
+    required this.scale,
+  });
+
+  final GlyphLayoutLine source;
+  final double enter, ready, release, gone, scale;
+
+  /// (open, close): how far the line has formed and how far it has receded at [t].
+  (double, double) progress(double t) => (fxSmoothstep(enter, ready, t), fxSmoothstep(release, gone, t));
+}
+
+/// Centred lyrics for materials that coalesce and recede in the same space (Swift `MaterialLyrics`).
+/// Each line has two independent clocks: the common fold and the word onsets.
+class MaterialScore {
+  MaterialScore._(this.layout, this.lines, this.center, this.starts);
+
+  factory MaterialScore.build(Lyrics lyrics, GlyphLayout layout, Size canvas, {double? songEnd}) {
+    final w = math.max(canvas.width, 1.0);
+    final height = math.max(1.0, canvas.height);
+    final center = Offset(w / 2, height * 0.5);
+    final lastEnd = lyrics.lines.isEmpty ? 0.0 : lyrics.lines.map((l) => l.end).reduce(math.max);
+    final duration = songEnd ?? math.max(lyrics.estimatedDuration ?? 0.0, lastEnd + 4);
+    final rows = <MaterialLine>[];
+    final ls = layout.lines;
+    for (var i = 0; i < ls.length; i++) {
+      final line = ls[i];
+      if (line.words.isEmpty) continue;
+      final first = line.words.first, last = line.words.last;
+      final next = i + 1 < ls.length ? (ls[i + 1].words.isNotEmpty ? ls[i + 1].words.first.start : ls[i + 1].start) : duration;
+      final hold = math.min(0.22, math.max(0.065, (next - last.start) * 0.50));
+      final release = math.max(last.start + hold, math.min(next - 0.71, last.end + 0.68));
+      final gone = release + math.min(0.64, math.max(0.18, (next - release) * 0.65));
+      final enter = math.max(first.start - 0.77, (rows.isEmpty ? -1.0 : rows.last.gone) - 0.16);
+      var width = 1.0;
+      for (final wd in line.words) {
+        width = math.max(width, 2 * math.max(wd.x.abs(), (wd.x + wd.width).abs()));
+      }
+      final scale = math.min(1.0, math.min(w * 0.88 / width, height * 0.8 / (line.rows * layout.lineHeight)));
+      rows.add(MaterialLine(
+        source: line,
+        enter: math.min(enter, first.start - 0.14),
+        ready: first.start,
+        release: release,
+        gone: gone,
+        scale: scale,
+      ));
+    }
+    return MaterialScore._(layout, rows, center, [for (final r in rows) r.enter]);
+  }
+
+  final GlyphLayout layout;
+  final List<MaterialLine> lines;
+  final Offset center;
+  final List<double> starts;
+
+  /// The previous and the current line at [t] (the two that can be on stage together).
+  List<MaterialLine> active(double t) {
+    final i = fxLastIndex(starts, t);
+    if (i < 0) return const [];
+    return lines.sublist(math.max(i - 1, 0), i + 1);
+  }
 }
