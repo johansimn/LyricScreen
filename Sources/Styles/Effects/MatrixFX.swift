@@ -242,8 +242,11 @@ private struct Board {
         var pitch = p.fontSize * 0.112 * (env.surface == .fullScreen ? 1.22 : 1)
             * ((env.lowPower || env.reduceMotion) ? 1.18 : 1)
         let fb = p.fontSize * (MatrixFX.options.dotPitch ?? 0.112)
-        for attempt in 0..<8 {
-            let pr = pitch >= 3 ? pitch.rounded() : max(pitch, 1.5)
+        // Reserve space for the full header and all four codes even at large text sizes.
+        let pitchLimit = max(0.5, (maxW - 6) / 72)
+        pitch = min(pitch, pitchLimit)
+        for attempt in 0..<12 {
+            let pr = min(pitchLimit, pitch >= 3 ? pitch.rounded() : max(pitch, 0.5))
             let bezel = max((pr * 1.6).rounded(), 3)
             let cols = Int((maxW - bezel * 2) / pr)
             guard cols > 12 else { return nil }
@@ -251,7 +254,7 @@ private struct Board {
             let lyricRows = slots * slotStride + 1
             let rows = headerRows + lyricRows + footerRows
             let h = Double(rows) * pr + bezel * 2
-            if h <= availH || attempt == 7 || pr <= 1.5 {
+            if h <= availH || attempt == 11 || pr <= 0.5 {
                 let ww = Double(cols) * pr, wh = Double(rows) * pr
                 let cx = p.W / 2, cy = p.centreY(env)
                 let win = CGRect(x: (cx - ww / 2).rounded(), y: (cy - wh / 2).rounded(), width: ww, height: wh)
@@ -260,7 +263,7 @@ private struct Board {
                              frame: win.insetBy(dx: -bezel, dy: -bezel), bezel: bezel, fallbackPitch: fb, ascent: p.ascent,
                              lyricTop: headerRows, lyricAreaRows: lyricRows, footerTop: headerRows + lyricRows)
             }
-            pitch *= 0.88
+            pitch = min(pitch * 0.88, pr * (availH - bezel * 2) / Double(rows))
         }
         return nil
     }
@@ -553,7 +556,7 @@ private struct Board {
     // MARK: Fixed departures-board legend
 
     /// Width in board columns of a fixed 5x7 label. Spaces are two cells wide; letters are one
-    /// cell apart, so the legend stays compact enough to fit three city rows on any canvas.
+    /// cell apart, so the legend stays compact enough to fit four flight rows on any canvas.
     func legendWidth(_ text: String) -> Int {
         var x = 0
         var any = false

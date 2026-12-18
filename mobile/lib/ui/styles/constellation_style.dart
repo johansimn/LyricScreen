@@ -38,99 +38,6 @@ const double _flare = 0.6;
 const double _leave = 0.9;
 final double _flareFloor = math.exp(-5.5 * _flare);
 
-class _RealConstellation {
-  const _RealConstellation({
-    required this.name,
-    required this.subtitle,
-    required this.stars,
-    required this.edges,
-  });
-
-  final String name;
-  final String subtitle;
-  final List<(double x, double y, double mag)> stars;
-  final List<(int, int)> edges;
-}
-
-const List<_RealConstellation> _realConstellations = [
-  _RealConstellation(name: 'ARIES', subtitle: 'THE RAM', stars: [
-    (0.10, -0.04, 0.18), (-0.26, -0.28, 0.48), (-0.54, -0.44, 0.68),
-    (0.48, -0.36, 0.76), (0.88, 0.04, 0.80), (0.62, 0.42, 0.88), (0.26, 0.24, 0.86),
-  ], edges: [(0, 1), (1, 2), (1, 3), (3, 4), (4, 5), (5, 0), (0, 6)]),
-  _RealConstellation(name: 'CANCER', subtitle: 'THE CRAB', stars: [
-    (-0.76, 0.36, 0.72), (0.14, 0.26, 0.52), (0.06, -0.14, 0.58),
-    (0.72, -0.52, 0.78), (-0.52, -0.56, 0.78), (0.86, 0.16, 0.88),
-    (-0.18, -0.82, 0.86), (0.44, 0.72, 0.84),
-  ], edges: [(0, 1), (1, 2), (2, 4), (1, 5), (1, 3), (2, 6), (1, 7)]),
-  _RealConstellation(name: 'LIBRA', subtitle: 'THE SCALES', stars: [
-    (-0.44, -0.72, 0.48), (-0.72, -0.24, 0.52), (0.64, 0.56, 0.62),
-    (0.14, 0.12, 0.68), (0.30, -0.16, 0.76), (0.44, 0.82, 0.78),
-    (-0.18, 0.64, 0.84), (0.86, 0.06, 0.84),
-  ], edges: [(0, 1), (0, 4), (1, 3), (4, 3), (3, 2), (3, 5), (2, 5), (1, 6), (2, 7)]),
-  _RealConstellation(name: 'CASSIOPEIA', subtitle: 'THE QUEEN', stars: [
-    (-0.78, -0.38, 0.48), (-0.36, 0.10, 0.24), (0.02, -0.38, 0.30),
-    (0.42, 0.18, 0.48), (0.82, -0.30, 0.54), (-0.10, 0.56, 0.82),
-    (0.52, 0.68, 0.82), (0.24, -0.08, 0.86),
-  ], edges: [(0, 1), (1, 2), (2, 3), (3, 4), (1, 5), (3, 6), (2, 7)]),
-  _RealConstellation(name: 'CYGNUS', subtitle: 'THE SWAN', stars: [
-    (-0.20, -0.86, 0.14), (0.02, 0.02, 0.38), (0.68, -0.10, 0.44),
-    (-0.62, -0.08, 0.54), (0.12, 0.88, 0.38), (-0.08, 0.52, 0.76),
-    (0.56, 0.24, 0.72), (0.50, 0.50, 0.82), (-0.34, 0.74, 0.80),
-  ], edges: [(0, 1), (1, 4), (3, 1), (1, 2), (2, 6), (6, 7), (7, 4), (1, 5), (5, 8), (8, 4)]),
-  _RealConstellation(name: 'LYRA', subtitle: 'THE LYRE', stars: [
-    (0.00, -0.78, 0.10), (-0.28, -0.28, 0.62), (-0.22, 0.02, 0.58),
-    (-0.05, 0.35, 0.62), (-0.35, 0.65, 0.52), (0.25, 0.55, 0.46),
-    (0.18, 0.18, 0.62), (0.22, -0.20, 0.58), (0.44, -0.44, 0.82), (0.38, 0.74, 0.86),
-  ], edges: [(0, 1), (1, 2), (2, 3), (2, 4), (4, 3), (3, 5), (5, 6), (6, 2), (1, 7), (7, 6), (7, 8), (5, 9)]),
-  _RealConstellation(name: 'GEMINI', subtitle: 'THE TWINS', stars: [
-    (0.34, -0.86, 0.34), (0.04, -0.42, 0.24), (-0.16, 0.84, 0.44),
-    (-0.04, 0.22, 0.58), (0.38, 0.06, 0.64), (-0.44, 0.26, 0.68),
-    (-0.54, 0.56, 0.78), (0.60, 0.54, 0.78), (0.12, 0.56, 0.82), (-0.64, -0.06, 0.82),
-  ], edges: [(0, 1), (1, 3), (3, 2), (0, 4), (4, 3), (1, 5), (5, 6), (4, 7), (3, 8), (1, 9)]),
-  _RealConstellation(name: 'PISCES', subtitle: 'THE FISH', stars: [
-    (0.05, 0.45, 0.42), (-0.66, -0.42, 0.44), (-0.78, -0.15, 0.62),
-    (-0.10, -0.68, 0.68), (-0.45, -0.72, 0.62), (0.28, 0.15, 0.68),
-    (0.60, 0.25, 0.72), (0.78, 0.55, 0.68), (0.55, 0.82, 0.78), (0.15, 0.92, 0.68),
-  ], edges: [(0, 1), (1, 2), (1, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (8, 9)]),
-  _RealConstellation(name: 'LEO', subtitle: 'THE LION', stars: [
-    (-0.86, 0.48, 0.14), (-0.50, 0.22, 0.62), (-0.28, -0.04, 0.28),
-    (-0.04, -0.22, 0.62), (-0.18, -0.48, 0.68), (-0.42, -0.68, 0.54),
-    (0.22, -0.28, 0.44), (0.48, -0.12, 0.54), (0.92, -0.20, 0.24),
-    (0.66, 0.28, 0.82), (0.20, 0.50, 0.86),
-  ], edges: [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (2, 6), (6, 7), (7, 8), (3, 6), (6, 9), (6, 10)]),
-  _RealConstellation(name: 'ORION', subtitle: 'THE HUNTER', stars: [
-    (-0.42, -0.62, 0.14), (0.42, -0.58, 0.34), (-0.18, 0.00, 0.44),
-    (0.00, 0.02, 0.34), (0.18, 0.04, 0.44), (-0.36, 0.68, 0.40),
-    (0.42, 0.72, 0.10), (0.02, -0.30, 0.58), (-0.30, 0.30, 0.52),
-    (0.02, -0.78, 0.66), (0.64, -0.20, 0.78), (-0.76, -0.06, 0.80),
-  ], edges: [(0, 7), (7, 1), (0, 2), (1, 4), (2, 3), (3, 4), (2, 5), (4, 6), (5, 6), (3, 8), (2, 8), (1, 7), (7, 9), (0, 11), (1, 10)]),
-  _RealConstellation(name: 'URSA MAJOR', subtitle: 'THE GREAT BEAR', stars: [
-    (-0.84, -0.42, 0.28), (-0.72, 0.10, 0.38), (-0.36, 0.20, 0.44),
-    (-0.22, -0.18, 0.54), (0.12, -0.25, 0.28), (0.42, -0.20, 0.34),
-    (0.80, -0.05, 0.34), (-0.96, 0.28, 0.74), (0.10, -0.62, 0.78),
-    (0.08, -0.12, 0.84), (0.66, 0.42, 0.86), (-0.50, 0.60, 0.84), (0.36, -0.68, 0.72),
-  ], edges: [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (1, 7), (4, 8), (5, 12), (6, 10), (1, 11), (2, 11), (4, 9)]),
-  _RealConstellation(name: 'SAGITTARIUS', subtitle: 'THE ARCHER', stars: [
-    (-0.16, -0.46, 0.42), (-0.46, -0.10, 0.52), (-0.56, 0.34, 0.28),
-    (-0.10, 0.20, 0.42), (0.26, -0.18, 0.32), (0.42, -0.02, 0.58),
-    (0.18, -0.38, 0.56), (0.56, 0.30, 0.58), (0.12, 0.52, 0.62),
-    (0.56, -0.48, 0.52), (0.74, -0.20, 0.68), (0.68, -0.62, 0.62), (0.90, -0.42, 0.80),
-  ], edges: [(1, 2), (2, 3), (3, 1), (3, 8), (1, 0), (0, 6), (6, 4), (4, 5), (5, 7), (4, 7), (7, 8), (0, 1), (4, 9), (9, 11), (11, 10), (10, 12), (5, 10)]),
-  _RealConstellation(name: 'DRACO', subtitle: 'THE DRAGON', stars: [
-    (-0.84, 0.16, 0.34), (-0.72, -0.18, 0.38), (-0.56, -0.44, 0.42),
-    (-0.46, -0.14, 0.48), (-0.30, 0.22, 0.52), (-0.12, 0.46, 0.44),
-    (0.14, 0.34, 0.54), (0.34, 0.02, 0.40), (0.28, -0.34, 0.46),
-    (0.50, -0.54, 0.32), (0.76, -0.42, 0.48), (0.88, -0.68, 0.26), (0.68, -0.78, 0.44), (-0.08, -0.02, 0.64),
-  ], edges: [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (12, 9), (7, 13)]),
-  _RealConstellation(name: 'SCORPIUS', subtitle: 'THE SCORPION', stars: [
-    (-0.04, 0.04, 0.12), (-0.26, -0.56, 0.42), (0.06, -0.46, 0.48),
-    (0.26, -0.22, 0.68), (-0.44, -0.70, 0.62), (0.06, -0.14, 0.74),
-    (0.24, 0.30, 0.58), (0.16, 0.56, 0.52), (0.06, 0.78, 0.58),
-    (0.36, 0.88, 0.52), (0.64, 0.82, 0.62), (0.84, 0.60, 0.42),
-    (0.86, 0.34, 0.62), (0.74, 0.04, 0.52), (0.60, -0.12, 0.28), (0.52, -0.24, 0.58),
-  ], edges: [(4, 1), (1, 2), (2, 3), (3, 0), (2, 5), (0, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (12, 13), (13, 14), (14, 15), (0, 5), (0, 3)]),
-];
-
 class _StarNode {
   const _StarNode({
     required this.word,
@@ -151,24 +58,16 @@ class _StarNode {
 
 class _ConstellationFigure {
   _ConstellationFigure({
-    required this.name,
-    required this.subtitle,
     required this.start,
     required this.end,
     required this.leave,
-    required this.guideStars,
-    required this.guideEdges,
     required this.stars,
     required this.drift,
   });
 
-  final String name;
-  final String subtitle;
   final double start;
   double end;
   double leave;
-  final List<(Offset pos, double size)> guideStars;
-  final List<(int, int)> guideEdges;
   final List<_StarNode> stars;
   final Offset drift;
 }
@@ -227,7 +126,7 @@ _ConstellationLayout _constellationLayoutFor(EffectStageArgs args) {
   final unit = math.max(math.min(W / 1512.0, H / 560.0), 0.18);
   final typeScale = math.min(W / 1100.0, H / 550.0);
   final scale = args.preview ? 1.0 : args.settings.textScale.clamp(0.65, 1.45).toDouble();
-  final fontSize = math.min(H * 0.086, math.max(10.0, 38.0 * typeScale * scale * (args.preview ? 1.25 : 1.0)));
+  final fontSize = math.min(H * 0.086, math.max(10.0, 40.0 * typeScale * scale * (args.preview ? 1.25 : 1.0)));
   final family = args.settings.font.family;
   final immersive = !args.preview && !args.settings.reduceMotion;
 
@@ -292,174 +191,49 @@ _ConstellationLayout _constellationLayoutFor(EffectStageArgs args) {
   }
 
   final figures = <_ConstellationFigure>[];
-  final safeLeft = W * 0.14;
-  final safeRight = W * 0.86;
-  final safeTop = H * 0.17;
-  final safeBottom = H * 0.83;
-  final safeSpanX = math.max(40.0, safeRight - safeLeft);
-  final safeSpanY = math.max(40.0, safeBottom - safeTop);
-  var lastName = '';
-
-  _RealConstellation pickReal(int count, int fi, double pickRnd) {
-    final cands = _realConstellations.where((c) => c.stars.length >= count).toList();
-    List<_RealConstellation> pool;
-    if (cands.isEmpty) {
-      pool = (_realConstellations.toList()..sort((a, b) => b.stars.length.compareTo(a.stars.length))).take(3).toList();
-    } else if (count <= 7) {
-      final compact = cands.where((c) => c.stars.length <= 10).toList();
-      pool = compact.isEmpty ? cands : compact;
-    } else if (count <= 11) {
-      final mid = cands.where((c) => c.stars.length <= 13).toList();
-      pool = mid.isEmpty ? cands : mid;
-    } else {
-      pool = cands;
-    }
-    final nonRepeat = pool.where((c) => c.name != lastName).toList();
-    final source = nonRepeat.isEmpty ? pool : nonRepeat;
-    final picked = source[(fi + (pickRnd * source.length).floor()) % source.length];
-    lastName = picked.name;
-    return picked;
-  }
-
-  List<int> walkStars(_RealConstellation c, int count) {
-    final total = c.stars.length;
-    if (total == 0) return [];
-    final adj = List.generate(total, (_) => <int>[]);
-    for (final e in c.edges) {
-      if (e.$1 < total && e.$2 < total) {
-        adj[e.$1].add(e.$2);
-        adj[e.$2].add(e.$1);
-      }
-    }
-    var startIdx = 0;
-    var bestScore = double.infinity;
-    for (var i = 0; i < total; i++) {
-      final sc = c.stars[i].$1 + c.stars[i].$2 * 0.55;
-      if (sc < bestScore) {
-        bestScore = sc;
-        startIdx = i;
-      }
-    }
-    final visited = <int>{startIdx};
-    final order = <int>[startIdx];
-    var cur = startIdx;
-    while (order.length < math.min(count, total)) {
-      final neigh = adj[cur].where((x) => !visited.contains(x)).toList();
-      final candList = neigh.isNotEmpty ? neigh : [for (var i = 0; i < total; i++) if (!visited.contains(i)) i];
-      if (candList.isEmpty) break;
-      int nextNode = candList.first;
-      var bestDist = double.infinity;
-      for (final x in candList) {
-        final dist = math.sqrt(math.pow(c.stars[x].$1 - c.stars[cur].$1, 2) + math.pow(c.stars[x].$2 - c.stars[cur].$2, 2));
-        if (dist < bestDist) {
-          bestDist = dist;
-          nextNode = x;
-        }
-      }
-      visited.add(nextNode);
-      order.add(nextNode);
-      cur = nextNode;
-    }
-    return order;
-  }
-
+  final width = math.max(1.0, W * 0.89);
+  final gap = math.min(width * 0.14, fontSize * 0.88);
   for (final line in args.lyrics.lines) {
     final words = line.words;
     if (words.isEmpty) continue;
     final widths = <double>[];
     for (final w in words) {
-      final tp = textPainterFor(w.display, size: fontSize, fontFamily: family, weight: FontWeight.w700);
-      widths.add(math.max(1.0, tp.width));
+      final tp = textPainterFor(w.display, size: fontSize, fontFamily: family, weight: FontWeight.w800);
+      widths.add(math.max(1.0, tp.width * 1.24));
       tp.dispose();
     }
     var first = 0;
     while (first < words.length) {
       final fi = figures.length;
       double r(int step) => hashUnit(fi, first + step, words.length, 0xC0457);
-      final chunkMax = math.min(15, words.length - first);
-      final c = pickReal(chunkMax, fi, r(1));
-      final count = math.min(chunkMax, c.stars.length);
-      final limit = first + count;
-
-      final minSX = c.stars.map((s) => s.$1).reduce(math.min);
-      final maxSX = c.stars.map((s) => s.$1).reduce(math.max);
-      final minSY = c.stars.map((s) => s.$2).reduce(math.min);
-      final maxSY = c.stars.map((s) => s.$2).reduce(math.max);
-      final spanSX = math.max(0.35, maxSX - minSX);
-      final spanSY = math.max(0.35, maxSY - minSY);
-      final rot = -0.10 + 0.20 * r(2);
-      final cosR = math.cos(rot), sinR = math.sin(rot);
-      final shiftX = (-0.04 + 0.08 * r(3)) * W;
-      final shiftY = (fi.isEven ? -0.025 : 0.025) * H;
-
-      final guideStars = <(Offset, double)>[];
-      var cenX = 0.0, cenY = 0.0;
-      for (final st in c.stars) {
-        final nx = ((st.$1 - minSX) / spanSX) - 0.5;
-        final ny = ((st.$2 - minSY) / spanSY) - 0.5;
-        final rx = nx * cosR - ny * sinR;
-        final ry = nx * sinR + ny * cosR;
-        final pt = Offset(
-          (W * 0.5 + shiftX + rx * safeSpanX).clamp(safeLeft, safeRight).toDouble(),
-          (H * 0.50 + shiftY + ry * safeSpanY).clamp(safeTop, safeBottom).toDouble(),
-        );
-        cenX += pt.dx;
-        cenY += pt.dy;
-        guideStars.add((pt, math.max(0.75, 1.35 - st.$3 * 0.55)));
+      var limit = first;
+      var used = 0.0;
+      while (limit < words.length && limit - first < 10) {
+        final slot = math.min(width, widths[limit]) + (limit == first ? 0 : gap);
+        if (limit > first && used + slot > width) break;
+        used += slot;
+        limit++;
       }
-      final cen = Offset(cenX / math.max(1, guideStars.length), cenY / math.max(1, guideStars.length));
-      final walk = walkStars(c, count);
-      final placedRects = <Rect>[];
+      final space = math.max(0.0, width - used) / (limit - first);
+      final middle = H * (fi.isEven ? 0.306 : 0.694);
+      final swing = math.max(0.0, math.min(H * 0.14, 0.181 * H - fontSize * 1.68));
+      var x = (W - width) / 2;
+      var above = r(0) < 0.5;
       final stars = <_StarNode>[];
-      for (var i = 0; i < count; i++) {
-        final gs = guideStars[walk[i % walk.length]];
-        final mw = widths[first + i];
-        final fitScale = math.min(1.0, (W * 0.42) / math.max(1.0, mw * 1.46));
-        final dyMag = fontSize * 0.96;
-        final cands = [
-          Offset(0, -dyMag),
-          Offset(0, dyMag),
-          Offset(mw * 0.34, -dyMag * 0.78),
-          Offset(-mw * 0.34, -dyMag * 0.78),
-          Offset(mw * 0.34, dyMag * 0.78),
-          Offset(-mw * 0.34, dyMag * 0.78),
-        ];
-        var best = gs.$1.dy < cen.dy ? cands[0] : cands[1];
-        var bestPen = double.infinity;
-        final estW = mw * 0.85 * fitScale;
-        final estH = fontSize * 0.95 * fitScale;
-        for (final off in cands) {
-          final lx = gs.$1.dx + off.dx, ly = gs.$1.dy + off.dy;
-          final rect = Rect.fromCenter(center: Offset(lx, ly), width: estW, height: estH);
-          var pen = 0.0;
-          if (rect.left < W * 0.04) pen += (W * 0.04 - rect.left) * 8;
-          if (rect.right > W * 0.96) pen += (rect.right - W * 0.96) * 8;
-          if (rect.top < 12) pen += (12 - rect.top) * 8;
-          if (rect.bottom > H - 12) pen += (rect.bottom - (H - 12)) * 8;
-          for (final pr in placedRects) {
-            final inf = pr.inflate(6);
-            if (inf.overlaps(rect)) {
-              final inter = inf.intersect(rect);
-              pen += inter.width * inter.height * 0.25;
-            }
-          }
-          if (((lx - gs.$1.dx) * (gs.$1.dx - cen.dx) + (ly - gs.$1.dy) * (gs.$1.dy - cen.dy)) > 0) pen -= 18;
-          if (pen < bestPen) {
-            bestPen = pen;
-            best = off;
-          }
-        }
-        final lx = (gs.$1.dx + best.dx).clamp(W * 0.08 + estW * 0.45, W * 0.92 - estW * 0.45).toDouble();
-        final ly = (gs.$1.dy + best.dy).clamp(estH * 0.7, H - estH * 0.7).toDouble();
-        placedRects.add(Rect.fromCenter(center: Offset(lx, ly), width: estW, height: estH));
+      for (var i = first; i < limit; i++) {
+        final w = math.min(width, widths[i]);
+        final sign = above ? -1.0 : 1.0;
+        final jitter = limit - first == 1 ? 0.0 : (r(4*i+1)-0.5) * space * 0.32;
         stars.add(_StarNode(
-          word: words[first + i],
-          pos: gs.$1,
-          labelOffset: Offset(lx - gs.$1.dx, ly - gs.$1.dy),
-          labelAbove: ly < gs.$1.dy,
-          maxFitScale: fitScale,
-          size: gs.$2,
+          word: words[i],
+          pos: Offset(x + (w + space) * 0.5 + jitter, middle + sign * swing * (0.38 + 0.62*r(4*i+2))),
+          labelOffset: Offset(0, sign * fontSize * 1.02),
+          labelAbove: above,
+          maxFitScale: w / widths[i],
+          size: 0.88 + r(4*i+3)*0.28,
         ));
+        x += w + space + gap;
+        if (i == first || stars[stars.length - 2].labelAbove == above || r(4*i+4) < 0.73) above = !above;
       }
 
       final last = words[limit - 1];
@@ -470,13 +244,9 @@ _ConstellationLayout _constellationLayoutFor(EffectStageArgs args) {
       final shift = fi.isEven ? -1.0 : 1.0;
       final drift = Offset((-0.02 + 0.04 * r(90)) * W, shift * H * 0.045);
       figures.add(_ConstellationFigure(
-        name: c.name,
-        subtitle: c.subtitle,
         start: words[first].start,
         end: end,
         leave: _leave,
-        guideStars: guideStars,
-        guideEdges: c.edges,
         stars: stars,
         drift: drift,
       ));
@@ -689,48 +459,6 @@ class _ConstellationPainter extends CustomPainter {
     final hi = args.colors.highlight.color;
     final ambient = mixColor(icy, hi, 0.45);
 
-    // Real constellation chart guide lines & subtle astronomical badge.
-    for (final e in f.guideEdges) {
-      if (e.$1 >= f.guideStars.length || e.$2 >= f.guideStars.length) continue;
-      final pa = f.guideStars[e.$1].$1 + delta;
-      final pb = f.guideStars[e.$2].$1 + delta;
-      final d = (pb - pa).distance;
-      final dotStep = math.max(4.0, 7.0 * u);
-      final steps = math.max(1, (d / dotStep).floor());
-      final guidePaint = Paint()
-        ..color = withA(ambient, 0.30 * appear * fade)
-        ..strokeWidth = math.max(0.75, 1.0 * u)
-        ..strokeCap = StrokeCap.round;
-      for (var k = 0; k < steps; k += 2) {
-        final p0 = Offset.lerp(pa, pb, k / steps)!;
-        final p1 = Offset.lerp(pa, pb, math.min(1.0, (k + 0.6) / steps))!;
-        canvas.drawLine(p0, p1, guidePaint);
-      }
-    }
-    for (final gs in f.guideStars) {
-      canvas.drawCircle(
-        gs.$1 + delta,
-        math.max(1.3, 1.75 * gs.$2 * math.max(u, 0.55)),
-        Paint()..color = withA(icy, 0.42 * appear * fade),
-      );
-    }
-    if (appear > 0.05) {
-      final badge = TextPainter(
-        text: TextSpan(
-          text: '${f.name} · ${f.subtitle}',
-          style: TextStyle(
-            fontSize: math.max(9.0, layout.fontSize * 0.34),
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.6,
-            color: withA(icy, 0.34 * appear * fade),
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      badge.paint(canvas, Offset((size.width - badge.width) / 2, size.height - math.max(20.0, layout.fontSize * 0.72)));
-      badge.dispose();
-    }
-
     // Solo-word leading star tail.
     if (f.stars.length == 1) {
       final s = f.stars.first;
@@ -875,12 +603,9 @@ class _ConstellationPainter extends CustomPainter {
             ? smoothstep(next - 0.04, next + 0.22, t)
             : smoothstep(f.end - 0.12, f.end + 0.25, t);
         final heroWeight = 1.0 - handoffOut;
-        final popX = clamp01((age + 0.08) / 0.28) - 1.0;
-        final pop = reduce ? 1.0 : (popX * popX * (2.4 * popX + 1.4) + 1.0);
-        final olderShrink = j + 1 < f.stars.length ? math.max(0.58, 0.72 - 0.03 * math.max(0, f.stars.length - 1 - j)) : 0.66;
-        final dynScale = heroWeight * (1.44 * (0.72 + 0.28 * pop) + 0.06 * flare) + handoffOut * olderShrink;
+        final dynScale = reduce ? 1.0 : 1 + 0.15 * heroWeight + 0.07 * flare;
         final labelScale = s.maxFitScale * dynScale;
-        final alpha = (0.64 + 0.36 * heroWeight) * smoothstep(-0.02, 0.065, age) * fade;
+        final alpha = (0.87 + 0.13 * heroWeight) * (0.72 + 0.28 * smoothstep(0, 0.065, age)) * fade;
         final labelColor = mixColor(tint, Colors.white, 0.35 * heroWeight);
         final tp = TextPainter(
           text: TextSpan(
@@ -902,7 +627,7 @@ class _ConstellationPainter extends CustomPainter {
           textDirection: TextDirection.ltr,
           maxLines: 1,
         )..layout();
-        final anchor = c + s.labelOffset * (0.85 + 0.22 * heroWeight);
+        final anchor = c + s.labelOffset;
         pendingLabels.add((tp: tp, anchor: anchor, scale: labelScale));
       }
     }

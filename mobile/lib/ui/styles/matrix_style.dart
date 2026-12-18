@@ -7,14 +7,7 @@ import '../../core/models.dart';
 import '../color_utils.dart';
 import 'effect_stage.dart';
 
-/// Dot Matrix: a physical split-flap departures board set at Tokyo Narita (NRT).
-///
-/// A black anodised chassis holds a smoked-glass window. Every cell is a real card
-/// face with a hinge seam and pins. Words are set in a 5x7 pixel face; each letter's
-/// cards flip over with a damped overshoot in step with the voice, then settle into
-/// a warm overdriven glow with bloom, glass reflections and a faint mechanical jitter.
-/// The header and rotating flight strip use a compact 3x5 pixel face showing Tokyo
-/// Narita, the local clock and real airlines, destinations, times, gates and statuses.
+/// Four fixed airport rows share a split-flap board with the current lyric.
 class MatrixStage extends StatefulWidget {
   const MatrixStage({super.key, required this.args});
 
@@ -73,7 +66,7 @@ class _MatrixPainter extends CustomPainter {
     // parent stage backdrop, not by this painter.
     _drawChassis(canvas, pal, rich);
     _drawFlapGrid(canvas, pal, rich);
-    _drawDepartures(canvas, pal, t);
+    _drawDepartures(canvas, pal);
 
     final claims = board.claims(t);
     final flipDuration = args.settings.reduceMotion ? 0.10 : 0.18;
@@ -361,7 +354,7 @@ class _MatrixPainter extends CustomPainter {
           colors: [Colors.black.withValues(alpha: 0.62), Colors.black.withValues(alpha: 0)],
         ).createShader(Rect.fromLTWH(window.left, window.top, window.width, sh)),
     );
-    // Recessed dividers separate the header, lyric stage and NRT departures strip.
+    // Recessed dividers separate the header, lyric stage and flight strip.
     final sep = math.max(1.0, pitch * 0.55);
     final lyricRows = board.lyricRows;
     for (final y in [
@@ -390,72 +383,9 @@ class _MatrixPainter extends CustomPainter {
     );
   }
 
-  ({Color ink, Color hot}) _nrtColors(_NRTKind kind, _MatrixPalette pal) {
-    const amber = Color(0xFFFF9E40);
-    const red = Color(0xFFFF473D);
-    final gate = _mix(pal.hot, amber, 0.28);
-    final delayed = _mix(pal.led, amber, 0.55);
-    final cancelled = _mix(pal.led, red, 0.65);
-    return switch (kind) {
-      _NRTKind.onTime => (ink: pal.led.withValues(alpha: 0.62), hot: pal.led.withValues(alpha: 0.14)),
-      _NRTKind.boarding => (
-          ink: _mix(pal.led, Colors.white, 0.18).withValues(alpha: 0.82),
-          hot: pal.hot.withValues(alpha: 0.36),
-        ),
-      _NRTKind.gateClosed => (ink: gate.withValues(alpha: 0.74), hot: gate.withValues(alpha: 0.24)),
-      _NRTKind.departed => (
-          ink: _mix(pal.led, Colors.white, 0.15).withValues(alpha: 0.42),
-          hot: pal.led.withValues(alpha: 0.05),
-        ),
-      _NRTKind.delayed => (ink: delayed.withValues(alpha: 0.76), hot: delayed.withValues(alpha: 0.28)),
-      _NRTKind.cancelled => (ink: cancelled.withValues(alpha: 0.66), hot: cancelled.withValues(alpha: 0.22)),
-    };
-  }
-
-  _DepartureColumns _departureColumns() {
-    const gap = 3;
-    const base = _MatrixBoard.margin + 1;
-    final avail = board.cols - base - (_MatrixBoard.margin + 1);
-    final codeW = _nrtCodeW;
-    final destFullW = _nrtDestFullW;
-    final destShortW = _nrtDestShortW;
-    final iataW = _nrtIataW;
-    final timeW = _nrtTimeW;
-    final gateW = _nrtGateW;
-    final statusW = _nrtStatusW;
-    final fullNeed = codeW + destFullW + timeW + gateW + statusW + gap * 4;
-    final shortNeed = codeW + destShortW + timeW + statusW + gap * 3;
-    final compactNeed = codeW + iataW + timeW + statusW + gap * 3;
-    final minimalNeed = iataW + timeW + statusW + gap * 2;
-    if (avail >= fullNeed) {
-      final d = base + codeW + gap;
-      final t = d + destFullW + gap;
-      final g = t + timeW + gap;
-      return _DepartureColumns(_DepartureMode.full, base, d, t, g, g + gateW + gap);
-    }
-    if (avail >= shortNeed) {
-      final d = base + codeW + gap;
-      final t = d + destShortW + gap;
-      return _DepartureColumns(_DepartureMode.short, base, d, t, -1, t + timeW + gap);
-    }
-    if (avail >= compactNeed) {
-      final d = base + codeW + gap;
-      final t = d + iataW + gap;
-      return _DepartureColumns(_DepartureMode.compact, base, d, t, -1, t + timeW + gap);
-    }
-    if (avail >= minimalNeed) {
-      final t = base + iataW + gap;
-      return _DepartureColumns(_DepartureMode.minimal, -1, base, t, -1, t + timeW + gap);
-    }
-    return const _DepartureColumns(_DepartureMode.card, 0, 0, 0, 0, 0);
-  }
-
-  void _drawDepartures(Canvas canvas, _MatrixPalette pal, double t) {
-    final schedule = _nrtDepartures(t);
+  void _drawDepartures(Canvas canvas, _MatrixPalette pal) {
     final headerInk = _mix(pal.led, const Color(0xFFFFF7E0), 0.14).withValues(alpha: 0.66);
     final headerHot = pal.hot.withValues(alpha: 0.28);
-    final labelInk = pal.led.withValues(alpha: 0.42);
-    final labelHot = pal.led.withValues(alpha: 0.06);
     const margin = _MatrixBoard.margin;
     final avail = board.cols - 2 * (margin + 1);
 
@@ -474,124 +404,41 @@ class _MatrixPainter extends CustomPainter {
       canvas.drawPath(paths.hot, Paint()..color = hot);
     }
 
-    // Header: Departures title and local clock, matching macOS Departures split-flap board.
-    const title = 'DEPARTURES';
-    const depTitle = 'DEPARTURES';
-    final clock = schedule.clock;
-    final local = 'LOCAL $clock';
-    final wTitle = _nrtTitleW;
-    final wDep = _nrtDepTitleW;
-    final wClock = _pixelLegendWidth(clock);
-    final wLocal = _pixelLegendWidth(local);
-    if (avail >= wTitle + 6 + wLocal) {
-      paintRun(title, margin + 1, 3, headerInk, headerHot, false);
-      paintRun(local, board.cols - margin - 1 - wLocal, 3, headerInk, headerHot, false);
-    } else if (avail >= wDep + 4 + wClock) {
-      paintRun(depTitle, margin + 1, 3, headerInk, headerHot, false);
-      paintRun(clock, board.cols - margin - 1 - wClock, 3, headerInk, headerHot, false);
-    } else {
-      final miniDep = _nrtMiniDepW;
-      final miniClock = _nrtMiniClockW;
-      final miniNrt = _nrtMiniNrtW;
-      if (avail >= miniDep + 3 + miniClock) {
-        paintRun(depTitle, margin + 1, 4, headerInk, headerHot, true);
-        paintRun(clock, board.cols - margin - 1 - miniClock, 4, headerInk, headerHot, true);
-      } else if (avail >= miniNrt + 3 + miniClock) {
-        paintRun('DEP', margin + 1, 4, headerInk, headerHot, true);
-        paintRun(clock, board.cols - margin - 1 - miniClock, 4, headerInk, headerHot, true);
-      } else {
-        paintRun('DEP', math.max(0, (board.cols - miniNrt) ~/ 2), 4, headerInk, headerHot, true);
-      }
+    final small = avail < _pixelLegendWidth('DEPARTURES');
+    final measure = small ? _miniLegendWidth : _pixelLegendWidth;
+    final title = avail >= measure('DEPARTURES') ? 'DEPARTURES' : 'DEP';
+    final room = avail - measure(title) - 3;
+    final clock = room >= measure('LOCAL 09:41') ? 'LOCAL 09:41' : '09:41';
+    paintRun(title, margin + 1, small ? 4 : 3, headerInk, headerHot, small);
+    if (room >= measure(clock)) {
+      paintRun(clock, board.cols - margin - 1 - measure(clock), small ? 4 : 3, headerInk, headerHot, small);
     }
 
-    final lay = _departureColumns();
-    final footerTop = board.footerTop;
-    if (lay.mode == _DepartureMode.card) {
-      final pool = schedule.rows.take(6).toList();
-      if (pool.isEmpty) return;
-      final idx = (math.max(0.0, t) ~/ 5) % pool.length;
-      final r = pool[idx];
-      final line1 = '${r.flight.code}  ${r.flight.iata}';
-      final line2 = '${r.time}  G${r.flight.gate}';
-      final line3 = r.shortStatus;
-      final neutralInk = pal.led.withValues(alpha: 0.60);
-      final neutralHot = pal.led.withValues(alpha: 0.08);
-      final codeInk = _mix(pal.led, pal.hot, 0.06).withValues(alpha: 0.64);
-      final st = _nrtColors(r.kind, pal);
-      paintRun(line1, math.max(0, (board.cols - _miniLegendWidth(line1)) ~/ 2), footerTop + 10,
-          codeInk, pal.led.withValues(alpha: 0.10), true);
-      paintRun(line2, math.max(0, (board.cols - _miniLegendWidth(line2)) ~/ 2), footerTop + 20,
-          neutralInk, neutralHot, true);
-      paintRun(line3, math.max(0, (board.cols - _miniLegendWidth(line3)) ~/ 2), footerTop + 30,
-          st.ink, st.hot, true);
-      return;
-    }
-
-    final labelRow = footerTop + 2;
-    switch (lay.mode) {
-      case _DepartureMode.full:
-        paintRun('FLIGHT', lay.codeCol, labelRow, labelInk, labelHot, true);
-        paintRun('DESTINATION', lay.destCol, labelRow, labelInk, labelHot, true);
-        paintRun('TIME', lay.timeCol, labelRow, labelInk, labelHot, true);
-        paintRun('GATE', lay.gateCol, labelRow, labelInk, labelHot, true);
-        paintRun('STATUS', lay.statusCol, labelRow, labelInk, labelHot, true);
-        break;
-      case _DepartureMode.short:
-      case _DepartureMode.compact:
-        paintRun('FLIGHT', lay.codeCol, labelRow, labelInk, labelHot, true);
-        paintRun('DEST', lay.destCol, labelRow, labelInk, labelHot, true);
-        paintRun('TIME', lay.timeCol, labelRow, labelInk, labelHot, true);
-        paintRun('STATUS', lay.statusCol, labelRow, labelInk, labelHot, true);
-        break;
-      case _DepartureMode.minimal:
-        paintRun('DEST', lay.destCol, labelRow, labelInk, labelHot, true);
-        paintRun('TIME', lay.timeCol, labelRow, labelInk, labelHot, true);
-        paintRun('STATUS', lay.statusCol, labelRow, labelInk, labelHot, true);
-        break;
-      case _DepartureMode.card:
-        break;
-    }
-
-    final rows = schedule.rows.take(4).toList();
-    for (var i = 0; i < rows.length; i++) {
-      final r = rows[i];
-      final row = footerTop + 11 + i * 8;
-      final dim = i == rows.length - 1 && rows.length == 4 ? 0.94 : 1.0;
-      final codeInk = _mix(pal.led, pal.hot, 0.06).withValues(alpha: 0.62 * dim);
-      final codeHot = pal.led.withValues(alpha: 0.10 * dim);
-      final neutralInk = pal.led.withValues(alpha: 0.56 * dim);
-      final neutralHot = pal.led.withValues(alpha: 0.07 * dim);
-      final st = _nrtColors(r.kind, pal);
-      final stInk = _fade(st.ink, dim);
-      final stHot = _fade(st.hot, dim);
-      switch (lay.mode) {
-        case _DepartureMode.full:
-          paintRun(r.flight.code, lay.codeCol, row, codeInk, codeHot, true);
-          paintRun(r.flight.city, lay.destCol, row, neutralInk, neutralHot, true);
-          paintRun(r.time, lay.timeCol, row, neutralInk, neutralHot, true);
-          paintRun(r.flight.gate, lay.gateCol, row, neutralInk, neutralHot, true);
-          paintRun(r.status, lay.statusCol, row, stInk, stHot, true);
-          break;
-        case _DepartureMode.short:
-          paintRun(r.flight.code, lay.codeCol, row, codeInk, codeHot, true);
-          paintRun(r.flight.short, lay.destCol, row, neutralInk, neutralHot, true);
-          paintRun(r.time, lay.timeCol, row, neutralInk, neutralHot, true);
-          paintRun(r.status, lay.statusCol, row, stInk, stHot, true);
-          break;
-        case _DepartureMode.compact:
-          paintRun(r.flight.code, lay.codeCol, row, codeInk, codeHot, true);
-          paintRun(r.flight.iata, lay.destCol, row, neutralInk, neutralHot, true);
-          paintRun(r.time, lay.timeCol, row, neutralInk, neutralHot, true);
-          paintRun(r.status, lay.statusCol, row, stInk, stHot, true);
-          break;
-        case _DepartureMode.minimal:
-          paintRun(r.flight.iata, lay.destCol, row, neutralInk, neutralHot, true);
-          paintRun(r.time, lay.timeCol, row, neutralInk, neutralHot, true);
-          paintRun(r.status, lay.statusCol, row, stInk, stHot, true);
-          break;
-        case _DepartureMode.card:
-          break;
-      }
+    const flights = [
+      ('SNA', '09:41', 'ON TIME'),
+      ('LAX', '10:05', 'DELAYED'),
+      ('NRT', '10:20', 'BOARDING'),
+      ('COK', '10:35', 'DEPARTED'),
+    ];
+    const left = margin + 2;
+    final width = board.cols - left * 2;
+    final mini = width < _pixelLegendWidth('SNA') + _pixelLegendWidth('09:41') +
+        _pixelLegendWidth('BOARDING') + 8;
+    final span = mini ? _miniLegendWidth : _pixelLegendWidth;
+    final endCode = left + flights.map((flight) => span(flight.$1)).reduce(math.max);
+    final statusX = board.cols - left - flights.map((flight) => span(flight.$3)).reduce(math.max);
+    final showStatus = statusX >= endCode + 3;
+    final timeX = math.min((showStatus ? statusX - 3 : board.cols - left) - span('09:41'),
+        math.max(endCode + 4, margin + width * 3 ~/ 10));
+    for (var i = 0; i < flights.length; i++) {
+      final (code, time, status) = flights[i];
+      final y = board.footerTop + (mini ? 5 : 4) + i * 9;
+      final tint = i == 1 ? _mix(pal.hot, const Color(0xffff9e40), 0.25) : pal.led;
+      final ink = tint.withValues(alpha: i == 3 ? 0.44 : 0.62);
+      final hot = tint.withValues(alpha: i == 1 || i == 2 ? 0.30 : 0.12);
+      paintRun(code, left, y, ink, hot, mini);
+      if (timeX >= endCode + 3) paintRun(time, timeX, y, ink, hot, mini);
+      if (showStatus) paintRun(status, statusX, y, ink, hot, mini);
     }
   }
 
@@ -902,272 +749,10 @@ class _FlipCell {
   final double jitter;
 }
 
-enum _NRTKind { onTime, boarding, gateClosed, departed, delayed, cancelled }
-
-class _NRTFlight {
-  const _NRTFlight(
-    this.code,
-    this.city,
-    this.short,
-    this.iata,
-    this.minute,
-    this.gate, {
-    this.delay = 0,
-    this.cancelled = false,
-  });
-
-  final String code;
-  final String city;
-  final String short;
-  final String iata;
-  final int minute;
-  final String gate;
-  final int delay;
-  final bool cancelled;
-}
-
-_NRTFlight _nrt(String code, String city, String short, String iata, String time, String gate,
-    {int delay = 0, bool cancelled = false}) {
-  final parts = time.split(':');
-  final minute = int.parse(parts[0]) * 60 + int.parse(parts[1]);
-  return _NRTFlight(code, city, short, iata, minute, gate, delay: delay, cancelled: cancelled);
-}
-
-/// Signature airport rows shown on the split-flap departures strip (`SNA`, `LAX`, `NRT`, `COK`),
-/// matching macOS `MatrixFX`.
-final List<_NRTFlight> _nrtFlights = [
-  _nrt('SNA 941', 'ORANGE COUNTY', 'ORANGE CO', 'SNA', '09:41', '14'),
-  _nrt('LAX 105', 'LOS ANGELES', 'LOS ANGELES', 'LAX', '10:05', '22', delay: 14),
-  _nrt('NRT 102', 'TOKYO NARITA', 'TOKYO NRT', 'NRT', '10:20', '41'),
-  _nrt('COK 103', 'COCHIN', 'COCHIN', 'COK', '10:35', '08'),
-  _nrt('JL 25', 'HONG KONG', 'HONG KONG', 'HKG', '10:45', '94'),
-  _nrt('NH 871', 'MANILA', 'MANILA', 'MNL', '09:38', '54'),
-  _nrt('KE 704', 'SEOUL INCHEON', 'SEOUL', 'ICN', '09:45', '72'),
-  _nrt('OZ 102', 'SEOUL INCHEON', 'SEOUL', 'ICN', '09:50', '81'),
-  _nrt('SQ 11', 'SINGAPORE', 'SINGAPORE', 'SIN', '10:00', '42'),
-  _nrt('CX 501', 'HONG KONG', 'HONG KONG', 'HKG', '10:05', '63'),
-  _nrt('TG 677', 'BANGKOK', 'BANGKOK', 'BKK', '10:15', '91'),
-  _nrt('CI 101', 'TAIPEI', 'TAIPEI', 'TPE', '10:20', '27'),
-  _nrt('MU 272', 'SHANGHAI PUDONG', 'SHANGHAI', 'PVG', '10:30', '33'),
-  _nrt('PR 431', 'MANILA', 'MANILA', 'MNL', '10:35', '64', cancelled: true),
-  _nrt('JL 43', 'LONDON HEATHROW', 'LONDON', 'LHR', '10:45', '84', delay: 25),
-  _nrt('NH 203', 'FRANKFURT', 'FRANKFURT', 'FRA', '10:55', '76'),
-  _nrt('AF 275', 'PARIS CDG', 'PARIS', 'CDG', '11:05', '71'),
-  _nrt('BA 6', 'LONDON HEATHROW', 'LONDON', 'LHR', '11:15', '74'),
-  _nrt('LH 716', 'FRANKFURT', 'FRANKFURT', 'FRA', '11:25', '77'),
-  _nrt('LX 161', 'ZURICH', 'ZURICH', 'ZRH', '11:35', '83'),
-  _nrt('UA 78', 'NEW YORK JFK', 'NEW YORK', 'JFK', '11:45', '113'),
-  _nrt('DL 120', 'LOS ANGELES', 'LOS ANGELES', 'LAX', '12:00', '112'),
-  _nrt('AC 4', 'VANCOUVER', 'VANCOUVER', 'YVR', '12:15', '93'),
-  _nrt('HA 457', 'HONOLULU', 'HONOLULU', 'HNL', '12:30', '96'),
-  _nrt('EK 319', 'DUBAI', 'DUBAI', 'DXB', '12:45', '62'),
-  _nrt('QR 807', 'DOHA', 'DOHA', 'DOH', '13:00', '66'),
-  _nrt('TK 53', 'ISTANBUL', 'ISTANBUL', 'IST', '13:15', '68'),
-  _nrt('AY 74', 'HELSINKI', 'HELSINKI', 'HEL', '13:30', '82'),
-  _nrt('QF 26', 'SYDNEY', 'SYDNEY', 'SYD', '13:45', '71'),
-  _nrt('NZ 90', 'AUCKLAND', 'AUCKLAND', 'AKL', '14:00', '77'),
-  _nrt('AI 307', 'DELHI', 'DELHI', 'DEL', '14:15', '53'),
-  _nrt('KL 862', 'AMSTERDAM', 'AMSTERDAM', 'AMS', '14:30', '65'),
-  _nrt('AZ 785', 'ROME FIUMICINO', 'ROME', 'FCO', '14:45', '67'),
-  _nrt('NH 106', 'LOS ANGELES', 'LOS ANGELES', 'LAX', '15:05', '111'),
-  _nrt('UA 32', 'SAN FRANCISCO', 'SAN FRANCISCO', 'SFO', '16:30', '31'),
-  _nrt('DL 166', 'SEATTLE', 'SEATTLE', 'SEA', '16:55', '32'),
-  _nrt('JL 62', 'LOS ANGELES', 'LOS ANGELES', 'LAX', '17:05', '112'),
-  _nrt('NH 10', 'LOS ANGELES', 'LOS ANGELES', 'LAX', '17:20', '113'),
-  _nrt('AA 176', 'DALLAS FORT WORTH', 'DALLAS', 'DFW', '17:30', '35'),
-  _nrt('TG 641', 'BANGKOK', 'BANGKOK', 'BKK', '17:45', '92'),
-  _nrt('CX 505', 'HONG KONG', 'HONG KONG', 'HKG', '18:05', '64'),
-  _nrt('KE 706', 'SEOUL INCHEON', 'SEOUL', 'ICN', '18:20', '73'),
-  _nrt('SQ 12', 'SINGAPORE', 'SINGAPORE', 'SIN', '18:30', '43'),
-  _nrt('OZ 104', 'SEOUL INCHEON', 'SEOUL', 'ICN', '18:50', '82'),
-  _nrt('LH 714', 'MUNICH', 'MUNICH', 'MUC', '20:40', '78'),
-  _nrt('AF 293', 'PARIS CDG', 'PARIS', 'CDG', '20:55', '72'),
-  _nrt('EK 317', 'DUBAI', 'DUBAI', 'DXB', '21:00', '63'),
-  _nrt('QR 809', 'DOHA', 'DOHA', 'DOH', '21:30', '67'),
-  _nrt('TK 51', 'ISTANBUL', 'ISTANBUL', 'IST', '21:45', '69'),
-];
-
-const int _nrtBaseMinute = 9 * 60 + 41;
-
-String _nrtClock(double minutes) {
-  final total = minutes.floor();
-  final m = ((total % 1440) + 1440) % 1440;
-  return '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
-}
-
-String _nrtTimeString(int minute) {
-  final m = ((minute % 1440) + 1440) % 1440;
-  return '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
-}
-
-double _nrtNowMinutes(double t) => _nrtBaseMinute + math.max(0.0, t) / 60.0;
-
-class _NRTDeparture {
-  const _NRTDeparture({
-    required this.flight,
-    required this.effective,
-    required this.time,
-    required this.status,
-    required this.shortStatus,
-    required this.kind,
-  });
-
-  final _NRTFlight flight;
-  final int effective;
-  final String time;
-  final String status;
-  final String shortStatus;
-  final _NRTKind kind;
-}
-
-_NRTDeparture _nrtDeparture(_NRTFlight f, double now) {
-  final eff = f.minute + f.delay;
-  final time = _nrtTimeString(f.cancelled ? f.minute : eff);
-  if (f.cancelled) {
-    return _NRTDeparture(
-      flight: f,
-      effective: eff,
-      time: time,
-      status: 'CANCELLED',
-      shortStatus: 'CANCELLED',
-      kind: _NRTKind.cancelled,
-    );
-  }
-  final delta = eff - now;
-  if (f.delay > 0 && delta > 12) {
-    return _NRTDeparture(
-      flight: f,
-      effective: eff,
-      time: time,
-      status: 'DELAYED',
-      shortStatus: 'DELAYED',
-      kind: _NRTKind.delayed,
-    );
-  }
-  if (delta > 12) {
-    return _NRTDeparture(
-      flight: f,
-      effective: eff,
-      time: time,
-      status: 'ON TIME',
-      shortStatus: 'ON TIME',
-      kind: _NRTKind.onTime,
-    );
-  }
-  if (delta > 5) {
-    return _NRTDeparture(
-      flight: f,
-      effective: eff,
-      time: time,
-      status: 'BOARDING',
-      shortStatus: 'BOARDING',
-      kind: _NRTKind.boarding,
-    );
-  }
-  if (delta > 0) {
-    return _NRTDeparture(
-      flight: f,
-      effective: eff,
-      time: time,
-      status: 'GATE CLOSED',
-      shortStatus: 'CLOSED',
-      kind: _NRTKind.gateClosed,
-    );
-  }
-  return _NRTDeparture(
-    flight: f,
-    effective: eff,
-    time: time,
-    status: 'DEPARTED',
-    shortStatus: 'DEPARTED',
-    kind: _NRTKind.departed,
-  );
-}
-
-({String clock, List<_NRTDeparture> rows}) _nrtDepartures(double t) {
-  final now = _nrtNowMinutes(t);
-  var rows = [
-    for (final f in _nrtSortedFlights)
-      if ((f.minute + f.delay) >= now - 8) _nrtDeparture(f, now),
-  ];
-  if (rows.isEmpty) {
-    rows = [
-      for (final f in _nrtSortedFlights.skip(math.max(0, _nrtSortedFlights.length - 4)))
-        _NRTDeparture(
-          flight: f,
-          effective: f.minute + f.delay,
-          time: _nrtTimeString(f.minute + f.delay),
-          status: 'DEPARTED',
-          shortStatus: 'DEPARTED',
-          kind: _NRTKind.departed,
-        ),
-    ];
-  }
-  return (clock: _nrtClock(now), rows: rows);
-}
-
-final List<_NRTFlight> _nrtSortedFlights = [..._nrtFlights]..sort((a, b) {
-    final ae = a.minute + a.delay;
-    final be = b.minute + b.delay;
-    if (ae != be) return ae.compareTo(be);
-    return a.code.compareTo(b.code);
-  });
-
-final int _nrtCodeW = [
-  _miniLegendWidth('FLIGHT'),
-  ..._nrtFlights.map((f) => _miniLegendWidth(f.code)),
-].reduce(math.max);
-
-final int _nrtDestFullW = [
-  _miniLegendWidth('DESTINATION'),
-  ..._nrtFlights.map((f) => _miniLegendWidth(f.city)),
-].reduce(math.max);
-
-final int _nrtDestShortW = [
-  _miniLegendWidth('DEST'),
-  ..._nrtFlights.map((f) => _miniLegendWidth(f.short)),
-].reduce(math.max);
-
-final int _nrtIataW = [
-  _miniLegendWidth('DEST'),
-  ..._nrtFlights.map((f) => _miniLegendWidth(f.iata)),
-].reduce(math.max);
-
-final int _nrtTimeW = math.max(_miniLegendWidth('TIME'), _miniLegendWidth('09:41'));
-
-final int _nrtGateW = [
-  _miniLegendWidth('GATE'),
-  ..._nrtFlights.map((f) => _miniLegendWidth(f.gate)),
-].reduce(math.max);
-
-final int _nrtStatusW = [
-  _miniLegendWidth('STATUS'),
-  ...const ['ON TIME', 'BOARDING', 'GATE CLOSED', 'DEPARTED', 'DELAYED', 'CANCELLED']
-      .map((t) => _miniLegendWidth(t)),
-].reduce(math.max);
-
-final int _nrtTitleW = _pixelLegendWidth('DEPARTURES');
-final int _nrtDepTitleW = _pixelLegendWidth('DEPARTURES');
-final int _nrtMiniDepW = _miniLegendWidth('DEPARTURES');
-final int _nrtMiniClockW = _miniLegendWidth('09:41');
-final int _nrtMiniNrtW = _miniLegendWidth('DEP');
-
 class _LegendPaths {
   const _LegendPaths(this.base, this.hot);
   final Path base;
   final Path hot;
-}
-
-enum _DepartureMode { full, short, compact, minimal, card }
-
-class _DepartureColumns {
-  const _DepartureColumns(this.mode, this.codeCol, this.destCol, this.timeCol, this.gateCol, this.statusCol);
-  final _DepartureMode mode;
-  final int codeCol;
-  final int destCol;
-  final int timeCol;
-  final int gateCol;
-  final int statusCol;
 }
 
 int _pixelLegendWidth(String text) {
@@ -1242,7 +827,6 @@ final Map<String, _PixelGlyph> _miniGlyphCache = {
   for (final e in _miniGlyphSpecs.entries) e.key: _parseGlyph(e.value),
 };
 
-Color _fade(Color c, double k) => c.withValues(alpha: (c.a * k).clamp(0.0, 1.0));
 
 class _MatrixPalette {
   _MatrixPalette(LyricColors colors, AlbumBackground? album) {
@@ -1388,6 +972,8 @@ class _MatrixBoard {
 
     final maxW = canvas.width * (preview ? 0.92 : 0.90);
     final availH = canvas.height * (preview ? 0.92 : 0.88);
+
+    pitch = math.min(pitch, math.max(0.5, (maxW - 8) / 78));
 
     // Very long words are clipped to a readable run of split-flap cells, so an
     // 80-character word or a tiny preview tile cannot starve the layout loop.

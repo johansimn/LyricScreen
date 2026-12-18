@@ -50,8 +50,8 @@ enum StyleID {
   djBooth('DJ Booth', StyleFamily.showpieces, "A live DJ booth, club lights and a jumping crowd while the lyrics roll past.", ['#080512', '#1B1030', '#FF4FD8']),
   darts('Darts', StyleFamily.showpieces, "A dart lands on the angled board for each word.", ['#0B0A08', '#241A12', '#E04B3C']),
   slime('Slime', StyleFamily.showpieces, "Glossy album-colored slime oozes across the screen as words rise out of splotches and melt back in.", ['#06140D', '#123328', '#7CFF9B']),
-  kintsugi('Kintsugi', StyleFamily.showpieces, "Molten gold cracks race through dark ceramic and weld fractured porcelain letters back together.", ['#120D10', '#2A1F1B', '#F2B84B']),
-  stainedGlass('Stained Glass', StyleFamily.showpieces, "Cathedral sunbeams ignite mosaic leaded-glass words across a backlit rose window.", ['#0A0D1A', '#1C2448', '#FFB35C']);
+  cereal('Cereal', StyleFamily.showpieces, "Cereal letters pop out of milk and a spoon scoops the line away.", ['#FCE9BE', '#F8C574', '#FFF5E3']),
+  stainedGlass('Stained Glass', StyleFamily.showpieces, "Stained glass pieces fly into place, glow as you sing and shatter.", ['#0A0D1A', '#1C2448', '#FFB35C']);
 
   const StyleID(this.title, this.family, this.blurb, this.backdropHex);
   final String title;
@@ -63,7 +63,7 @@ enum StyleID {
   bool get drawsWithoutLyrics => this == StyleID.japanMap;
 
   static StyleID fromName(String name) =>
-      StyleID.values.firstWhere((s) => s.name == name, orElse: () => StyleID.visual);
+      name == 'kintsugi' ? StyleID.cereal : StyleID.values.firstWhere((s) => s.name == name, orElse: () => StyleID.visual);
 }
 
 enum LyricFontChoice {
