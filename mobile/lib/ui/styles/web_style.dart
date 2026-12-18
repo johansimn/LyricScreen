@@ -1,753 +1,383 @@
+// ignore_for_file: library_private_types_in_public_api
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models.dart';
 import '../color_utils.dart';
+import 'constellation_style.dart' show nebulaPlatePixels;
 import 'effect_stage.dart';
+import 'mac_kit.dart';
 
-/// Web: a living silk orb web spun around the lyric line. Every word shoots a braided radial
-/// strand from the hub, lands at its tip as a bright readable node, and then capture threads fill
-/// the sectors between landed strands. Dew beads catch album light, the web twangs when a word
-/// lands, and the whole web lifts away as the next line begins.
+/// Web, ported from WebStyle.swift: each lyric line is spun as a silk orb web. Every word shoots a
+/// braided radial strand from the hub, lands at its tip and becomes a bright label; the sectors
+/// between landed strands fill with sagging capture silk and dew. The web breathes, twangs when a
+/// word lands, and lifts away as the next line is spun.
 class WebStage extends StatelessWidget {
   const WebStage({super.key, required this.args});
-
   final EffectStageArgs args;
 
   @override
-  Widget build(BuildContext context) {
-    if (args.canvas.width <= 1 || args.canvas.height <= 1 || args.lyrics.lines.isEmpty) {
-      return const SizedBox.expand();
-    }
-    final reduceMotion =
-        args.settings.reduceMotion || (args.preview && !args.settings.showPreviewAnimations);
-    final current = _WebLayoutCache.forArgs(args, args.lineIndex, reduceMotion);
-    _WebLayout? previous;
-    if (args.lineIndex > 0) {
-      final prev = _WebLayoutCache.forArgs(args, args.lineIndex - 1, reduceMotion);
-      if (args.time < prev.exit + _WebPainter.exitTime + 0.15) previous = prev;
-    }
-    return SizedBox.expand(
-      child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _WebPainter(
-            args: args,
-            current: current,
-            previous: previous,
-            reduceMotion: reduceMotion,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-const double _shoot = 0.24;
-const double _rungStagger = 0.045;
-const double _rungDraw = 0.14;
-const double _enterTime = 0.50;
-
-class _WebLayoutCache {
-  static final Map<String, _WebLayout> _entries = {};
-
-  static _WebLayout forArgs(EffectStageArgs args, int index, bool reduceMotion) {
-    final w = args.canvas.width.round();
-    final h = args.canvas.height.round();
-    final key = '${identityHashCode(args.lyrics)}|$index|$w|$h|${args.settings.font.name}|'
-        '${args.settings.textScale.toStringAsFixed(3)}|${args.preview ? 1 : 0}|${reduceMotion ? 1 : 0}';
-    final hit = _entries[key];
-    if (hit != null) return hit;
-    final made = _WebLayout.build(args, index, reduceMotion);
-    if (_entries.length > 8) _entries.remove(_entries.keys.first);
-    _entries[key] = made;
-    return made;
-  }
+  Widget build(BuildContext context) => MacStyleStage<WebPrepared>(style: const WebStyle(), args: args);
 }
 
 class _Spoke {
-  const _Spoke({
-    required this.angle,
-    required this.length,
-    required this.appear,
-    required this.word,
-    required this.rungs,
-  });
-
-  final double angle;
-  final double length;
-  final double appear;
+  _Spoke(this.angle, this.length, this.appear, this.word, this.rungs);
+  final double angle, length, appear;
   final int? word;
   final List<double> rungs;
 }
 
-class _Dew {
-  const _Dew({required this.point, required this.r, required this.phase, required this.tint});
-
-  final Offset point;
-  final double r;
-  final double phase;
-  final double tint;
+class _Dot {
+  _Dot(this.p, this.r, this.phase, this.tint);
+  final Offset p;
+  final double r, phase, tint;
 }
 
-class _WordSlot {
-  const _WordSlot({
-    required this.text,
-    required this.start,
-    required this.end,
-    required this.width,
-    required this.height,
-  });
-
-  final String text;
-  final double start;
-  final double end;
-  final double width;
-  final double height;
-}
-
-class _WebLayout {
-  _WebLayout({
-    required this.index,
-    required this.enter,
-    required this.exit,
-    required this.center,
-    required this.radius,
-    required this.phase,
-    required this.spokes,
-    required this.words,
-    required this.dew,
-    required this.motes,
-    required this.fontSize,
-    required this.unit,
-    required this.size,
-    required this.reduceMotion,
-    required this.preview,
-  });
-
-  final int index;
-  final double enter;
-  final double exit;
+class _Web {
+  _Web(this.center, this.radius, this.spokes, this.words, this.labelWidths, this.dew, this.enter, this.exit, this.phase);
   final Offset center;
   final double radius;
-  final double phase;
   final List<_Spoke> spokes;
-  final List<_WordSlot> words;
-  final List<_Dew> dew;
-  final List<_Dew> motes;
+  final List<MacWord> words;
+  late final List<double> starts = [for (final w in words) w.start];
+  final List<double> labelWidths;
+  final List<_Dot> dew;
+  final double enter, exit, phase;
+}
+
+class WebPrepared {
+  WebPrepared(this.webs, this.font, this.fontSize, this.silk, this.motes, this.hazeKey);
+  final List<_Web> webs;
+  final MacFont font;
   final double fontSize;
-  final double unit;
-  final Size size;
-  final bool reduceMotion;
-  final bool preview;
+  late final List<double> starts = [for (final w in webs) w.enter];
+  final List<Path> silk;
+  final List<_Dot> motes;
+  final String hazeKey;
+}
 
-  static _WebLayout build(EffectStageArgs args, int index, bool reduceMotion) {
-    final size = args.canvas;
-    final W = size.width;
-    final H = size.height;
-    final lines = args.lyrics.lines;
-    final line = lines[index];
-    final preview = args.preview;
-    final detail = reduceMotion ? 0.52 : (preview ? 0.68 : 1.0);
+/// The nebula plate (NebulaTexture.swift), generated in the background and cached.
+abstract final class NebulaPlate {
+  static final Map<String, ui.Image> _done = {};
+  static final Set<String> _pending = {};
 
-    final unit = math.min(math.max(math.min(W / 412, H / 760), 0.35), 1.25);
-    final textScale = preview ? 1.0 : args.settings.textScale.clamp(0.85, 1.30).toDouble();
-    final baseFs = preview
-        ? math.min(W * 0.090, H * 0.200)
-        : math.min(W * 0.075, H * 0.130) * textScale;
-    final fontSize = baseFs.clamp(preview ? 9.0 : 15.0, preview ? 24.0 : 48.0).toDouble();
-    final style = TextStyle(
-      fontSize: fontSize,
-      fontFamily: args.settings.font.family,
-      fontWeight: FontWeight.w800,
-      height: 1.0,
-      letterSpacing: -fontSize * 0.018,
-    );
+  static String key(Size size, int seed, RGBA accent) =>
+      '${size.width.round()}x${size.height.round()}|$seed|${accent.color.toARGB32()}';
 
-    var rng = _Seeded((index + 1) * 0x9E3779B9 + 17);
-    final words = line.words;
-    final wordCount = words.length;
-    final actualCount = wordCount == 0 ? 1 : wordCount;
-    final count = math.max(actualCount, ((preview ? 8 : (W < 480 ? 10 : 14)) * detail).round());
-    final base = -math.pi / 2; // Lock word 0 cleanly to 12 o'clock clockwise start
-    final step = 2 * math.pi / count;
-
-    final slots = <int>[];
-    for (var k = 0; k < wordCount; k++) {
-      slots.add((k * count / actualCount).floor());
+  static ui.Image? image(Size size, int seed, RGBA accent) {
+    final k = key(size, seed, accent);
+    final hit = _done[k];
+    if (hit != null) return hit;
+    if (_pending.add(k)) {
+      final width = math.max(120, math.min(2048, (size.width * 1.25).round()));
+      final height = math.max(90, math.min(1320, (width * size.height / math.max(size.width, 1)).round()));
+      final ar = accent.r, ag = accent.g, ab = accent.b;
+      Isolate.run(() => nebulaPlatePixels(width, height, seed, ar, ag, ab)).then((pixels) {
+        ui.decodeImageFromPixels(pixels, width, height, ui.PixelFormat.rgba8888, (img) {
+          _pending.remove(k);
+          if (_done.length > 6) _done.remove(_done.keys.first);
+          _done[k] = img;
+          GlyphSampler.revision.value++;
+        });
+      }, onError: (Object _) {
+        _pending.remove(k);
+      });
     }
-    final wordAt = List<int?>.filled(count, null);
-    for (var k = 0; k < slots.length; k++) {
-      wordAt[slots[k]] = k;
-    }
-
-    final radius = math.min(W, H) *
-        (preview ? 0.275 : 0.305) *
-        (0.88 + 0.12 * textScale) *
-        (H > W * 1.45 ? 1.04 : 1.0);
-    final enter = line.start - 0.50;
-    var exit = index + 1 < lines.length ? lines[index + 1].start - 0.50 : line.end + 4.0;
-    final lastEnd = words.isEmpty ? line.start : words.last.end;
-    final duration = args.lyrics.lines.isEmpty
-        ? 0.0
-        : math.max(lines.last.end, lastEnd) + 4.0;
-    if (index + 1 == lines.length && duration > lastEnd + _WebPainter.exitTime) {
-      exit = math.max(math.min(exit, duration - _WebPainter.exitTime), lastEnd);
-    }
-
-    final center = Offset(
-      W * 0.5 + rng.range(-0.04, 0.04) * W,
-      (preview ? H * 0.48 : H * 0.46) + rng.range(-0.035, 0.035) * H,
-    );
-
-    final ringCount = math.max(5, ((preview ? 7 : 10) * detail).round());
-    final spokes = <_Spoke>[];
-    for (var j = 0; j < count; j++) {
-      final isWordZero = wordAt[j] == 0;
-      final angleJitter = isWordZero ? 0.0 : rng.range(wordAt[j] != null ? -0.10 : -0.22, wordAt[j] != null ? 0.10 : 0.22) * step;
-      final angle = base + j * step + angleJitter;
-      final length = radius * rng.range(0.84, 1.08);
-      final wordIndex = wordAt[j];
-      final appear = wordIndex != null
-          ? words[wordIndex].start - _shoot
-          : enter + 0.05 * j;
-      final rungs = <double>[];
-      for (var m = 0; m < ringCount; m++) {
-        rungs.add(0.26 +
-            0.66 * m / math.max(ringCount - 1, 1) +
-            rng.range(-0.025, 0.025));
-      }
-      spokes.add(_Spoke(
-        angle: angle,
-        length: length,
-        appear: appear,
-        word: wordIndex,
-        rungs: rungs,
-      ));
-    }
-
-    final wordSlots = <_WordSlot>[];
-    for (var i = 0; i < words.length; i++) {
-      final display = words[i].display.isEmpty ? words[i].text.trim() : words[i].display;
-      final painter = _measure(display.isEmpty ? ' ' : display, style);
-      wordSlots.add(_WordSlot(
-        text: display,
-        start: words[i].start,
-        end: math.max(words[i].end, words[i].start + 0.08),
-        width: painter.width,
-        height: math.max(painter.height, fontSize),
-      ));
-    }
-
-    // Dew sits where capture silk meets radial silk, plus a few beads along the strands.
-    final dew = <_Dew>[];
-    final maxDew = preview ? 44 : 110;
-    for (var j = 0; j < count && dew.length < maxDew; j++) {
-      final a = spokes[j];
-      final b = spokes[(j + 1) % count];
-      final ringPairs = math.min(a.rungs.length, b.rungs.length);
-      for (var k = 0; k < ringPairs && dew.length < maxDew; k++) {
-        if ((j + k) % 2 != 0) continue;
-        final ra = a.rungs[k], rb = b.rungs[k];
-        final pa = _dir(a.angle) * (ra * a.length);
-        final pb = _dir(b.angle) * (rb * b.length);
-        final mid = (pa + pb) * 0.5;
-        final sag = mid * (-0.07 - 0.015 * math.sin(j + k.toDouble()));
-        for (final f in const [0.27, 0.63]) {
-          if (dew.length >= maxDew) break;
-          final q = Offset.lerp(pa, pb, f)! + sag * (1 - (f - 0.5).abs() * 2);
-          dew.add(_Dew(
-            point: q,
-            r: rng.range(0.65, 1.75) * unit,
-            phase: rng.range(0, 6.28),
-            tint: rng.unit(),
-          ));
-        }
-      }
-      for (final f in const [0.34, 0.71]) {
-        if (dew.length >= maxDew) break;
-        final q = _dir(a.angle) * (a.length * f);
-        dew.add(_Dew(
-          point: q,
-          r: rng.range(0.50, 1.35) * unit,
-          phase: rng.range(0, 6.28),
-          tint: rng.unit(),
-        ));
-      }
-    }
-
-    final moteRng = _Seeded((index + 3) * 0x85EBCA6B + 41);
-    final moteCount = ((preview ? 12 : 38) * detail).round();
-    final motes = <_Dew>[];
-    for (var i = 0; i < math.max(6, moteCount); i++) {
-      motes.add(_Dew(
-        point: Offset(moteRng.range(0, W), moteRng.range(0, H)),
-        r: moteRng.range(0.45, 1.7) * math.max(unit, 0.55),
-        phase: moteRng.range(0, 6.28),
-        tint: moteRng.unit(),
-      ));
-    }
-
-    return _WebLayout(
-      index: index,
-      enter: enter,
-      exit: exit,
-      center: center,
-      radius: radius,
-      phase: rng.range(0, 6.28),
-      spokes: spokes,
-      words: wordSlots,
-      dew: dew,
-      motes: motes,
-      fontSize: fontSize,
-      unit: unit,
-      size: size,
-      reduceMotion: reduceMotion,
-      preview: preview,
-    );
+    return null;
   }
 }
 
-class _WebPainter extends CustomPainter {
-  _WebPainter({
-    required this.args,
-    required this.current,
-    required this.previous,
-    required this.reduceMotion,
-  });
-
-  final EffectStageArgs args;
-  final _WebLayout current;
-  final _WebLayout? previous;
-  final bool reduceMotion;
-
-  static const double exitTime = 0.60;
+class WebStyle extends MacStyle<WebPrepared> {
+  const WebStyle();
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 1 || size.height <= 1) return;
-    final W = size.width;
-    final H = size.height;
-    final t = args.time;
-    final cText = args.colors.text.color;
-    final cHighlight = args.colors.highlight.color;
-    final cSecondary = args.colors.secondary.color;
-    final frost = Color.lerp(cText, const Color(0xFF76BDED), 0.38)!;
-    final thread = Color.lerp(frost, cHighlight, 0.20)!;
-    final violet = Color.lerp(const Color(0xFF8770FF), cHighlight, 0.31)!;
-    final unit = math.min(math.max(math.min(W / 412, H / 760), 0.35), 1.25);
+  String get id => 'web';
 
-    canvas.save();
-    canvas.clipRect(Offset.zero & size);
+  static const shoot = 0.24, rungStagger = 0.045, rungDraw = 0.14, exitTime = 0.6;
 
-    // Soft moonlit pool behind the web.
-    final glowCenter = Offset(W * 0.5, H * 0.46);
-    final glowR = math.min(W, H) * 0.64;
-    canvas.drawCircle(
-      glowCenter,
-      glowR,
-      Paint()
-        ..shader = ui.Gradient.radial(glowCenter, glowR, [
-          cHighlight.withValues(alpha: 0.10),
-          cSecondary.withValues(alpha: 0.045),
-          cSecondary.withValues(alpha: 0),
-        ], const [0.0, 0.48, 1.0]),
-    );
+  @override
+  WebPrepared prepare(MacTimeline tl, MacEnv env) {
+    final immersive = env.fullScreen;
+    final detail = env.lowPower ? 0.58 : 1.0;
+    final unit = math.max(math.min(math.min(env.W / 1512, env.H / 560), env.maxContentScale), 0.25);
+    final size = math.max(9.0, (34 * unit * env.sizeScale).roundToDouble());
+    final font = MacFont.lyric(env.font, size);
+    final W = env.W, H = env.H;
+    final webs = <_Web>[];
+    for (var li = 0; li < tl.lines.length; li++) {
+      final line = tl.lines[li];
+      final rng = SeededRandom(env.seed, li + 1);
+      final n = line.words.length;
+      final count = math.max(n, ((immersive ? 15 : 10) * detail).floor());
+      const base = -math.pi / 2;
+      final step = 2 * math.pi / count;
+      final wordAt = List<int?>.filled(count, null);
+      for (var k = 0; k < n; k++) {
+        wordAt[(k * count / n).floor()] = k;
+      }
+      final radius = math.min(W, H) * (immersive ? 0.34 : 0.30) * env.sizeScale.clamp(0.6, 1.33);
+      final enter = line.start - 0.5;
+      final spokes = <_Spoke>[];
+      for (var j = 0; j < count; j++) {
+        final isWord = wordAt[j] != null;
+        final jitter = (isWord && wordAt[j] == 0) ? 0.0 : rng.range(isWord ? -0.10 : -0.22, isWord ? 0.10 : 0.22) * step;
+        final angle = base + j * step + jitter;
+        final length = radius * rng.range(0.84, 1.08);
+        final appear = wordAt[j] != null ? line.words[wordAt[j]!].start - shoot : enter + 0.05 * j;
+        final ringCount = math.max(5, ((immersive ? 13 : 8) * detail).floor());
+        final rungs = [for (var m = 0; m < ringCount; m++) 0.26 + 0.66 * m / math.max(ringCount - 1, 1) + rng.range(-0.025, 0.025)];
+        spokes.add(_Spoke(angle, length, appear, wordAt[j], rungs));
+      }
+      var exit = li + 1 < tl.lines.length ? tl.lines[li + 1].start - 0.5 : line.end + 4;
+      final lastEnd = line.words.isNotEmpty ? line.words.last.end : line.start;
+      if (li + 1 == tl.lines.length && tl.duration > lastEnd) exit = math.max(math.min(exit, tl.duration - exitTime), lastEnd);
+      final center = Offset(W / 2 + rng.range(-0.05, 0.05) * W, H * 0.47 + rng.range(-0.04, 0.04) * H);
+      final widths = [for (final w in line.words) MacText.measure(w.text, font).width];
+      final dew = <_Dot>[];
+      for (var j = 0; j < count; j++) {
+        final a = spokes[j], b = spokes[(j + 1) % count];
+        for (var k = 0; k < math.min(a.rungs.length, b.rungs.length); k++) {
+          if ((j + k).isOdd) continue;
+          final ra = a.rungs[k], rb = b.rungs[k];
+          final pa = Offset(math.cos(a.angle) * ra * a.length, math.sin(a.angle) * ra * a.length);
+          final pb = Offset(math.cos(b.angle) * rb * b.length, math.sin(b.angle) * rb * b.length);
+          final mid = (pa + pb) * 0.5;
+          final sag = mid * (-0.07 - 0.015 * math.sin(j + k.toDouble()));
+          for (final f in const [0.27, 0.63]) {
+            final q = pa + (pb - pa) * f + sag * (1 - (f - 0.5).abs() * 2);
+            dew.add(_Dot(q, rng.range(0.7, 1.9), rng.range(0, 6.28), rng.unit()));
+          }
+        }
+        for (final f in const [0.34, 0.71]) {
+          final q = Offset(math.cos(a.angle) * a.length * f, math.sin(a.angle) * a.length * f);
+          dew.add(_Dot(q, rng.range(0.55, 1.45), rng.range(0, 6.28), rng.unit()));
+        }
+      }
+      webs.add(_Web(center, radius, spokes, line.words, widths, dew, enter, exit, rng.range(0, 6.28)));
+    }
+    final silk = [Path(), Path(), Path()];
+    final rng = SeededRandom(env.seed, 0x53494C4B);
+    for (var i = 0; i < math.max(8, ((immersive ? 76 : 23) * detail).floor()); i++) {
+      final rise = rng.range(-0.48, 1.38) * H;
+      final drift = rng.range(-0.66, 0.66) * H;
+      final c1 = rise - rng.range(0.10, 0.62) * H;
+      final c2 = rise + drift + rng.range(0.16, 0.84) * H;
+      silk[i % 3]
+        ..moveTo(-W * 0.07, rise)
+        ..cubicTo(W * 0.16, c1, W * 0.72, c2, W * 1.07, rise + drift);
+    }
+    final moteRng = SeededRandom(env.seed, 0x4D4F5445);
+    final motes = [
+      for (var i = 0; i < math.max(12, ((immersive ? 92 : 34) * detail).floor()); i++)
+        _Dot(Offset(moteRng.range(0, W), moteRng.range(0, H)), moteRng.range(0.45, 1.7) * math.max(unit, 0.5), moteRng.range(0, 6.28), moteRng.unit())
+    ];
+    return WebPrepared(webs, font, size, silk, motes, '');
+  }
 
-    // Slow silk ribbons crossing the space behind the web.
-    final motion = reduceMotion ? 0.0 : 1.0;
-    for (var i = 0; i < 3; i++) {
+  static int _lastIndex(List<double> a, double t) {
+    var lo = 0, hi = a.length;
+    while (lo < hi) {
+      final m = (lo + hi) >> 1;
+      if (a[m] <= t) {
+        lo = m + 1;
+      } else {
+        hi = m;
+      }
+    }
+    return lo - 1;
+  }
+
+  static double onset(MacWord w, double t) {
+    final h = math.min(0.05, math.max((w.end - w.start) / 2, 0.005));
+    return smoothstep(w.start - h, w.start + h, t);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size, WebPrepared p, double t, MacEnv env) {
+    final haze = NebulaPlate.image(size, env.seed ^ 0xEB551, env.colors.highlight);
+    if (haze != null) {
+      canvas.drawImageRect(haze, Rect.fromLTWH(0, 0, haze.width.toDouble(), haze.height.toDouble()), Offset.zero & size,
+          Paint()
+            ..color = const Color.fromRGBO(0, 0, 0, 0.61)
+            ..filterQuality = FilterQuality.medium);
+    }
+    final gc = Offset(size.width * 0.5, size.height * 0.46);
+    final gr = math.min(size.width, size.height) * 0.62;
+    canvas.drawCircle(gc, gr,
+        Paint()..shader = ui.Gradient.radial(gc, gr, [env.colors.highlight.alpha(0.075).color, env.colors.secondary.alpha(0.035).color, const Color(0x00000000)], const [0, 0.5, 1]));
+    for (var i = 0; i < p.silk.length; i++) {
       final k = i + 1.0;
-      final phase = current.phase * 0.6 + i * 1.9;
-      final rise = (0.06 + 0.29 * i) * H;
-      final drift = (i.isEven ? 1 : -1) * (0.10 + 0.05 * i) * H;
-      final path = Path()
-        ..moveTo(-W * 0.08, rise)
-        ..cubicTo(
-          W * 0.16,
-          rise - (0.16 + 0.06 * i) * H + math.sin(t * 0.17 + phase) * 10 * unit * motion,
-          W * 0.72,
-          rise + drift + (0.18 + 0.07 * i) * H + math.cos(t * 0.20 + phase) * 12 * unit * motion,
-          W * 1.08,
-          rise + drift * 0.62,
-        );
-      final cool = Color.lerp(const Color(0xFF75B8F7), cHighlight, k * 0.17)!;
-      final hot = Color.lerp(const Color(0xFFDE73D9), cHighlight, 0.41)!;
-      final p = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = (0.55 + 0.32 * k) * unit
-        ..shader = ui.Gradient.linear(
-          Offset(0, rise),
-          Offset(W, H * 0.48),
-          [
-            cool.withValues(alpha: 0),
-            cool.withValues(alpha: 0.22),
-            hot.withValues(alpha: 0.24),
-            hot.withValues(alpha: 0),
-          ],
-          const [0.0, 0.28, 0.72, 1.0],
-        );
-      canvas.drawPath(path, p);
+      canvas.save();
+      if (!env.reduceMotion) canvas.translate(16 * math.sin(t * 0.19 + k), 31 * math.cos(t * 0.23 + k));
+      final cool = const RGBA(0.46, 0.72, 0.98).mix(env.colors.highlight, k * 0.17);
+      final hot = const RGBA(0.87, 0.45, 0.85).mix(env.colors.highlight, 0.41);
+      canvas.drawPath(
+          p.silk[i],
+          macStroke(const Color(0xFFFFFFFF), 0.32 + 0.20 * k)
+            ..shader = ui.Gradient.linear(Offset.zero, Offset(size.width, size.height * 0.44),
+                [const Color(0x00000000), cool.alpha(0.22).color, hot.alpha(0.26).color, const Color(0x00000000)], const [0, 1 / 3, 2 / 3, 1]));
+      canvas.restore();
     }
-
-    _drawMotes(canvas, current, t, cHighlight, unit, motion);
-
-    if (previous != null) {
-      _drawWeb(canvas, previous!, t, cText, cHighlight, cSecondary, frost, thread, violet, unit, motion);
-    }
-    _drawWeb(canvas, current, t, cText, cHighlight, cSecondary, frost, thread, violet, unit, motion);
-
-    // Gentle vignette keeps focus on the silk and words.
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          Offset(W * 0.5, H * 0.5),
-          math.max(W, H) * 0.72,
-          [
-            Colors.black.withValues(alpha: 0),
-            Colors.black.withValues(alpha: 0),
-            Colors.black.withValues(alpha: 0.20),
-          ],
-          const [0.0, 0.58, 1.0],
-        ),
-    );
-    canvas.restore();
+    _drawMotes(canvas, p.motes, t, env);
+    final current = _lastIndex(p.starts, t);
+    if (current > 0) _drawWeb(canvas, p.webs[current - 1], p, t, env, size);
+    if (current >= 0) _drawWeb(canvas, p.webs[current], p, t, env, size);
   }
 
-  void _drawMotes(Canvas canvas, _WebLayout layout, double t, Color cHighlight, double unit, double motion) {
-    final ice = const Color(0xFFA3DBFF);
-    final rose = Color.lerp(const Color(0xFFFF94CC), cHighlight, 0.22)!;
-    for (final mote in layout.motes) {
-      final x = mote.point.dx + math.sin(t * 0.21 + mote.phase) * 7 * unit * motion;
-      final y = mote.point.dy + math.cos(t * 0.17 + mote.phase * 1.3) * 5 * unit * motion;
-      final pulse = layout.reduceMotion ? 0.55 : 0.50 + 0.50 * math.sin(t * 1.1 + mote.phase);
-      final tint = Color.lerp(ice, rose, mote.tint)!;
-      final r = mote.r * (0.70 + 0.60 * pulse);
-      final center = Offset(x, y);
-      canvas.drawCircle(
-        center,
-        r * 3.0,
-        Paint()
-          ..shader = ui.Gradient.radial(center, r * 3.0, [
-            tint.withValues(alpha: 0.18 * pulse),
-            tint.withValues(alpha: 0),
-          ]),
-      );
-      canvas.drawCircle(center, r * 0.55, Paint()..color = tint.withValues(alpha: 0.38 + 0.42 * pulse));
-    }
-  }
+  static Offset _dir(double a) => Offset(math.cos(a), math.sin(a));
 
-  void _drawWeb(
-    Canvas canvas,
-    _WebLayout web,
-    double t,
-    Color cText,
-    Color cHighlight,
-    Color cSecondary,
-    Color frost,
-    Color thread,
-    Color violet,
-    double unit,
-    double motion,
-  ) {
+  void _drawWeb(Canvas canvas, _Web web, WebPrepared p, double t, MacEnv env, Size size) {
     if (t < web.enter || t >= web.exit + exitTime) return;
-    final enterK = _easeOutCubic(((t - web.enter) / _enterTime).clamp(0.0, 1.0));
-    final exitK = _easeInOutCubic(((t - web.exit) / exitTime).clamp(0.0, 1.0));
-    final alpha = (enterK * (1 - exitK)).clamp(0.0, 1.0);
-    if (alpha <= 0.002) return;
-
-    final scale = (0.90 + 0.10 * enterK) * (1 - 0.08 * exitK);
-    final sway = motion * 0.018 * math.sin(2 * math.pi * t / 6.1 + web.phase);
-    final radius = web.radius;
-
+    final c = env.colors;
+    final m = env.reduceMotion ? 0.0 : 1.0;
+    final enterK = Ease.outCubic((t - web.enter) / 0.5);
+    final exitK = Ease.inOutCubic((t - web.exit) / exitTime);
+    final scale = (0.9 + 0.1 * enterK) * (1 - 0.08 * exitK);
+    final sway = m * 0.018 * math.sin(2 * math.pi * t / 6.1 + web.phase);
+    final opacity = (enterK * (1 - exitK)).clamp(0.0, 1.0);
+    if (opacity <= 0.002) return;
     canvas.save();
-    canvas.translate(web.center.dx, web.center.dy - 34 * unit * exitK);
+    canvas.translate(web.center.dx, web.center.dy - 36 * exitK);
     canvas.rotate(sway);
-    canvas.scale(scale, scale);
-    if (alpha < 0.998) {
-      canvas.saveLayer(
-        Rect.fromCircle(center: Offset.zero, radius: math.max(web.size.width, web.size.height) * 1.25),
-        Paint()..color = Color.fromRGBO(255, 255, 255, alpha),
-      );
-    }
-
-    final mistR = radius * 1.25;
-    canvas.drawCircle(
-      Offset.zero,
-      mistR,
-      Paint()
-        ..shader = ui.Gradient.radial(Offset.zero, mistR, [
-          frost.withValues(alpha: 0.15),
-          cHighlight.withValues(alpha: 0.06),
-          cHighlight.withValues(alpha: 0),
-        ], const [0.0, 0.48, 1.0]),
-    );
+    canvas.scale(scale);
+    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, opacity));
 
     final spokes = web.spokes;
     final n = spokes.length;
-    double grown(_Spoke s) => _easeOutBack(((t - s.appear) / _shoot).clamp(0.0, 1.35), 1.1);
+    final frost = c.text.mix(const RGBA(0.46, 0.74, 0.93), 0.38);
+    final thread = frost.mix(c.highlight, 0.20);
+    final violet = const RGBA(0.53, 0.42, 1).mix(c.highlight, 0.31);
+    final mistR = web.radius * 1.25;
+    canvas.drawCircle(Offset.zero, mistR,
+        Paint()..shader = ui.Gradient.radial(Offset.zero, mistR, [frost.alpha(0.14).color, c.highlight.alpha(0.055).color, const Color(0x00000000)], const [0, 0.5, 1]));
+    double grown(_Spoke s) => Ease.outBack((t - s.appear) / shoot, 1.1);
 
-    // 1. Capture threads, filled sector by sector as both neighbouring radial strands land.
+    // 1. Capture threads.
     final rungs = Path();
     for (var j = 0; j < n; j++) {
       final a = spokes[j], b = spokes[(j + 1) % n];
-      final ready = math.max(a.appear, b.appear) + _shoot;
+      final ready = math.max(a.appear, b.appear) + shoot;
       if (t <= ready) continue;
-      final pairs = math.min(a.rungs.length, b.rungs.length);
-      for (var k = 0; k < pairs; k++) {
-        final local = (t - ready - (pairs - 1 - k) * _rungStagger) / _rungDraw;
+      for (var k = 0; k < math.min(a.rungs.length, b.rungs.length); k++) {
+        final local = (t - ready - (a.rungs.length - 1 - k) * rungStagger) / rungDraw;
         if (local <= 0) continue;
-        final ra = a.rungs[k], rb = b.rungs[k];
-        final pa = _dir(a.angle) * (ra * a.length);
-        final pb = _dir(b.angle) * (rb * b.length);
+        final pa = _dir(a.angle) * (a.rungs[k] * a.length), pb = _dir(b.angle) * (b.rungs[k] * b.length);
         final mid = (pa + pb) * 0.5;
-        final sag = mid * (-0.07 - motion * 0.015 * math.sin(t * 1.7 + j + web.phase));
+        final sag = mid * (-0.07 - m * 0.015 * math.sin(t * 1.7 + j + web.phase));
         final ctl = mid + sag;
-        final e = _easeOutCubic(local.clamp(0.0, 1.0));
-        final q1 = Offset.lerp(pa, ctl, e)!;
-        final q2 = Offset.lerp(ctl, pb, e)!;
-        final end = Offset.lerp(q1, q2, e)!;
-        rungs.moveTo(pa.dx, pa.dy);
-        rungs.quadraticBezierTo(q1.dx, q1.dy, end.dx, end.dy);
+        final e = Ease.outCubic(local);
+        final q1 = pa + (ctl - pa) * e, q2 = ctl + (pb - ctl) * e;
+        final end = q1 + (q2 - q1) * e;
+        rungs
+          ..moveTo(pa.dx, pa.dy)
+          ..quadraticBezierTo(q1.dx, q1.dy, end.dx, end.dy);
       }
     }
+    canvas.drawPath(rungs, macStroke(const Color.fromRGBO(0, 0, 0, 0.28), 3.4));
+    canvas.save();
+    canvas.scale(1.18, 0.81);
+    canvas.rotate(-0.24 + m * math.sin(t * 0.32) * 0.09);
+    canvas.translate(web.radius * 0.10, web.radius * 0.31);
+    canvas.drawPath(rungs, macStroke(violet.alpha(0.56).color, 0.82));
+    canvas.scale(0.74, 1.58);
+    canvas.translate(-web.radius * 0.27, -web.radius * 0.31);
+    canvas.drawPath(rungs, macStroke(frost.alpha(0.32).color, 0.71));
+    canvas.restore();
+    canvas.drawPath(rungs, macStroke(c.highlight.alpha(0.17).color, 4.2));
+    canvas.drawPath(
+        rungs,
+        macStroke(const Color(0xFFFFFFFF), 1.12)
+          ..shader = ui.Gradient.sweep(Offset.zero, [thread.alpha(0.28).color, frost.alpha(0.61).color, c.highlight.alpha(0.85).color, thread.alpha(0.28).color],
+              const [0, 1 / 3, 2 / 3, 1], TileMode.clamp, 0, 2 * math.pi, Matrix4.rotationZ(web.phase + m * t * 0.28).storage));
+    canvas.save();
+    canvas.translate(0.55, -0.45);
+    canvas.drawPath(rungs, macStroke(frost.alpha(0.24).color, 0.42));
+    canvas.restore();
 
-    if (!rungs.getBounds().isEmpty) {
-      canvas.drawPath(
-        rungs,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 3.4 * unit
-          ..color = Colors.black.withValues(alpha: 0.28),
-      );
-
-      // Depth echoes of the web, offset and skewed like a second plane of silk.
-      canvas.save();
-      canvas.scale(1.18, 0.81);
-      canvas.rotate(-0.24 + motion * math.sin(t * 0.32) * 0.09);
-      canvas.translate(radius * 0.10, radius * 0.31);
-      canvas.drawPath(
-        rungs,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 0.82 * unit
-          ..color = violet.withValues(alpha: 0.56),
-      );
-      canvas.restore();
-
-      canvas.save();
-      canvas.scale(0.87, 1.28);
-      canvas.rotate(-0.10 - motion * math.sin(t * 0.25) * 0.06);
-      canvas.translate(radius * 0.05, radius * 0.10);
-      canvas.drawPath(
-        rungs,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 0.71 * unit
-          ..color = frost.withValues(alpha: 0.32),
-      );
-      canvas.restore();
-
-      canvas.drawPath(
-        rungs,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 4.2 * unit
-          ..color = cHighlight.withValues(alpha: 0.17),
-      );
-      canvas.drawPath(
-        rungs,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 1.12 * unit
-          ..shader = ui.Gradient.sweep(
-            Offset.zero,
-            [
-              thread.withValues(alpha: 0.28),
-              frost.withValues(alpha: 0.61),
-              cHighlight.withValues(alpha: 0.85),
-              thread.withValues(alpha: 0.28),
-            ],
-            const [0.0, 0.33, 0.66, 1.0],
-            TileMode.clamp,
-            (web.phase + motion * t * 0.28) % (2 * math.pi),
-          ),
-      );
-      canvas.save();
-      canvas.translate(0.55 * unit, -0.45 * unit);
-      canvas.drawPath(
-        rungs,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 0.42 * unit
-          ..color = frost.withValues(alpha: 0.24),
-      );
-      canvas.restore();
-    }
-
-    if (motion > 0 && web.words.isNotEmpty) {
-      var active = -1;
-      for (var i = 0; i < web.words.length; i++) {
-        if (web.words[i].start <= t) active = i;
-      }
+    if (m > 0) {
+      final active = _lastIndex(web.starts, t);
       if (active >= 0) {
         final age = t - web.words[active].start;
-        if (age >= 0 && age < 1.1) {
-          _ripple(canvas, spokes, radius, age, web.phase, cHighlight, frost, unit);
-        }
+        if (age < 1.1) _ripple(canvas, spokes, web.radius, age, web.phase, c.highlight, frost);
       }
     }
 
-    // 2. Radial strands. Each word's strand shoots out, twangs, and burns bright while sung.
+    // 2. Radial strands.
     const hub = 0.07;
     for (final s in spokes) {
       if (t < s.appear) continue;
       final e = grown(s);
       final d = _dir(s.angle);
-      final from = d * (s.length * hub);
-      final to = d * (s.length * e);
-      final age = t - s.appear - _shoot;
-      final twang = age > 0 && motion > 0
-          ? 8.5 * unit * math.exp(-age / 0.20) * math.sin(2 * math.pi * 10 * age)
-          : 0.0;
+      final from = d * (s.length * hub), to = d * (s.length * e);
+      final age = t - s.appear - shoot;
+      final twang = age > 0 ? 9 * math.exp(-age / 0.2) * math.sin(2 * math.pi * 10 * age) * m : 0.0;
       final normal = Offset(-d.dy, d.dx);
-      final wind = motion * 1.8 * unit * math.sin(t * 0.9 + s.angle * 3.1 + web.phase);
+      final wind = m * 1.8 * math.sin(t * 0.9 + s.angle * 3.1 + web.phase);
       final ctl = (from + to) * 0.5 + normal * (twang + wind);
       final path = Path()
         ..moveTo(from.dx, from.dy)
         ..quadraticBezierTo(ctl.dx, ctl.dy, to.dx, to.dy);
-
       var lit = 0.0;
       if (s.word != null) {
         final w = web.words[s.word!];
-        lit = t <= w.end ? _onset(w.start, w.end, t) : 1 - _smoothstep(w.end, w.end + 0.8, t);
+        lit = t <= w.end ? onset(w, t) : 1 - smoothstep(w.end, w.end + 0.8, t);
       }
-      final baseCol = s.word == null
-          ? thread.withValues(alpha: 0.45)
-          : thread.withValues(alpha: 0.85);
-      final col = Color.lerp(baseCol, cHighlight, lit)!;
-
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.2 * unit
-          ..strokeCap = StrokeCap.round
-          ..color = Colors.black.withValues(alpha: 0.34),
-      );
-
+      final col = thread.alpha(s.word == null ? 0.45 : 0.85).mix(c.highlight, lit);
+      canvas.drawPath(path, macStroke(const Color.fromRGBO(0, 0, 0, 0.34), 3.2));
       if (lit > 0.01) {
         canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = (1.2 + 1.0 * lit) * unit
-            ..strokeCap = StrokeCap.round
-            ..color = cHighlight.withValues(alpha: 0.75 * lit)
-            ..maskFilter = MaskFilter.blur(BlurStyle.normal, 6 * unit),
-        );
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = (1.2 + 1.0 * lit) * unit
-            ..strokeCap = StrokeCap.round
-            ..color = col,
-        );
+            path,
+            macStroke(c.highlight.alpha(0.8 * lit).color, 1.2 + 1.0 * lit)
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, Shadow.convertRadiusToSigma(6)));
+        canvas.drawPath(path, macStroke(col.color, 1.2 + 1.0 * lit));
       } else {
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = (s.word == null ? 0.9 : 1.2) * unit
-            ..strokeCap = StrokeCap.round
-            ..color = col,
-        );
+        canvas.drawPath(path, macStroke(col.alpha(0.66).color, s.word == null ? 0.9 : 1.2));
       }
-
-      canvas.drawPath(
-        Path()
-          ..moveTo(from.dx, from.dy)
-          ..quadraticBezierTo(
-            ctl.dx + normal.dx * 0.62 * unit,
-            ctl.dy + normal.dy * 0.62 * unit,
-            to.dx,
-            to.dy,
-          ),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.42 * unit
-          ..strokeCap = StrokeCap.round
-          ..color = frost.withValues(alpha: 0.28 + 0.28 * lit),
-      );
-
-      if (s.word != null && t >= s.appear + _shoot * 0.75) {
-        final knotR = (1.7 + 1.4 * lit) * unit;
-        canvas.drawCircle(to, knotR, Paint()..color = Color.lerp(frost, cHighlight, 0.5)!.withValues(alpha: 0.78));
-        final tailCtl = to + d * (web.fontSize * 0.20) + normal * (2.2 * unit * math.sin(t * 1.3 + s.word!));
-        final tailEnd = to + d * (web.fontSize * 0.42);
+      canvas.save();
+      canvas.translate(normal.dx * 0.62, normal.dy * 0.62);
+      canvas.drawPath(path, macStroke(frost.alpha(0.28 + 0.28 * lit).color, 0.42));
+      canvas.restore();
+      if (s.word != null && t >= s.appear + shoot * 0.75) {
+        final knot = to;
+        final r = 1.7 + 1.4 * lit;
+        canvas.drawCircle(knot, r, Paint()..color = frost.mix(c.highlight, 0.5).alpha(0.72).color);
+        final tailEnd = knot + d * (p.fontSize * 0.42);
+        final tailCtl = knot + d * (p.fontSize * 0.2) + normal * (2.2 * math.sin(t * 1.3 + s.word!));
         canvas.drawPath(
-          Path()
-            ..moveTo(to.dx, to.dy)
-            ..quadraticBezierTo(tailCtl.dx, tailCtl.dy, tailEnd.dx, tailEnd.dy),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.62 * unit
-            ..strokeCap = StrokeCap.round
-            ..color = thread.withValues(alpha: 0.42),
-        );
+            Path()
+              ..moveTo(knot.dx, knot.dy)
+              ..quadraticBezierTo(tailCtl.dx, tailCtl.dy, tailEnd.dx, tailEnd.dy),
+            macStroke(thread.alpha(0.42).color, 0.62));
       }
-
-      if (motion > 0 && s.word != null) {
+      if (m > 0 && s.word != null) {
         final w = web.words[s.word!];
         final k = (t - w.start + 0.20) / 0.56;
         if (k > 0 && k < 1) {
-          final travel = _easeOutCubic(k);
+          final travel = Ease.outCubic(k);
           final spark = d * (s.length * (0.08 + travel * 0.92));
           final tail = d * (s.length * math.max(0.04, 0.82 * travel));
           final strength = math.sin(k * math.pi);
           canvas.drawLine(
-            tail,
-            spark,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 3.4 * unit
-              ..strokeCap = StrokeCap.round
-              ..shader = ui.Gradient.linear(
-                tail,
-                spark,
-                [
-                  cHighlight.withValues(alpha: 0),
-                  cHighlight.withValues(alpha: strength),
-                ],
-              ),
-          );
-          canvas.drawCircle(
-            spark,
-            2.2 * unit,
-            Paint()..color = Color.lerp(frost, cHighlight, 0.44)!.withValues(alpha: strength),
-          );
+              tail,
+              spark,
+              macStroke(const Color(0xFFFFFFFF), 3.4, cap: StrokeCap.round)
+                ..shader = ui.Gradient.linear(tail, spark, [const Color(0x00000000), c.highlight.alpha(strength).color]));
+          canvas.drawCircle(spark, 2.2, Paint()..color = frost.mix(c.highlight, 0.44).alpha(strength).color);
         }
       }
     }
 
-    // 3. Hub: a tight little spiral, spun as the web appears.
-    final hubR = radius * 0.07;
-    final hubK = _clamp01((t - web.enter) / 0.6);
-    final hubU = 48 * hubK;
+    // 3. Hub spiral.
+    final hubR = web.radius * 0.07;
+    final hubU = 48 * clamp01((t - web.enter) / 0.6);
     if (hubU > 1) {
       final hubPath = Path();
       final steps = hubU.ceil();
       for (var i = 0; i <= steps; i++) {
-        final u = math.min(i.toDouble(), hubU) / 48.0;
+        final u = math.min(i.toDouble(), hubU) / 48;
         final pt = _dir(u * 2.5 * 2 * math.pi) * (hubR * (0.2 + 0.8 * u));
         if (i == 0) {
           hubPath.moveTo(pt.dx, pt.dy);
@@ -755,323 +385,130 @@ class _WebPainter extends CustomPainter {
           hubPath.lineTo(pt.dx, pt.dy);
         }
       }
-      canvas.drawPath(
-        hubPath,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.8 * unit
-          ..strokeCap = StrokeCap.round
-          ..color = thread.withValues(alpha: 0.72),
-      );
+      canvas.drawPath(hubPath, macStroke(thread.alpha(0.7).color, 0.8));
     }
 
-    // 4. Dew: beads on the threads, glinting as the light moves.
+    // 4. Dew.
     for (final bead in web.dew) {
-      final glint = motion > 0 ? math.pow(math.max(0.0, math.sin(t * 2.3 + bead.phase)), 9).toDouble() : 0.35;
+      final glint = m > 0 ? math.pow(math.max(0.0, math.sin(t * 2.3 + bead.phase)), 9).toDouble() : 0.35;
       final r = bead.r * (0.82 + 0.5 * glint);
-      final tint = Color.lerp(frost, cHighlight, bead.tint * 0.55 + glint * 0.35)!;
-      canvas.drawCircle(
-        bead.point,
-        r * 2.8,
-        Paint()
-          ..shader = ui.Gradient.radial(bead.point, r * 2.8, [
-            tint.withValues(alpha: 0.22 * glint + 0.08),
-            tint.withValues(alpha: 0),
-          ]),
-      );
-      canvas.drawCircle(bead.point, r, Paint()..color = tint.withValues(alpha: 0.34 + 0.58 * glint));
+      final tint = frost.mix(c.highlight, bead.tint * 0.55 + glint * 0.35);
+      canvas.drawCircle(bead.p, r, Paint()..color = tint.alpha(0.34 + 0.58 * glint).color);
       if (glint > 0.72) {
-        final p = Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.8 * unit
-          ..strokeCap = StrokeCap.round
-          ..color = frost.withValues(alpha: glint * 0.62);
-        canvas.drawLine(
-          Offset(bead.point.dx - r * 2.2, bead.point.dy),
-          Offset(bead.point.dx + r * 2.2, bead.point.dy),
-          p,
-        );
-        canvas.drawLine(
-          Offset(bead.point.dx, bead.point.dy - r * 2.7),
-          Offset(bead.point.dx, bead.point.dy + r * 2.7),
-          p,
-        );
+        final cross = Path()
+          ..moveTo(bead.p.dx - r * 2.2, bead.p.dy)
+          ..lineTo(bead.p.dx + r * 2.2, bead.p.dy)
+          ..moveTo(bead.p.dx, bead.p.dy - r * 2.7)
+          ..lineTo(bead.p.dx, bead.p.dy + r * 2.7);
+        canvas.drawPath(cross, macStroke(frost.alpha(glint * 0.62).color, 0.8));
       }
     }
 
-    // 5. Words at the strand tips: newest word pops BIGGEST & ultra-legible, prior words shrink clockwise.
-    final wordDraws = <({
-      _WordSlot word,
-      Offset tip,
-      double appear,
-      double scale,
-      double alpha,
-      double glow,
-      Color col,
-      bool isOrigin,
-    })>[];
+    // 5. Words at the strand tips.
+    final draws = <(Offset, MacWord, double, double, double, double, RGBA, bool)>[];
     for (final s in spokes) {
-      if (s.word == null || t < s.appear + _shoot * 0.55) continue;
-      final k = s.word!;
+      final k = s.word;
+      if (k == null || t < s.appear + shoot * 0.55) continue;
       final w = web.words[k];
       final d = _dir(s.angle);
       final age = t - w.start;
       final nextStart = k + 1 < web.words.length ? math.min(web.words[k + 1].start, web.exit) : web.exit;
-      final handoffOut = k + 1 < web.words.length ? _smoothstep(nextStart - 0.04, nextStart + 0.20, t) : 0.0;
+      final handoffOut = k + 1 < web.words.length ? smoothstep(nextStart - 0.04, nextStart + 0.20, t) : 0.0;
       final isNewest = 1.0 - handoffOut;
-      final pop = reduceMotion ? 1.0 : _easeOutBack(((age + 0.08) / 0.28).clamp(0.0, 1.0), 1.4);
+      final pop = env.reduceMotion ? 1.0 : Ease.spring(math.max(0, age) + 0.08, response: 0.28, damping: 0.58);
       final olderScale = math.max(0.62, 0.74 - 0.025 * math.max(0, web.words.length - 1 - k));
-      final dynScale = (isNewest * (1.34 * (0.76 + 0.24 * pop)) + handoffOut * olderScale).clamp(0.60, 1.42);
-
-      final rawTip = d * (s.length * grown(s) + web.fontSize * (0.58 + 0.22 * isNewest));
-      final half = math.min(web.size.width * 0.44, w.width * dynScale * 0.52 + 12 * unit);
-      final left = half + 8 * unit - web.center.dx;
-      final right = web.size.width - web.center.dx - half - 8 * unit;
-      final vPad = web.fontSize * (0.72 + 0.24 * isNewest);
-      final top = vPad - web.center.dy;
-      final bottom = web.size.height - web.center.dy - vPad;
-      final tip = Offset(
-        (rawTip.dx + d.dx * half * 0.44).clamp(math.min(left, right), math.max(left, right)).toDouble(),
-        (rawTip.dy + d.dy * web.fontSize * 0.24).clamp(math.min(top, bottom), math.max(top, bottom)).toDouble(),
-      );
-      final appear = _smoothstep(s.appear + _shoot * 0.55, s.appear + _shoot + 0.08, t);
-      if (appear <= 0.001) continue;
-      final on = _onset(w.start, w.end, t);
-      final glow = on * isNewest;
-      final col = Color.lerp(
-        cText,
-        cHighlight,
-        t < w.end ? 0.30 + 0.70 * on : 0.25 * isNewest,
-      )!;
-      wordDraws.add((
-        word: w,
-        tip: tip,
-        appear: appear,
-        scale: dynScale,
-        alpha: appear * (0.66 + 0.34 * isNewest),
-        glow: glow,
-        col: col,
-        isOrigin: k == 0,
-      ));
+      final dynScale = (isNewest * (1.36 * (0.76 + 0.24 * pop)) + handoffOut * olderScale).clamp(0.60, 1.44);
+      final rawTip = d * (s.length * grown(s) + p.fontSize * (0.58 + 0.22 * isNewest));
+      final labelW = web.labelWidths[k];
+      final half = math.min(size.width * 0.44, labelW * dynScale * 0.52 + 12);
+      final left = half - web.center.dx, right = size.width - web.center.dx - half;
+      final vPad = p.fontSize * (0.68 + 0.24 * isNewest);
+      final top = vPad - web.center.dy, bottom = size.height - web.center.dy - vPad;
+      final tip = Offset((rawTip.dx + d.dx * half * 0.44).clamp(left, math.max(left, right)), (rawTip.dy + d.dy * p.fontSize * 0.24).clamp(top, math.max(top, bottom)));
+      final appear = smoothstep(s.appear + shoot * 0.55, s.appear + shoot + 0.08, t);
+      final on = onset(w, t);
+      final col = c.text.mix(c.highlight, t < w.end ? 0.30 + 0.70 * on : 0.25 * isNewest);
+      draws.add((tip, w, labelW, dynScale, appear * (0.66 + 0.34 * isNewest), on * isNewest, col, k == 0));
     }
-    wordDraws.sort((a, b) => a.scale.compareTo(b.scale));
-    for (final item in wordDraws) {
-      if (item.isOrigin) {
-        canvas.drawCircle(
-          Offset(item.tip.dx, item.tip.dy - web.fontSize * item.scale * 0.66),
-          3.4 * unit,
-          Paint()..color = cHighlight.withValues(alpha: 0.78 * item.alpha),
-        );
+    draws.sort((a, b) => a.$4.compareTo(b.$4));
+    for (final (tip, w, width, sc, alpha, glow, col, isOrigin) in draws) {
+      if (alpha <= 0.002) continue;
+      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, alpha.clamp(0, 1)));
+      if (isOrigin) {
+        canvas.drawCircle(Offset(tip.dx, tip.dy - p.fontSize * sc * 0.68), 3.5, Paint()..color = c.highlight.alpha(0.75 * alpha).color);
       }
-      _drawWord(
-        canvas: canvas,
-        web: web,
-        word: item.word,
-        tip: item.tip,
-        scale: item.scale,
-        appear: item.alpha,
-        glow: item.glow,
-        col: item.col,
-        cHighlight: cHighlight,
-        unit: unit,
-      );
+      final rx = math.max(p.fontSize * 1.55, width * 0.70) * sc, ry = p.fontSize * 0.74 * sc;
+      canvas.save();
+      canvas.translate(tip.dx, tip.dy);
+      canvas.scale(rx, ry);
+      canvas.drawCircle(Offset.zero, 1, Paint()..shader = ui.Gradient.radial(Offset.zero, 1, const [Color.fromRGBO(0, 0, 0, 0.60), Color(0x00000000)], const [0.1, 1]));
+      canvas.restore();
+      canvas.save();
+      canvas.translate(tip.dx, tip.dy);
+      canvas.scale(sc);
+      if (glow > 0.01) {
+        final gcol = c.highlight.alpha(0.75 * glow).color;
+        final q = gcol.withValues(alpha: (gcol.a * 32).roundToDouble() / 32);
+        if (q.a > 0) {
+          MacText.drawWith(canvas, w.text, p.font,
+              Paint()
+                ..color = q
+                ..maskFilter = MaskFilter.blur(BlurStyle.normal, Shadow.convertRadiusToSigma(p.fontSize * 0.24)),
+              'webg|${q.toARGB32()}', Offset.zero, anchor: MacAnchor.center);
+        }
+      }
+      MacText.draw(canvas, w.text, p.font, col.color, Offset.zero,
+          anchor: MacAnchor.center, shadow: const Color.fromRGBO(0, 0, 0, 0.92), shadowRadius: 2.6, shadowOffset: const Offset(0, 1.5));
+      canvas.restore();
+      canvas.restore();
     }
-
-    if (alpha < 0.998) canvas.restore();
+    canvas.restore();
     canvas.restore();
   }
 
-  void _drawWord({
-    required Canvas canvas,
-    required _WebLayout web,
-    required _WordSlot word,
-    required Offset tip,
-    required double scale,
-    required double appear,
-    required double glow,
-    required Color col,
-    required Color cHighlight,
-    required double unit,
-  }) {
-    final maxLabelWidth = web.size.width * 0.84;
-    final baseStyle = TextStyle(
-      fontSize: web.fontSize,
-      fontFamily: args.settings.font.family,
-      fontWeight: FontWeight.w800,
-      height: 1.0,
-      letterSpacing: -web.fontSize * 0.018,
-    );
-    final measurePainter = _measure(word.text, baseStyle);
-    final fit = math.min(1.0, maxLabelWidth / math.max(measurePainter.width * scale, 1.0));
-    final fs = web.fontSize * fit * scale;
-
-    // Dark obsidian radial scrim behind label for maximum legibility over silk lines.
-    final scrimRx = math.max(fs * 1.4, measurePainter.width * scale * 0.70);
-    final scrimRy = fs * 0.74;
-    final scrimRect = Rect.fromCenter(center: tip, width: scrimRx * 2, height: scrimRy * 2);
-    canvas.drawOval(
-      scrimRect,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          tip,
-          math.max(scrimRx, scrimRy),
-          [
-            Colors.black.withValues(alpha: 0.58 * appear),
-            Colors.transparent,
-          ],
-        ),
-    );
-
-    final fillPainter = TextPainter(
-      text: TextSpan(
-        text: word.text,
-        style: baseStyle.copyWith(
-          fontSize: fs,
-          letterSpacing: fs * -0.018,
-          color: col.withValues(alpha: appear),
-          shadows: [
-            Shadow(
-              color: Colors.black.withValues(alpha: 0.92 * appear),
-              blurRadius: 2.6 * unit,
-              offset: Offset(0, 1.2 * unit),
-            ),
-            if (glow > 0.01)
-              Shadow(
-                color: cHighlight.withValues(alpha: 0.75 * glow * appear),
-                blurRadius: fs * 0.24,
-              ),
-          ],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    fillPainter.paint(canvas, Offset(tip.dx - fillPainter.width / 2, tip.dy - fillPainter.height / 2));
+  static void _drawMotes(Canvas canvas, List<_Dot> motes, double t, MacEnv env) {
+    const ice = RGBA(0.64, 0.86, 1.0);
+    final rose = const RGBA(1.0, 0.58, 0.8).mix(env.colors.highlight, 0.22);
+    final drift = env.reduceMotion ? 0.0 : 1.0;
+    for (final mote in motes) {
+      final x = mote.p.dx + math.sin(t * 0.21 + mote.phase) * 7 * drift;
+      final y = mote.p.dy + math.cos(t * 0.17 + mote.phase * 1.3) * 5 * drift;
+      final pulse = env.reduceMotion ? 0.55 : 0.5 + 0.5 * math.sin(t * 1.1 + mote.phase);
+      final tint = ice.mix(rose, mote.tint);
+      final r = mote.r * (0.7 + 0.6 * pulse);
+      final ctr = Offset(x, y);
+      canvas.drawCircle(ctr, r * 3, Paint()..shader = ui.Gradient.radial(ctr, r * 3, [tint.alpha(0.18 * pulse).color, const Color(0x00000000)]));
+      canvas.drawCircle(ctr, r * 0.5, Paint()..color = tint.alpha(0.38 + 0.42 * pulse).color);
+    }
   }
 
-  void _ripple(
-    Canvas canvas,
-    List<_Spoke> spokes,
-    double radius,
-    double age,
-    double phase,
-    Color accent,
-    Color ice,
-    double unit,
-  ) {
-    final travel = _easeOutCubic((age / 1.08).clamp(0.0, 1.0));
-    final pulse = _smoothstep(0, 0.09, age) * (1 - _smoothstep(0.28, 1.08, age));
-    if (pulse <= 0.002) return;
+  static void _ripple(Canvas canvas, List<_Spoke> spokes, double radius, double age, double phase, RGBA accent, RGBA ice) {
+    final travel = Ease.outCubic(age / 1.08);
+    final pulse = smoothstep(0, 0.09, age) * (1 - smoothstep(0.28, 1.08, age));
     for (var front = 0; front < 3; front++) {
       final reach = math.max(0.05, travel - front * 0.14);
-      final pts = [
-        for (final s in spokes) _dir(s.angle) * (s.length * reach),
-      ];
-      if (pts.isEmpty) continue;
+      final pts = [for (final s in spokes) _dir(s.angle) * (s.length * reach)];
       final wave = Path()..moveTo(pts[0].dx, pts[0].dy);
       for (var i = 0; i < pts.length; i++) {
         final a = pts[i], b = pts[(i + 1) % pts.length];
-        final control = (a + b) * (0.54 + 0.035 * math.sin(phase + i * 2.7 - age * 18));
-        wave.quadraticBezierTo(control.dx, control.dy, b.dx, b.dy);
+        final ctl = (a + b) * (0.54 + 0.035 * math.sin(phase + i * 2.7 - age * 18));
+        wave.quadraticBezierTo(ctl.dx, ctl.dy, b.dx, b.dy);
       }
-      final glow = Color.lerp(accent, ice, 0.26 + front * 0.29)!;
+      final glow = accent.mix(ice, 0.26 + front * 0.29);
       final alpha = pulse * (1 - front * 0.23);
+      canvas.drawPath(wave, macStroke(glow.alpha(alpha * 0.23).color, 9));
       canvas.drawPath(
-        wave,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 9 * unit
-          ..color = glow.withValues(alpha: alpha * 0.23),
-      );
-      canvas.drawPath(
-        wave,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = 1.3 * unit
-          ..shader = ui.Gradient.sweep(
-            Offset.zero,
-            [
-              ice.withValues(alpha: alpha * 0.88),
-              glow.withValues(alpha: alpha * 0.5),
-              Colors.white.withValues(alpha: alpha),
-              ice.withValues(alpha: alpha * 0.88),
-            ],
-            const [0.0, 0.33, 0.66, 1.0],
-            TileMode.clamp,
-          ),
-      );
+          wave,
+          macStroke(const Color(0xFFFFFFFF), 1.3, cap: StrokeCap.round)
+            ..shader = ui.Gradient.sweep(Offset.zero, [ice.alpha(alpha * 0.88).color, glow.alpha(alpha * 0.5).color, RGBA(1, 1, 1, alpha).color, ice.alpha(alpha * 0.88).color],
+                const [0, 1 / 3, 2 / 3, 1]));
     }
-    for (var i = 0; i < 24; i++) {
+    for (var i = 0; i < 29; i++) {
       final a = i * 2.3999 + phase;
       final reach = radius * travel * (0.48 + 0.18 * math.sin(i * 12.1));
-      final center = Offset(math.cos(a) * reach, math.sin(a) * reach);
-      final r = (0.9 + 1.3 * math.sin(i + phase).abs()) * unit * (1 - age * 0.45);
-      if (r <= 0.1) continue;
-      canvas.drawCircle(center, r, Paint()..color = ice.withValues(alpha: pulse * 0.82));
+      final r = (0.9 + 1.3 * math.sin(i + phase).abs()) * (1 - age * 0.45);
+      if (r <= 0) continue;
+      canvas.drawCircle(Offset(math.cos(a) * reach, math.sin(a) * reach), r, Paint()..color = ice.alpha(pulse * 0.82).color);
     }
   }
-
-  @override
-  bool shouldRepaint(covariant _WebPainter oldDelegate) =>
-      oldDelegate.args.time != args.time ||
-      oldDelegate.args.lineIndex != args.lineIndex ||
-      oldDelegate.args.colors != args.colors ||
-      oldDelegate.args.canvas != args.canvas ||
-      oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion ||
-      oldDelegate.args.settings.font != args.settings.font ||
-      oldDelegate.args.settings.textScale != args.settings.textScale ||
-      oldDelegate.reduceMotion != reduceMotion ||
-      oldDelegate.current.index != current.index;
-}
-
-Offset _dir(double angle) => Offset(math.cos(angle), math.sin(angle));
-
-double _clamp01(double x) => x.clamp(0.0, 1.0).toDouble();
-
-double _smoothstep(double e0, double e1, double x) {
-  if (e1 == e0) return x < e0 ? 0 : 1;
-  final t = _clamp01((x - e0) / (e1 - e0));
-  return t * t * (3 - 2 * t);
-}
-
-double _easeOutCubic(double t) {
-  final u = 1 - _clamp01(t);
-  return 1 - u * u * u;
-}
-
-double _easeInOutCubic(double t) {
-  final x = _clamp01(t);
-  return x < 0.5 ? 4 * x * x * x : 1 - math.pow(-2 * x + 2, 3).toDouble() / 2;
-}
-
-double _easeOutBack(double t, double s) {
-  final x = _clamp01(t) - 1;
-  return 1 + x * x * ((s + 1) * x + s);
-}
-
-double _onset(double start, double end, double t) {
-  final h = math.min(0.05, math.max((end - start) / 2, 0.005));
-  return _smoothstep(start - h, start + h, t);
-}
-
-TextPainter _measure(String text, TextStyle style) => TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-
-class _Seeded {
-  _Seeded(this._state);
-  int _state;
-
-  int _next() {
-    _state = (_state * 1664525 + 1013904223) & 0x7fffffff;
-    return _state;
-  }
-
-  double unit() => _next() / 0x7fffffff;
-
-  double range(double a, double b) => a + (b - a) * unit();
 }

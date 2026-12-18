@@ -166,7 +166,7 @@ class LyricStage extends StatelessWidget {
       StyleID.typeset => MacStyleStage<TypesetPrepared>(style: const TypesetStyle(), args: effectArgs),
       StyleID.typesetInverted => MacStyleStage<TypesetPrepared>(style: const TypesetStyle(inverted: true), args: effectArgs),
       StyleID.branches => MacStyleStage<BranchesPrepared>(style: const BranchesStyle(), args: effectArgs),
-      StyleID.web => WebStage(args: effectArgs),
+      StyleID.web => MacStyleStage<WebPrepared>(style: const WebStyle(), args: effectArgs),
       StyleID.constellation => ConstellationStage(args: effectArgs),
       StyleID.messages => _messagesBody(
           wordWidgets: wordWidgets,

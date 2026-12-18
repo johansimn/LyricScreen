@@ -385,12 +385,12 @@ void _makeNebula(_Nebula target, Size size, int seed, Color accent, {required bo
   final width = math.max(120, math.min(cap, (size.width * 1.25).round()));
   final height = math.max(90, math.min((cap * 1.6).round(), (width * size.height / math.max(size.width, 1)).round()));
   final ar = accent.r, ag = accent.g, ab = accent.b;
-  Isolate.run(() => _nebulaPixels(width, height, seed, ar, ag, ab)).then((pixels) {
+  Isolate.run(() => nebulaPlatePixels(width, height, seed, ar, ag, ab)).then((pixels) {
     ui.decodeImageFromPixels(pixels, width, height, ui.PixelFormat.rgba8888, target.set);
   }, onError: (Object _) {});
 }
 
-Uint8List _nebulaPixels(int width, int height, int seed, double ar, double ag, double ab) {
+Uint8List nebulaPlatePixels(int width, int height, int seed, double ar, double ag, double ab) {
   double mix(double a, double b, double t) => a + (b - a) * t;
   final violet = [mix(0.45, ar, 0.23), mix(0.22, ag, 0.23), mix(0.88, ab, 0.23)];
   final lagoon = [mix(0.07, ar, 0.18), mix(0.59, ag, 0.18), mix(0.79, ab, 0.18)];
