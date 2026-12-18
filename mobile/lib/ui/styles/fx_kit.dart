@@ -134,7 +134,7 @@ class EffectLayout {
       final lastEnd = line.words.isEmpty ? line.start : line.words.last.end;
       final next = li + 1 < tl.lines.length ? tl.lines[li + 1].start : double.infinity;
       final end = next - lastEnd < 4 ? next : lastEnd + 1.2;
-      lines.add(ELine(li, line.start, math.max(end, lastEnd), lastEnd, [for (final w in words) if (w != null) w], rows.length));
+      lines.add(ELine(li, line.start, math.max(end, lastEnd), lastEnd, [for (final w in words) ?w], rows.length));
     }
     assert(probe.width >= 0);
     return EffectLayout(

@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 /// Version shown in the app and compared with the latest GitHub release.
 /// Keep this in sync with `pubspec.yaml` and `Info.plist` on each release.
-const String kLyricScreenVersion = '1.1.25';
+const String kLyricScreenVersion = '1.1.29';
 
 const String _repoOwner = 'johansimn';
 const String _repoName = 'LyricScreen';
@@ -131,6 +131,7 @@ class UpdateService extends ChangeNotifier {
   bool _checking = false;
   bool _installing = false;
   bool _autoCheckEnabled = true;
+  bool _autoInstallEnabled = true;
   DateTime? _lastCheckAt;
   String? _lastNotifiedTag;
 
@@ -143,6 +144,9 @@ class UpdateService extends ChangeNotifier {
   String get message => _message;
   double get downloadProgress => _downloadProgress;
   bool get autoCheckEnabled => _autoCheckEnabled;
+
+  /// Install a release found by an automatic check without asking (where the platform allows it).
+  bool get autoInstallEnabled => _autoInstallEnabled;
   DateTime? get lastCheckAt => _lastCheckAt;
   String? get lastNotifiedTag => _lastNotifiedTag;
   bool get isChecking => _checking;
@@ -164,6 +168,7 @@ class UpdateService extends ChangeNotifier {
         final data = jsonDecode(_configFile!.readAsStringSync());
         if (data is Map<String, dynamic>) {
           _autoCheckEnabled = data['autoCheckUpdates'] as bool? ?? _autoCheckEnabled;
+          _autoInstallEnabled = data['autoInstallUpdates'] as bool? ?? _autoInstallEnabled;
           final last = data['lastCheckAt'];
           if (last is String) _lastCheckAt = DateTime.tryParse(last);
           _lastNotifiedTag = data['lastNotifiedTag'] as String?;
@@ -183,6 +188,7 @@ class UpdateService extends ChangeNotifier {
       file.writeAsStringSync(
         jsonEncode({
           'autoCheckUpdates': _autoCheckEnabled,
+          'autoInstallUpdates': _autoInstallEnabled,
           'lastCheckAt': _lastCheckAt?.toIso8601String(),
           'lastNotifiedTag': _lastNotifiedTag,
         }),
@@ -199,6 +205,16 @@ class UpdateService extends ChangeNotifier {
     notifyListeners();
     unawaited(_saveConfig());
   }
+
+  void setAutoInstallEnabled(bool value) {
+    if (_autoInstallEnabled == value) return;
+    _autoInstallEnabled = value;
+    notifyListeners();
+    unawaited(_saveConfig());
+  }
+
+  /// How often a running app looks for a new release.
+  static const Duration checkInterval = Duration(hours: 6);
 
   Future<void> markNotified(String tag) async {
     _lastNotifiedTag = tag;
@@ -367,18 +383,30 @@ class UpdateService extends ChangeNotifier {
     }
   }
 
-  /// Run a silent check at most once a day when automatic updates are on.
-  Future<void> autoCheckIfDue(BuildContext context) async {
+  /// Run a silent check when automatic updates are on and the last one is over [checkInterval] old
+  /// (on launch, and again every few hours while the app runs). With automatic installs on, a new
+  /// release that this platform can install is downloaded and installed right away: Windows and
+  /// Linux swap in the new build and relaunch, Android opens the system installer. Otherwise the
+  /// update is offered once per release.
+  Future<void> autoCheckIfDue(BuildContext context, {bool force = false}) async {
     if (kIsWeb) return;
     if (Platform.environment['FLUTTER_TEST'] == 'true') return;
     await ensureLoaded();
-    if (!_autoCheckEnabled) return;
+    if (!_autoCheckEnabled || isBusy) return;
     final last = _lastCheckAt;
-    if (last != null && DateTime.now().difference(last) < const Duration(hours: 24)) return;
+    if (!force && last != null && DateTime.now().difference(last) < checkInterval - const Duration(minutes: 5)) return;
     final result = await check(automatic: true);
     if (!context.mounted || result.failed || !result.updateAvailable) return;
     final release = result.release;
-    if (release == null || _lastNotifiedTag == release.tag) return;
+    if (release == null) return;
+    final installable = !release.isSourceUpdate && _assetForCurrentPlatform(release) != null;
+    if (_autoInstallEnabled && installable) {
+      await markNotified(release.tag);
+      if (!context.mounted) return;
+      await installUpdate(context, release, service: this);
+      return;
+    }
+    if (_lastNotifiedTag == release.tag) return;
     await markNotified(release.tag);
     if (!context.mounted) return;
     await _showUpdateDialog(context, this, release);

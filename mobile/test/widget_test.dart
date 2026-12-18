@@ -8,6 +8,7 @@ import 'package:lyricscreen_mobile/core/demo_content.dart';
 import 'package:lyricscreen_mobile/core/lrclib.dart';
 import 'package:lyricscreen_mobile/core/models.dart';
 import 'package:lyricscreen_mobile/core/settings.dart';
+import 'package:lyricscreen_mobile/core/updater.dart';
 import 'package:lyricscreen_mobile/core/style_catalog.dart';
 import 'package:lyricscreen_mobile/main.dart';
 import 'package:lyricscreen_mobile/state/lyric_controller.dart';
@@ -349,6 +350,12 @@ void main() {
       expect(tester.takeException(), isNull, reason: style.title);
     }
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('the app version matches pubspec.yaml (the updater compares it with GitHub)', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final match = RegExp(r'^version:\s*([0-9.]+)', multiLine: true).firstMatch(pubspec);
+    expect(match?.group(1), kLyricScreenVersion);
   });
 
   testWidgets('settings persist to disk and reload', (tester) async {

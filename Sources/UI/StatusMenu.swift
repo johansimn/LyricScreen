@@ -103,6 +103,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(toggle("Automatically Check for Updates", Updater.shared.autoCheckEnabled) {
             Updater.shared.autoCheckEnabled.toggle()
         })
+        menu.addItem(toggle("Install Updates Automatically", Updater.shared.autoInstallEnabled) {
+            Updater.shared.autoInstallEnabled.toggle()
+        })
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit LyricScreen", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
