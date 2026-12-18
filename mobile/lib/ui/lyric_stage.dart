@@ -36,6 +36,7 @@ import 'styles/typeset_style.dart';
 import 'styles/visual_style.dart';
 import 'styles/flame_style.dart';
 import 'styles/hyperspace_style.dart';
+import 'styles/messages_style.dart';
 import 'styles/money_style.dart';
 import 'styles/notifications_style.dart';
 import 'styles/ink_style.dart';
@@ -169,14 +170,7 @@ class LyricStage extends StatelessWidget {
       StyleID.branches => MacStyleStage<BranchesPrepared>(style: const BranchesStyle(), args: effectArgs),
       StyleID.web => MacStyleStage<WebPrepared>(style: const WebStyle(), args: effectArgs),
       StyleID.constellation => ConstellationStage(args: effectArgs),
-      StyleID.messages => _messagesBody(
-          wordWidgets: wordWidgets,
-          line: line,
-          lineIndex: lineIndex,
-          typography: typography,
-          colors: colors,
-          canvas: canvas,
-        ),
+      StyleID.messages => MacStyleStage<MessagesPrepared>(style: const MessagesStyle(), args: effectArgs),
       StyleID.notifications => MacStyleStage<NotificationsPrepared>(style: const NotificationsStyle(), args: effectArgs),
       StyleID.money => MacStyleStage<MoneyPrepared>(style: const MoneyStyle(), args: effectArgs),
       StyleID.map || StyleID.japanMap => _mapBody(
@@ -292,87 +286,6 @@ class LyricStage extends StatelessWidget {
   }
 
   // MARK: Phone Screens
-
-  Widget _phoneFrame({required Widget child, required Size canvas, Color? borderColor}) {
-    final width = math.min(canvas.width * 0.86, 380.0);
-    return Container(
-      width: width,
-      constraints: BoxConstraints(maxHeight: math.max(140, canvas.height * 0.8)),
-      decoration: BoxDecoration(
-        color: const Color(0x66000000),
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: borderColor ?? Colors.white.withValues(alpha: 0.16), width: 1.5),
-        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 26, offset: Offset(0, 10))],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.topCenter,
-        child: SizedBox(width: math.max(1, width - 4), child: child),
-      ),
-    );
-  }
-
-  Widget _messagesBody({
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required int lineIndex,
-    required _Typography typography,
-    required LyricColors colors,
-    required Size canvas,
-  }) {
-    final prev = lineIndex > 0 ? lyrics.lines[lineIndex - 1].displayText : 'LyricScreen';
-    return _phoneFrame(
-      canvas: canvas,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), border: Border(bottom: BorderSide(color: Colors.white.withValues(alpha: 0.1)))),
-            child: Row(children: [
-              CircleAvatar(radius: 13, backgroundColor: colors.highlight.color.withValues(alpha: 0.4), child: Icon(Icons.music_note, size: 15, color: colors.text.color)),
-              const SizedBox(width: 8),
-              Expanded(child: Text('LyricScreen • now playing', overflow: TextOverflow.ellipsis, style: typography.textStyle(color: colors.text.color, size: 12, weight: FontWeight.w600))),
-              Icon(Icons.chevron_right, color: colors.secondary.color, size: 18),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    constraints: const BoxConstraints(maxWidth: 270),
-                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(16).copyWith(bottomLeft: const Radius.circular(4))),
-                    child: Text(prev, style: typography.textStyle(color: colors.secondary.color, size: typography.size * 0.48, weight: FontWeight.w500)),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    constraints: const BoxConstraints(maxWidth: 280),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(colors: [Color.lerp(colors.highlight.color, const Color(0xFF2563EB), 0.55)!, const Color(0xFF2563EB)]),
-                      borderRadius: BorderRadius.circular(16).copyWith(bottomRight: const Radius.circular(4)),
-                    ),
-                    child: _wordsWrap(wordWidgets, spacing: 4, runSpacing: 2, wrapAlignment: WrapAlignment.end),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Align(alignment: Alignment.centerLeft, child: SizedBox(width: 44, height: 20, child: Center(child: _TypingDots(time: time)))),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _mapBody({
     required List<Widget> wordWidgets,
@@ -499,30 +412,6 @@ class _UnsyncedStage extends StatelessWidget {
   }
 }
 
-class _TypingDots extends StatelessWidget {
-  const _TypingDots({required this.time});
-  final double time;
-
-  @override
-  Widget build(BuildContext context) {
-    final phase = ((time * 3).floor()) % 3;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(
-        3,
-        (i) => Container(
-          margin: const EdgeInsets.symmetric(horizontal: 2),
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: i == phase ? 0.85 : 0.35),
-            shape: BoxShape.circle,
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 /// Typography resolved from style, font setting, canvas size and text-size slider.
 class _Typography {
