@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/album_colors.dart';
@@ -477,6 +480,15 @@ class SettingsScreen extends StatelessWidget {
             subtitle: const Text('The Styles gallery plays the timed sample.', style: TextStyle(fontSize: 11, color: Colors.white54)),
           ),
           SwitchListTile.adaptive(
+            key: const Key('settings-keep-awake'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            value: settings.keepAwake,
+            onChanged: settings.setKeepAwake,
+            title: const Text('Keep the screen awake', style: TextStyle(fontSize: 13.5)),
+            subtitle: const Text('While music plays, the display stays on.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+          ),
+          SwitchListTile.adaptive(
             key: const Key('settings-haptics'),
             contentPadding: EdgeInsets.zero,
             dense: true,
@@ -492,18 +504,37 @@ class SettingsScreen extends StatelessWidget {
 
   Widget _limitsCard(LyricColors colors) {
     return _card(
-      title: 'Standalone playback',
-      subtitle: 'What works in this app, and what phone and desktop systems do not allow.',
+      title: 'Music players',
+      subtitle: 'LyricScreen follows the song your player reports, like the Mac app does with Spotify and Apple Music.',
       accent: colors.highlight.color,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: const [
-          _NoteRow(icon: Icons.check_circle_outline_rounded, text: 'Works on its own: built-in demo songs, a precise playback clock, all 40 lyric styles, LRCLIB search and timed lyrics, offline cache, album-color palettes and settings.'),
-          _NoteRow(icon: Icons.info_outline_rounded, text: 'On iOS, apps cannot draw over other apps or capture Spotify or Apple Music audio. On Android, Windows and Linux, a system-wide overlay and player sync are not enabled in this build.'),
-          _NoteRow(icon: Icons.palette_outlined, text: 'Colors use the same OKLab True Match / Vibrant / True Whites & Blacks hues and 4.5:1 readability floor as LyricScreen on Mac, plus a remembered Manual palette.'),
+        children: [
+          SwitchListTile.adaptive(
+            key: const Key('settings-follow-players'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            value: settings.followPlayers,
+            onChanged: settings.setFollowPlayers,
+            title: const Text("Follow what's playing", style: TextStyle(fontSize: 13.5)),
+            subtitle: Text(_playerSourceNote(), style: const TextStyle(fontSize: 11, color: Colors.white54)),
+          ),
+          const SizedBox(height: 6),
+          const _NoteRow(icon: Icons.check_circle_outline_rounded, text: 'Also works on its own: built-in demo songs, a precise playback clock, all 40 lyric styles, LRCLIB search and timed lyrics, offline cache, album-color palettes and settings.'),
+          const _NoteRow(icon: Icons.info_outline_rounded, text: 'Not possible outside the Mac: drawing lyrics on the lock screen, lining lyrics up by listening to the audio, and writing lyrics for songs LRCLIB does not have. iOS shares only the Music app’s player.'),
+          const _NoteRow(icon: Icons.palette_outlined, text: 'Colors use the same OKLab True Match / Vibrant / True Whites & Blacks hues and 4.5:1 readability floor as LyricScreen on Mac, plus a remembered Manual palette.'),
         ],
       ),
     );
+  }
+
+  String _playerSourceNote() {
+    if (kIsWeb) return 'Not available in a browser.';
+    if (Platform.isWindows) return 'Spotify, Apple Music, Media Player, browsers and any app in the Windows media controls.';
+    if (Platform.isLinux) return 'Spotify, Rhythmbox, browsers and any MPRIS player.';
+    if (Platform.isAndroid) return 'Spotify, YouTube Music and other players. Android asks you to allow notification access once.';
+    if (Platform.isIOS) return 'The Music app (Apple Music). iOS asks for access to your media library once.';
+    return 'Spotify and Apple Music.';
   }
 }
 

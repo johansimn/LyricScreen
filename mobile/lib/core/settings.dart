@@ -159,6 +159,13 @@ class AppSettings extends ChangeNotifier {
   String highlightColorHex = '#FFD60A';
   String secondaryColorHex = '#8E8E93';
 
+  /// Follow the song playing in Spotify, Apple Music or any app that reports to the system's
+  /// media controls (the Mac follows Spotify and Apple Music). Off plays the demo and searches.
+  bool followPlayers = true;
+
+  /// Keep the display awake while music plays (Mac: "Keep the screen awake").
+  bool keepAwake = true;
+
   RGBA get manualText => rgbaFromHex(textColorHex);
   RGBA get manualHighlight => rgbaFromHex(highlightColorHex);
   RGBA get manualSecondary => rgbaFromHex(secondaryColorHex);
@@ -272,6 +279,18 @@ class AppSettings extends ChangeNotifier {
     _changed();
   }
 
+  void setFollowPlayers(bool value) {
+    if (followPlayers == value) return;
+    followPlayers = value;
+    _changed();
+  }
+
+  void setKeepAwake(bool value) {
+    if (keepAwake == value) return;
+    keepAwake = value;
+    _changed();
+  }
+
   void setTextColorHex(String hex) {
     textColorHex = hex;
     _changed();
@@ -325,6 +344,8 @@ class AppSettings extends ChangeNotifier {
         'textColor': textColorHex,
         'highlightColor': highlightColorHex,
         'secondaryColor': secondaryColorHex,
+        'followPlayers': followPlayers,
+        'keepAwake': keepAwake,
       };
 
   void _save() {
@@ -369,6 +390,8 @@ class AppSettings extends ChangeNotifier {
       textColorHex = data['textColor'] as String? ?? textColorHex;
       highlightColorHex = data['highlightColor'] as String? ?? highlightColorHex;
       secondaryColorHex = data['secondaryColor'] as String? ?? secondaryColorHex;
+      followPlayers = data['followPlayers'] as bool? ?? followPlayers;
+      keepAwake = data['keepAwake'] as bool? ?? keepAwake;
     } catch (_) {
       // Corrupt settings fall back to defaults.
     }

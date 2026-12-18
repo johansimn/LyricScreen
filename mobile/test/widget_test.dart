@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyricscreen_mobile/core/album_colors.dart';
 import 'package:lyricscreen_mobile/core/demo_content.dart';
@@ -10,6 +11,7 @@ import 'package:lyricscreen_mobile/core/settings.dart';
 import 'package:lyricscreen_mobile/core/style_catalog.dart';
 import 'package:lyricscreen_mobile/main.dart';
 import 'package:lyricscreen_mobile/state/lyric_controller.dart';
+import 'package:lyricscreen_mobile/ui/full_screen_stage.dart';
 import 'package:lyricscreen_mobile/ui/lyric_stage.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -129,6 +131,61 @@ void main() {
     await tester.pump();
     expect(controller.track.id, 'demo-dark-olive');
     expect(find.text('Olive Hours'), findsWidgets);
+
+    await _unmount(tester);
+  });
+
+  testWidgets('full screen lyrics: keys change style, play and leave, as on the Mac', (tester) async {
+    final settings = AppSettings.memory()
+      ..setPreviewAnimations(false)
+      ..setReduceMotion(true);
+    addTearDown(settings.dispose);
+    final controller = _controller(settings);
+    final windowCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('lyricscreen/window'), (call) async {
+      windowCalls.add(call);
+      return call.method == 'setFullScreen' ? call.arguments : null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('lyricscreen/window'), null));
+    await _pumpPhone(tester, LyricScreenApp(settings: settings, controller: controller));
+
+    expect(find.byKey(const Key('open-full-screen-button')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('open-full-screen-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(FullScreenStage), findsOneWidget);
+    expect(find.byKey(const Key('exit-full-screen')), findsOneWidget);
+
+    final before = settings.style;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(settings.style, isNot(before));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(settings.style, before);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(controller.playing, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(controller.playing, isFalse);
+
+    // The controls fade after 2.8 s of stillness.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.widget<AnimatedOpacity>(find.ancestor(of: find.byKey(const Key('exit-full-screen')), matching: find.byType(AnimatedOpacity))).opacity, 0);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(FullScreenStage), findsNothing);
+    expect(find.byKey(const Key('live-stage')), findsOneWidget);
+    expect(
+      windowCalls.where((c) => c.method == 'setFullScreen').map((c) => c.arguments),
+      [true, false],
+    );
 
     await _unmount(tester);
   });

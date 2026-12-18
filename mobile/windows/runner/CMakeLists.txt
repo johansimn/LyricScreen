@@ -20,6 +20,14 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# The system media session reader (C++/WinRT). It needs C++20 coroutine headers and exceptions,
+# so it builds as its own library behind a plain C interface (media_session.h).
+add_library(lyricscreen_media STATIC "media_session.cpp")
+target_compile_features(lyricscreen_media PRIVATE cxx_std_20)
+target_compile_options(lyricscreen_media PRIVATE /EHsc /bigobj /W3 /permissive-)
+target_compile_definitions(lyricscreen_media PRIVATE "NOMINMAX" "WIN32_LEAN_AND_MEAN" "UNICODE" "_UNICODE")
+target_link_libraries(lyricscreen_media PRIVATE "windowsapp.lib")
+
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")
@@ -34,6 +42,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE lyricscreen_media "windowsapp.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

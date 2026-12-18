@@ -2,14 +2,82 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include <cstring>
+
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* window;
+  FlMethodChannel* window_channel;
+  gboolean full_screen;
+  guint inhibit_cookie;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+static gboolean bool_arg(FlValue* args, gboolean fallback) {
+  if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_BOOL) {
+    return fl_value_get_bool(args);
+  }
+  return fallback;
+}
+
+// lyricscreen/window: full screen, keep awake and always on top (the Mac's full-screen mode and
+// "Keep the screen awake").
+static void window_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
+                           gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* method = fl_method_call_get_name(method_call);
+  FlValue* args = fl_method_call_get_args(method_call);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (strcmp(method, "setFullScreen") == 0) {
+    const gboolean on = bool_arg(args, !self->full_screen);
+    if (self->window != nullptr && on != self->full_screen) {
+      if (on) {
+        gtk_window_fullscreen(self->window);
+      } else {
+        gtk_window_unfullscreen(self->window);
+      }
+      self->full_screen = on;
+    }
+    response = FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_bool(self->full_screen)));
+  } else if (strcmp(method, "isFullScreen") == 0) {
+    response = FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_bool(self->full_screen)));
+  } else if (strcmp(method, "keepAwake") == 0) {
+    const gboolean on = bool_arg(args, FALSE);
+    if (on && self->inhibit_cookie == 0) {
+      self->inhibit_cookie = gtk_application_inhibit(
+          GTK_APPLICATION(self), self->window,
+          static_cast<GtkApplicationInhibitFlags>(GTK_APPLICATION_INHIBIT_IDLE),
+          "Showing lyrics while music plays");
+    } else if (!on && self->inhibit_cookie != 0) {
+      gtk_application_uninhibit(GTK_APPLICATION(self), self->inhibit_cookie);
+      self->inhibit_cookie = 0;
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "setAlwaysOnTop") == 0) {
+    if (self->window != nullptr) {
+      gtk_window_set_keep_above(self->window, bool_arg(args, FALSE));
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  fl_method_call_respond(method_call, response, nullptr);
+}
+
+// Keeps full_screen in step when the window manager changes it (F11, a double click...).
+static gboolean window_state_cb(GtkWidget* widget, GdkEventWindowState* event,
+                                gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->full_screen =
+      (event->new_window_state & GDK_WINDOW_STATE_FULLSCREEN) != 0;
+  return FALSE;
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -55,6 +123,15 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  self->window = window;
+  g_signal_connect(window, "window-state-event", G_CALLBACK(window_state_cb), self);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "lyricscreen/window",
+      FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->window_channel, window_call_cb, self,
+                                            nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
@@ -102,6 +179,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
