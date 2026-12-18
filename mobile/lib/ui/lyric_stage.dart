@@ -19,6 +19,8 @@ import 'styles/slime_style.dart';
 import 'styles/darts_style.dart';
 import 'styles/dj_booth_style.dart';
 import 'styles/effect_stage.dart';
+import 'styles/mac_kit.dart';
+import 'styles/ship_style.dart';
 import 'styles/flame_style.dart';
 import 'styles/hyperspace_style.dart';
 import 'styles/ink_style.dart';
@@ -138,9 +140,11 @@ class LyricStage extends StatelessWidget {
       settings: settings,
       preview: preview,
       fullScreen: fullScreen,
+      duration: duration,
     );
     final body = switch (style) {
-      StyleID.ship || StyleID.fisheye || StyleID.fisheyeVisual => _kineticBody(
+      StyleID.ship => MacStyleStage<ShipPrepared>(style: const ShipStyle(), args: effectArgs),
+      StyleID.fisheye || StyleID.fisheyeVisual => _kineticBody(
           wordWidgets: wordWidgets,
           line: line,
           lineIndex: lineIndex,
