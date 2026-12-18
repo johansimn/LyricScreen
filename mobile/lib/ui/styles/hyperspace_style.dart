@@ -187,6 +187,18 @@ class HyperspaceStyle extends MacStyle<HyperspacePrepared> {
       macStroke(c, w, cap: cap, join: join);
 
   @override
+  FrameDemand demand(HyperspacePrepared p, double t, MacEnv env) {
+    if (p.words.isEmpty) return const FrameIdle(null);
+    final first = p.words.first, last = p.words.last;
+    final start = first.enterStart - 0.06;
+    final end = last.exitStart + last.exitDur + 0.34;
+    if (t < start) return FrameIdle(start);
+    if (t > end) return const FrameIdle(null);
+    if (env.reduceMotion) return const FrameAnimating(30);
+    return FrameAnimating(env.lowPower ? 60 : 120);
+  }
+
+  @override
   void paint(Canvas canvas, Size size, HyperspacePrepared p, double t, MacEnv env) {
     final W = size.width, H = size.height;
     if (W <= 1 || H <= 1) return;

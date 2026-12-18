@@ -49,6 +49,13 @@ class OrbitStyle extends FxStyle {
   @override
   String get id => 'orbit';
 
+  /// Keep the camera, dust and rings alive for the whole line so the scene never freezes
+  /// between words, then sleep through instrumental gaps.
+  @override
+  List<EffectSpan> spans(List<ELine> lines) => [
+        for (final l in lines) EffectSpan(l.start - gateInFrom - 0.02, math.max(l.end, l.lastWordEnd + glowOut) + gateOut + 0.04, 120),
+      ];
+
   @override
   FxOptions get options => const FxOptions(baseSize: 46, wrap: 50);
 

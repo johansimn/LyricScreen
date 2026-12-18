@@ -131,6 +131,29 @@ class FlameStyle extends MacStyle<FlamePrepared> {
     return FlamePrepared(lines, font, fontSize, m.ascent, m.descent, lineHeight, unit);
   }
 
+  @override
+  FrameDemand demand(FlamePrepared p, double t, MacEnv env) {
+    if (p.lines.isEmpty) return const FrameIdle(null);
+    final first = p.lines.first, last = p.lines.last;
+    if (t < first.enter) return FrameIdle(first.enter);
+    if (t > last.exit + exitTail) return const FrameIdle(null);
+    final idx = _lineOnStage(p, t);
+    if (idx < 0) {
+      double? next;
+      for (final l in p.lines) {
+        if (l.enter > t) {
+          next = l.enter;
+          break;
+        }
+      }
+      return FrameIdle(next);
+    }
+    final line = p.lines[idx];
+    final active = line.words.any((w) => t >= w.word.start - 0.20 && t <= w.word.end + 0.35);
+    if (active) return FrameAnimating(env.lowPower || env.reduceMotion ? 60 : 120);
+    return FrameAnimating(env.lowPower || env.reduceMotion ? 24 : 60);
+  }
+
   static int _lineOnStage(FlamePrepared p, double t) {
     if (p.lines.isEmpty || t < p.lines[0].enter) return -1;
     var lo = 0, hi = p.lines.length;

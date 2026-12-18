@@ -28,6 +28,21 @@ class InkStyle extends FxStyle {
   String get id => 'ink';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) {
+    final out = EffectTiming.standard(lines, enter: enter, wordAfter: 0.3, exit: exit);
+    for (final l in lines) {
+      for (final w in l.words) {
+        final dur = math.max(w.end - w.start, 0.1);
+        // The wash travels with the voice: full rate.
+        out.add(EffectSpan(w.start - 0.04, w.start + dur + 0.45, 120));
+        // Then a slow creep and drying.
+        out.add(EffectSpan(w.start + dur + 0.45, w.start + math.max(creep, dur + dry) + 0.03, 60));
+      }
+    }
+    return out;
+  }
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 54, wrap: 0.74, lineSpacing: 1.5);
 
   static const enter = 0.35, exit = 0.85, creep = 2.6, dry = 1.6;
