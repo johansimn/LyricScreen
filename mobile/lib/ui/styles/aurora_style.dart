@@ -29,6 +29,12 @@ class AuroraStyle extends FxStyle {
   String get id => 'aurora';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) => EffectTiming.standard(lines, enter: 0.55, wordAfter: 1.4, exit: 0.7);
+
+  @override
+  double? get ambient => 120;
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 52, wrap: 0.72, lineSpacing: 1.3);
 
   static const _segFrac = [0.0, 0.07, 0.27, 0.56, 1.0];

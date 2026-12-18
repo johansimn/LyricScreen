@@ -18,6 +18,27 @@ class SpatialStyle extends FxStyle {
   String get id => 'spatial';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) {
+    final out = <EffectSpan>[];
+    for (final l in lines) {
+      out.add(EffectSpan(l.start - enter - 0.02, l.start + 0.12, 120));
+      for (final w in l.words) {
+        final T = _turn(l, w);
+        out.add(EffectSpan(w.start - math.max(T, 0.4) - 0.03, math.max(w.end, w.start + 0.1) + 0.62, 120));
+      }
+      final leaveAt = l.end - enter * 0.5;
+      out.add(EffectSpan(leaveAt - 0.03, leaveAt + exit + 0.03, 120));
+    }
+    return out;
+  }
+
+  static double _turn(ELine l, EWord w) {
+    final i = l.words.indexWhere((x) => x.start == w.start);
+    if (i <= 0) return 0.4;
+    return math.min(math.max((w.start - l.words[i - 1].start) * 0.55, glideMin), glideMax);
+  }
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 52, wrap: 0.66, lineSpacing: 1.62);
 
   static const enter = 0.55, exit = 0.75, glideMin = 0.15, glideMax = 0.4;

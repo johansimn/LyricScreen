@@ -73,6 +73,25 @@ class LiquidGlassStyle extends FxStyle {
   String get id => 'liquidGlass';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) {
+    final out = <EffectSpan>[];
+    double? prev;
+    for (final l in lines) {
+      out.add(EffectSpan(l.start - enter - 0.02, l.start + 0.12, 120));
+      for (final w in l.words) {
+        final T = LiquidGlassTiming.glide(prev, w.start);
+        // The beam and fresh-letter bloom fade out by w.end + 1.0 s, so keep the display
+        // link awake until they are completely gone.
+        out.add(EffectSpan(w.start - T - 0.03, math.max(w.end, w.start + 0.1) + 1.04, 120));
+        prev = w.start;
+      }
+      final leaveAt = l.end - enter * 0.5;
+      out.add(EffectSpan(leaveAt - 0.03, leaveAt + exit + 0.03, 120));
+    }
+    return out;
+  }
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 58, wrap: 0.70, lineSpacing: 1.46);
 
   static const enter = LiquidGlassTiming.enter, exit = LiquidGlassTiming.exit;

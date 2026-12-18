@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -6,16 +7,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lyricscreen_mobile/core/album_colors.dart';
 import 'package:lyricscreen_mobile/core/demo_content.dart';
 import 'package:lyricscreen_mobile/core/settings.dart';
+import 'package:lyricscreen_mobile/ui/styles/aurora_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/branches_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/codestyle_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/dj_booth_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/fisheye_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/flame_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/fx_kit.dart';
+import 'package:lyricscreen_mobile/ui/styles/halo_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/hyperspace_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/ink_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/liquid_glass_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/mac_kit.dart';
 import 'package:lyricscreen_mobile/ui/styles/map_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/messages_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/money_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/neon_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/notifications_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/orbit_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/prism_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/rain_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/scope_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/ship_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/spatial_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/stardust_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/typeset_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/vinyl_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/visual_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/web_style.dart';
 import 'package:material_ui/material_ui.dart';
@@ -192,6 +209,21 @@ void main() {
     'Notifications': (env) => _mac(const NotificationsStyle(), env),
     'Money': (env) => _mac(const MoneyStyle(), env),
     'Map': (env) => _mac(const MapStyle(), env, (p, shown, t) => _mapQuirk(p, t, env)),
+    'Hyperspace': (env) => _mac(const HyperspaceStyle(), env, (p, shown, t) => _hyperspaceQuirk(p, t)),
+    'Flame': (env) => _mac(const FlameStyle(), env),
+    'DJ Booth': (env) => _mac(const DJBoothStyle(), env),
+    'Aurora': (env) => _mac(const AuroraStyle(), env, (p, shown, t) => _auroraQuirk(p, t, env)),
+    'Ink': (env) => _mac(const InkStyle(), env, (p, shown, t) => _inkQuirk(p, t)),
+    'Neon': (env) => _mac(const NeonStyle(), env),
+    'Vinyl': (env) => _mac(const VinylStyle(), env),
+    'Stardust': (env) => _mac(const StardustStyle(), env),
+    'Prism': (env) => _mac(const PrismStyle(), env),
+    'Rain': (env) => _mac(const RainStyle(), env, (p, shown, t) => _glowQuirk(p, t, env, 6)),
+    'Orbit': (env) => _mac(const OrbitStyle(), env, (p, shown, t) => _outsideSpansQuirk(p, t)),
+    'Scope': (env) => _mac(const ScopeStyle(), env),
+    'Liquid Glass': (env) => _mac(const LiquidGlassStyle(), env),
+    'Halo': (env) => _mac(const HaloStyle(), env, (p, shown, t) => _glowQuirk(p, t, env, 4)),
+    'Spatial': (env) => _mac(const SpatialStyle(), env),
   };
 
   for (final MapEntry(key: name, value: probeFor) in styles.entries) {
@@ -268,4 +300,53 @@ String? _codestyleQuirk(CodePrepared p, double shown, double t, MacEnv env) {
   final e = CodestyleStyle.lastEvent(p, shown);
   if (shown - e < 0.001 && t - _step < e + 0.001) return 'a 1 ms Reduce Motion glide caught mid-way';
   return null;
+}
+
+/// HyperspaceStyle: the stars stream and the camera sways at every t, but the demand sleeps
+/// before the first word comes in and after the last one has gone.
+String? _hyperspaceQuirk(HyperspacePrepared p, double t) {
+  if (p.words.isEmpty) return null;
+  final start = p.words.first.enterStart - 0.06, end = p.words.last.exitStart + p.words.last.exitDur + 0.34;
+  return t < start + _step || t > end ? 'the starfield streams outside the lyrics' : null;
+}
+
+/// OrbitFX: the stars twinkle, the rings shimmer and the camera drifts at every t, but its
+/// spans only cover the lines.
+String? _outsideSpansQuirk(EffectLayout p, double t) {
+  if (p.spans.isEmpty) return null;
+  final last = p.spans.map((s) => s.to).reduce(math.max);
+  return t < p.spans.first.from + _step || t > last ? 'the scene twinkles outside the lines' : null;
+}
+
+/// The Mac's Effects demand drops the ambient 120 fps floor under Reduce Motion, leaving the
+/// spans, but word light keeps changing after a word's span: Aurora's lyric energy decays for
+/// 6 × 0.72 s after each word (it drives the curtains and waves).
+String? _auroraQuirk(EffectLayout p, double t, MacEnv env) {
+  if (!env.reduceMotion) return null;
+  final words = [for (final l in p.lines) ...l.words];
+  return _inAny([for (final w in words) (w.start, w.start + 0.72 * 6)], t) ? 'Reduce Motion: lyric energy decays past the word spans' : null;
+}
+
+/// Rain's letter and band glows (`exp(-age / 0.55)` up to 2.5 s after a letter, and
+/// `exp(-age / 0.9)` with no cutoff) and Halo's ribbons (settling until `end + 1.05`, `fresh`
+/// with no cutoff) keep fading after the spans, which Reduce Motion leaves without an ambient
+/// floor. [tail] is how long after a word's end a fade still changes a pixel.
+String? _glowQuirk(EffectLayout p, double t, MacEnv env, double tail) {
+  if (!env.reduceMotion) return null;
+  final words = [for (final l in p.lines) ...l.words];
+  return _inAny([for (final w in words) (w.start, w.end + tail)], t) ? 'Reduce Motion: word glows fade past the word spans' : null;
+}
+
+/// InkFX: fibre tendrils grow until `end + dry + 0.4`, each word dries until `end + 2.4` and the
+/// line until `lastWordEnd + 2.8`, past the creep span that ends at
+/// `start + max(creep, duration + dry)`.
+String? _inkQuirk(EffectLayout p, double t) {
+  double spanEnd(EWord w) => w.start + math.max(InkStyle.creep, math.max(w.end - w.start, 0.1) + InkStyle.dry);
+  final drying = [
+    for (final l in p.lines) ...[
+      for (final w in l.words) (spanEnd(w), w.end + 2.4),
+      if (l.words.isNotEmpty) (spanEnd(l.words.last), l.lastWordEnd + 2.8),
+    ],
+  ];
+  return _inAny(drying, t) ? 'ink keeps drying past the creep span' : null;
 }

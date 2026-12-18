@@ -251,6 +251,18 @@ class DJBoothStyle extends MacStyle<DJBoothPrepared> {
   }
 
   @override
+  FrameDemand demand(DJBoothPrepared p, double t, MacEnv env) {
+    final lines = p.layout.lines;
+    if (lines.isEmpty) return const FrameIdle(null);
+    final first = lines.map((l) => l.start).reduce(math.min);
+    final lastEnd = lines.map((l) => l.end).reduce(math.max);
+    if (t < first - enterLead) return FrameIdle(first - enterLead);
+    if (t > lastEnd + exitTail) return const FrameIdle(null);
+    if (env.reduceMotion) return const FrameAnimating(30);
+    return FrameAnimating(env.lowPower ? 60 : 120);
+  }
+
+  @override
   void paint(Canvas canvas, Size size, DJBoothPrepared p, double t, MacEnv env) {
     final W = size.width, H = size.height, u = p.unit, pal = p.pal;
     final full = env.fullScreen;

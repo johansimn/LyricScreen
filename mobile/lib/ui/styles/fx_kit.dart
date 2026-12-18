@@ -63,6 +63,12 @@ class OnStage {
   double shift(double distance) => (1 - Ease.outCubic(appear)) * distance - Ease.outCubic(leave) * distance;
 }
 
+/// A stretch of motion (`EffectSpan`): the stage draws at least [fps] from [from] to [to].
+class EffectSpan {
+  const EffectSpan(this.from, this.to, this.fps);
+  final double from, to, fps;
+}
+
 class EffectLayout {
   EffectLayout({
     required this.lines,
@@ -75,6 +81,7 @@ class EffectLayout {
     required this.size,
     required this.seed,
     required this.duration,
+    this.spans = const [],
   });
 
   final List<ELine> lines;
@@ -84,10 +91,13 @@ class EffectLayout {
   final int seed;
   final double duration;
 
+  /// When something moves, sorted by start (the Mac's per-effect `spans`, for demand()).
+  final List<EffectSpan> spans;
+
   double get W => size.width;
   double get H => size.height;
 
-  static EffectLayout build(MacTimeline tl, MacEnv env, FxOptions o) {
+  static EffectLayout build(MacTimeline tl, MacEnv env, FxOptions o, {List<EffectSpan> Function(List<ELine> lines)? spans}) {
     final W = env.W, H = env.H;
     final unit = math.max(math.min(math.min(W / 1512, H / 560), env.maxContentScale), 0.16);
     final fontSize = math.max(7.0, (o.baseSize * unit * env.sizeScale).roundToDouble());
@@ -148,6 +158,7 @@ class EffectLayout {
       size: env.canvas,
       seed: env.seed,
       duration: tl.duration,
+      spans: spans == null ? const [] : (spans(lines)..sort((a, b) => a.from.compareTo(b.from))),
     );
   }
 
@@ -207,6 +218,31 @@ class EffectLayout {
 }
 
 abstract final class EffectTiming {
+  /// Demand from spans; [ambient] keeps a floor rate while lyrics are around (visualizer effects).
+  static FrameDemand demand(EffectLayout p, double t, {double? ambient, required bool reduceMotion}) {
+    var fps = 0.0;
+    var next = double.infinity;
+    for (final s in p.spans) {
+      if (s.from > t) {
+        next = math.min(next, s.from);
+        break;
+      }
+      if (t < s.to) fps = math.max(fps, s.fps);
+    }
+    if (ambient != null && !reduceMotion) fps = math.max(fps, ambient);
+    if (reduceMotion && fps > 0) fps = math.min(fps, 30);
+    return fps > 0 ? FrameAnimating(fps) : FrameIdle(next.isFinite ? next : null);
+  }
+
+  /// The common shape: a line arrives, each word lights and settles, the line leaves.
+  static List<EffectSpan> standard(List<ELine> lines, {required double enter, required double wordAfter, required double exit, double fps = 120}) => [
+        for (final l in lines) ...[
+          EffectSpan(l.start - enter, l.start + 0.05, fps),
+          for (final w in l.words) EffectSpan(w.start - 0.04, w.start + wordAfter, fps),
+          EffectSpan(l.end - enter * 0.5 - 0.02, l.end - enter * 0.5 + exit, fps),
+        ],
+      ];
+
   static double energyLine(ELine? line, double t, {double decay = 0.45}) {
     if (line == null) return 0;
     var e = 0.0;
@@ -337,6 +373,15 @@ abstract class FxStyle extends MacStyle<EffectLayout> {
   const FxStyle();
   FxOptions get options;
 
+  /// The Mac effect's spans of motion (`XFX.spans`).
+  List<EffectSpan> spans(List<ELine> lines) => const [];
+
+  /// Aurora, Rain, Vinyl and Halo are living scenes: they keep moving between words.
+  double? get ambient => null;
+
   @override
-  EffectLayout prepare(MacTimeline tl, MacEnv env) => EffectLayout.build(tl, env, options);
+  EffectLayout prepare(MacTimeline tl, MacEnv env) => EffectLayout.build(tl, env, options, spans: spans);
+
+  @override
+  FrameDemand demand(EffectLayout p, double t, MacEnv env) => EffectTiming.demand(p, t, ambient: ambient, reduceMotion: env.reduceMotion);
 }
