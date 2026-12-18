@@ -2,17 +2,8 @@ import SwiftUI
 import AppKit
 import CoreText
 
-/// Cereal: looking down into a big bowl of milk on a gingham tablecloth. Every word pops up out of
-/// the milk letter by letter as puffy toasted cereal (a splash crown, flying droplets and a ring
-/// ripple where each letter breaches, the milk running off it as it springs into place). Words
-/// that are still to come wait under the surface as faint shapes. While a word is sung the karaoke
-/// edge frosts each letter with an album-coloured glaze and makes it hop. At the end of the line a
-/// spoon dips in, sweeps along the line in reading order scooping the letters up, and lifts out of
-/// frame dripping milk, while loops, flakes and puffs drift around the rim.
-///
-/// The bowl, the milk and every cereal piece (each glyph toasted, frosted and its milk shadow) are
-/// baked once in `prepare`; a frame draws one plate, a few dozen sprites and a handful of batched
-/// paths. Everything is closed-form in song time.
+/// Individual toasted letters break the milk surface, float through the lyric,
+/// and sink back through a moving meniscus. All timing follows the song clock.
 struct CerealStyle: LyricStyle {
     // MARK: - Model
 
@@ -40,9 +31,7 @@ struct CerealStyle: LyricStyle {
         let x0: Double              // left edge relative to the word's left edge (karaoke)
         let breach: Double          // the letter breaks the surface
         let lit: Double             // the karaoke edge reaches it (hop)
-        var capture: Double = 0     // the spoon scoops it
-        var pile = CGPoint.zero     // its spot in the spoon, in bowl radii
-        var pileRot = 0.0
+        var sink: Double = 0
         let phase: Double
         let word: Int
         let order: Int
@@ -58,11 +47,7 @@ struct CerealStyle: LyricStyle {
         let words: [Word]
         let glyphs: [Glyph]
         let enter: Double
-        let plunge, sweepStart, sweepEnd, liftEnd: Double
-        let done: Double
-        let sx0, sx1: Double        // spoon bowl centre at the start / end of the sweep (from centre x)
-        let tilt: Double
-        let pileScale: Double
+        let sinkDuration, clear, done: Double
     }
 
     struct Floater: Sendable {
@@ -77,20 +62,12 @@ struct CerealStyle: LyricStyle {
         let persp: Double
     }
 
-    struct Spoon: @unchecked Sendable {
-        let bowl, handle, silhouette, pool, rim, shine: Path
-        let bx, by, handleWidth: Double
-        let angle: Double           // puts the handle toward the lower right
-        let extX, extY: Double      // half extents of the rotated bowl
-    }
-
     struct Palette: Sendable {
         let milk, milkLight, milkShade, milkDeep: RGBA
-        let toastLight, toast, toastDeep, crust, ink, hint: RGBA
+        let toastLight, toast, toastDeep, crust, ink: RGBA
         let glaze, sugar: RGBA
         let bowlLight, bowl, bowlDeep, wall, stripe: RGBA
         let clothBase, clothCheck: RGBA
-        let steelLight, steel, steelDark: RGBA
         let ringGlazes: [RGBA]
 
         init(_ env: StyleEnvironment) {
@@ -111,7 +88,6 @@ struct CerealStyle: LyricStyle {
             toastDeep = RGBA(0.66, 0.36, 0.10)
             crust = RGBA(0.44, 0.21, 0.06)
             ink = RGBA(0.27, 0.12, 0.03)
-            hint = RGBA(0.74, 0.58, 0.40).mix(milkShade, 0.25)
             glaze = candy
             sugar = RGBA(1, 1, 1).mix(text, 0.12)
             let bowlBase: RGBA
@@ -128,9 +104,6 @@ struct CerealStyle: LyricStyle {
             let shadow = album?.shadow ?? RGBA(0.17, 0.07, 0.07)
             clothBase = shadow.mix(RGBA(0.13, 0.06, 0.06), 0.35).alpha(1)
             clothCheck = (album?.light ?? RGBA(0.98, 0.45, 0.40)).mix(candy, 0.18).alpha(1)
-            steelLight = RGBA(0.97, 0.98, 1.0)
-            steel = RGBA(0.70, 0.73, 0.79).mix(bowlBase, 0.06)
-            steelDark = RGBA(0.34, 0.37, 0.44)
             let alt = second.saturated(0.45, value: 0.95)
             let altSat = max(second.r, second.g, second.b) - min(second.r, second.g, second.b)
             ringGlazes = [candy,
@@ -149,25 +122,19 @@ struct CerealStyle: LyricStyle {
         let plateRect: CGRect
         let palette: Palette
         let geo: Geometry
-        let spoon: Spoon
         let W, H: Double
         let fontSize, unit: Double
-        let exitDistance: Double
         let firstEvent, lastEvent: Double
     }
 
     static let lead = 0.62          // a word starts to breach this long before it is sung
-    static let plungeTime = 0.30
-    static let liftTime = 0.62
-    static let captureTime = 0.26
-    static let handleDir = 0.64     // the spoon handle points this far below the horizontal, to the right
+    static let sinkTime = 0.48
 
     // MARK: - Prepare
 
     func prepare(_ tl: LyricsTimeline, env: StyleEnvironment) -> Prepared {
         let layout = EffectBuilder.build(.aurora, tl, env: env,
-                                         options: .init(baseSize: 76, wrap: 0.74, lineSpacing: 1.22,
-                                                        rounded: true, weight: .heavy),
+                                         options: .init(baseSize: 82, wrap: 0.74, lineSpacing: 1.22),
                                          spans: { _ in [] })
         let W = Double(env.canvas.width), H = Double(env.canvas.height)
         let top = Double(env.topInset)
@@ -190,16 +157,7 @@ struct CerealStyle: LyricStyle {
         let geo = Geometry(cx: cx, cy: cy, rim: rim, wall: wall, belly: belly, milk: milk, lip: lip,
                            persp: min(max(milkRy / milkRx, 0.42), 0.78))
 
-        // Spoon: bowl radii follow the type so a whole line fits in one scoop.
-        let bx = 1.85 * fs, by = 1.25 * fs
-        let angle = Self.handleDir - .pi
-        let extX = sqrt(pow(bx * cos(angle), 2) + pow(by * sin(angle), 2))
-        let extY = sqrt(pow(bx * sin(angle), 2) + pow(by * cos(angle), 2))
-        let spoon = Self.spoonShape(bx: bx, by: by, angle: angle, extX: extX, extY: extY)
-
-        // Glyphs: the same rounded heavy face EffectBuilder measured with.
-        let heavy = NSFont.systemFont(ofSize: fs, weight: .heavy)
-        let ns = heavy.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: fs) } ?? heavy
+        let ns = env.font.nsFont(size: fs)
         let baseline = (layout.ascent - layout.descent) / 2
         let bakeScale = min(2.0, 460.0 / max(fs * 1.5, 1))
         var sprites: [Sprite] = []
@@ -254,7 +212,7 @@ struct CerealStyle: LyricStyle {
                     var rng = SeededRandom(env.seed, UInt64(li &* 977 &+ glyphs.count &* 31 &+ 7))
                     let b = sprites[item.sprite].box
                     glyphs.append(Glyph(sprite: item.sprite, cx: w.x + item.x, cy: rowY + item.y, x0: item.x0,
-                                        breach: w.start - Self.lead + Double(k) * stagger,
+                                        breach: max(lines.last?.clear ?? -1, w.start - Self.lead + Double(k) * stagger),
                                         lit: w.start + edge * dur,
                                         phase: rng.range(0, 6.283), word: words.count, order: k,
                                         width: Double(b.width), height: Double(b.height)))
@@ -263,51 +221,22 @@ struct CerealStyle: LyricStyle {
             }
             guard !glyphs.isEmpty else { continue }
 
-            // Exit: the spoon sweeps the line in reading order once it has been sung, finishing before
-            // the next line takes over (or a couple of seconds after the last word in a long gap).
-            let firstBreach = glyphs.map(\.breach).min() ?? line.start
-            let lastBreach = glyphs.map(\.breach).max() ?? line.start
-            let lastEnd = line.lastWordEnd
-            let left = glyphs.map { $0.cx - $0.width / 2 }.min() ?? 0
-            let right = glyphs.map { $0.cx + $0.width / 2 }.max() ?? 0
-            var sweepEnd: Double
-            if li + 1 < layout.lines.count {
-                let next = layout.lines[li + 1]
-                let nextStart = min(next.start, next.words.first?.start ?? next.start)
-                sweepEnd = min(max(lastEnd + 0.15, min(nextStart - 0.95, lastEnd + 2.6)), nextStart - 0.05)
-            } else {
-                sweepEnd = lastEnd + 1.5
-            }
-            sweepEnd = max(sweepEnd, lastBreach + 0.75)
-            let sweepDur = min(max(0.36 + 0.5 * (right - left) / (0.74 * W), 0.42), 0.88)
-            let sweepStart = sweepEnd - sweepDur
-            let sx0 = left - 0.35 * extX, sx1 = right - 0.05 * extX
+            let first = glyphs.map(\.breach).min() ?? line.start
+            let next = li + 1 < layout.lines.count ? layout.lines[li+1].start : tl.duration
+            let last = line.words.last?.start ?? line.start
+            // Divide a fast handoff between reading, submersion and the next rise.
+            // No solid letters from adjacent lines share the same spot.
+            let room = max(0.025, next - last)
+            let duration = min(Self.sinkTime, room * 0.34)
+            let spread = min(0.18, room * 0.10)
+            let clear = min(next - min(0.42, room * 0.24), line.lastWordEnd + 1.25)
+            let sink = clear - duration - spread
             for i in glyphs.indices {
-                let f = clamp01((glyphs[i].cx - 0.95 * extX - sx0) / max(sx1 - sx0, 1))
-                let swept = sweepStart + acos(1 - 2 * f) / .pi * sweepDur
-                // A word still being sung (say on a second row) hops in once it is done.
-                glyphs[i].capture = min(max(swept, words[glyphs[i].word].end + 0.04), sweepEnd + 0.12)
+                let fraction = Double(i) / Double(max(1, glyphs.count - 1))
+                glyphs[i].sink = sink + spread * fraction
             }
-            // Pile the letters into the spoon in capture order (a sunflower spiral fills the bowl).
-            let order = glyphs.indices.sorted { glyphs[$0].capture < glyphs[$1].capture }
-            let n = Double(order.count)
-            for (k, gi) in order.enumerated() {
-                var rng = SeededRandom(env.seed, UInt64(li &* 4099 &+ gi &* 13 &+ 0x5B00))
-                let r = sqrt((Double(k) + 0.5) / n) * 0.62
-                let a = Double(k) * 2.39996 + Double(li)
-                glyphs[gi].pile = CGPoint(x: r * cos(a), y: r * sin(a))
-                glyphs[gi].pileRot = rng.range(-0.5, 0.5)
-            }
-            let avgArea = glyphs.reduce(0.0) { $0 + $1.width * $1.height } / n
-            let pileArea = Double.pi * (0.62 * 0.95 * bx) * (0.62 * 0.9 * by)
-            let pileScale = min(0.6, max(0.26, sqrt(pileArea * 0.95 / (n * max(avgArea, 1)))))
-            var tiltRng = SeededRandom(env.seed, UInt64(li &* 31 &+ 0x7117))
-            let liftEnd = sweepEnd + Self.liftTime
-            let done = env.reduceMotion ? sweepStart + 0.6 : liftEnd + 0.95
-            lines.append(Line(words: words, glyphs: glyphs, enter: firstBreach - 0.45,
-                              plunge: sweepStart - Self.plungeTime, sweepStart: sweepStart, sweepEnd: sweepEnd,
-                              liftEnd: liftEnd, done: done, sx0: sx0, sx1: sx1,
-                              tilt: tiltRng.range(-0.08, 0.08), pileScale: pileScale))
+            lines.append(Line(words: words, glyphs: glyphs, enter: first - 0.12,
+                              sinkDuration: duration, clear: clear, done: clear + 0.48))
         }
 
         // Floating loops, flakes and puffs: clumped here and there (and against the bowl wall, where
@@ -368,9 +297,8 @@ struct CerealStyle: LyricStyle {
 
         let enters = lines.map(\.enter)
         return Prepared(lines: lines, enters: enters, sprites: sprites, arts: arts, floaters: floaters,
-                        plate: plate, plateRect: plateRect, palette: pal, geo: geo, spoon: spoon,
+                        plate: plate, plateRect: plateRect, palette: pal, geo: geo,
                         W: W, H: H, fontSize: fs, unit: u,
-                        exitDistance: (availH * 0.5 + 2.4 * by) / sin(Self.handleDir),
                         firstEvent: enters.first ?? 0, lastEvent: lines.map(\.done).max() ?? 0)
     }
 
@@ -397,12 +325,6 @@ struct CerealStyle: LyricStyle {
     struct Pose {
         var x, y, rot, scale, alpha, frost, coat, lift: Double
         var sx, sy, salpha: Double
-        var capture: Double
-    }
-
-    struct SpoonPose {
-        var c: CGPoint
-        var twist, scale, alpha, height, submerge, speed: Double
     }
 
     struct ImageCache {
@@ -441,9 +363,6 @@ struct CerealStyle: LyricStyle {
 
         var images = ImageCache(count: p.sprites.count * 3)
         for j in onStage { drawLine(&ctx, p.lines[j], p: p, t: t, env: env, images: &images) }
-        if !rm {
-            for j in onStage { drawSpoon(&ctx, p.lines[j], p: p, t: t, env: env, images: &images) }
-        }
     }
 
     private static func lastIndex(_ starts: [Double], atOrBefore t: Double) -> Int {
@@ -453,11 +372,6 @@ struct CerealStyle: LyricStyle {
             if starts[mid] <= t { lo = mid + 1 } else { hi = mid }
         }
         return lo - 1
-    }
-
-    @inline(__always) private static func rotate(_ v: CGPoint, by a: Double) -> CGPoint {
-        let c = cos(a), s = sin(a)
-        return CGPoint(x: v.x * c - v.y * s, y: v.x * s + v.y * c)
     }
 
     // MARK: - Milk surface
@@ -527,7 +441,7 @@ struct CerealStyle: LyricStyle {
     }
 
     private static func lineRings(_ L: Line, p: Prepared, t: Double, lowPower: Bool, into rings: inout [Ring]) {
-        let fs = p.fontSize, geo = p.geo, S = p.spoon
+        let fs = p.fontSize, geo = p.geo
         for g in L.glyphs {
             let a = t - g.breach
             guard a > 0 else { continue }
@@ -537,43 +451,17 @@ struct CerealStyle: LyricStyle {
                 rings.append(Ring(c: base, r: g.width * 0.45 + 0.9 * fs * Ease.outCubic(k), a: 0.5 * pow(1 - k, 1.4)))
             }
             let h = t - g.lit - 0.30
-            if h > 0, h < 0.85, t < g.capture {
+            if h > 0, h < 0.85, t < g.sink {
                 let k = h / 0.85
                 rings.append(Ring(c: base, r: g.width * 0.40 + 0.5 * fs * Ease.outCubic(k), a: 0.55 * pow(1 - k, 1.6)))
             }
         }
-        // The spoon: a splash ring where it dips in, a wake along the sweep, one where it lifts out.
-        let a0 = t - L.sweepStart
-        if a0 > 0, a0 < 1.3 {
-            let k = a0 / 1.3
-            rings.append(Ring(c: CGPoint(x: geo.cx + L.sx0, y: geo.cy), r: S.extX * 0.8 + 1.3 * fs * Ease.outCubic(k),
-                              a: 0.85 * pow(1 - k, 1.5)))
-        }
-        let step = lowPower ? 0.24 : 0.16
-        var k = 1
-        while true {
-            let tk = L.sweepStart + Double(k) * step
-            guard tk < L.sweepEnd, tk < t else { break }
-            let a = t - tk
-            if a < 0.8, let sp = spoonPose(L, p: p, t: tk) {
-                let q = a / 0.8
-                rings.append(Ring(c: sp.c, r: S.extX * 0.72 + 0.5 * fs * Ease.outCubic(q), a: 0.28 * pow(1 - q, 1.5)))
-            }
-            k += 1
-        }
-        let a1 = t - L.sweepEnd
-        if a1 > 0, a1 < 1.2 {
-            let q = a1 / 1.2
-            rings.append(Ring(c: CGPoint(x: geo.cx + L.sx1, y: geo.cy), r: S.extX * 0.85 + 1.1 * fs * Ease.outCubic(q),
-                              a: 0.7 * pow(1 - q, 1.5)))
-        }
-        for d in 0..<3 {
-            guard let drip = drip(L, p: p, index: d) else { continue }
-            let a = t - drip.land
-            if a > 0, a < 0.8 {
-                let q = a / 0.8
-                rings.append(Ring(c: drip.to, r: 0.08 * fs + 0.5 * fs * Ease.outCubic(q), a: 0.6 * pow(1 - q, 1.5)))
-            }
+        for (i,g) in L.glyphs.enumerated() where !lowPower || i.isMultiple(of: 2) {
+            let a = (t - g.sink - 0.15) / 0.8
+            guard a >= 0, a < 1 else { continue }
+            let c = CGPoint(x: geo.cx + g.cx, y: geo.cy + g.cy + 0.13 * fs)
+            rings.append(Ring(c: c, r: g.width * 0.38 + fs * 0.86 * Ease.outCubic(a),
+                              a: 0.70 * (1-a) * (1-a)))
         }
     }
 
@@ -601,55 +489,28 @@ struct CerealStyle: LyricStyle {
 
     // MARK: - Letters
 
-    static func hopCurve(_ a: Double) -> Double {
-        guard a > 0, a < 0.42 else { return 0 }
-        if a < 0.30 { return sin(.pi * a / 0.30) }
-        return -0.18 * sin(.pi * (a - 0.30) / 0.12)   // a little dunk on landing
-    }
-
     private static func pose(_ g: Glyph, _ L: Line, p: Prepared, t: Double, rm: Bool) -> Pose? {
         let age = t - g.breach
-        guard age >= 0 else { return nil }
-        let fs = p.fontSize, u = p.unit
-        let w = L.words[g.word]
-        let restX = p.geo.cx + g.cx, restY = p.geo.cy + g.cy
-        let side: Double = g.order % 2 == 0 ? -1 : 1
-        let rise: Double, appear: Double, settle: Double
-        if rm {
-            rise = smoothstep(0, 0.4, age); appear = rise; settle = 0
-        } else {
-            rise = Ease.spring(age, response: 0.46, damping: 0.48)
-            appear = smoothstep(0, 0.09, age)
-            settle = smoothstep(0.12, 0.9, age)
-        }
-        let bobY = sin(t * 1.3 + g.phase) * 2.4 * u * settle
-        let bobX = sin(t * 0.73 + g.phase * 1.7) * 1.3 * u * settle
-        var rot = rm ? 0 : (1 - min(1, rise)) * 0.3 * side + sin(t * 0.95 + g.phase * 2.3) * 0.05 * settle
-        var scale = rm ? 0.94 + 0.06 * rise : 0.45 + 0.55 * rise
-        let glow = smoothstep(w.start - 0.08, w.start + 0.14, t) * (1 - smoothstep(w.end, w.end + 0.4, t))
-        let hop = rm ? 0 : hopCurve(t - g.lit)
-        let lift = (0.07 * glow + 0.17 * hop) * fs
-        rot += hop * 0.12 * side
-        scale *= 1 + 0.07 * glow
-        let x = restX + bobX
-        var y = restY + (1 - rise) * (rm ? 0.10 : 0.34) * fs + bobY - lift
-        let progress = t <= w.start ? 0 : clamp01((t - w.start) / max(w.end - w.start, 0.1))
-        let f = 0.1 * fs
-        let edge = -f + (w.width + 2 * f) * progress
-        let frost = progress > 0 ? smoothstep(g.x0 - f, g.x0 + f, edge) : 0
-        let coat = rm ? 0 : 1 - smoothstep(0, 0.42, age)
-        var alpha = appear
-        if rm {
-            let fade = 1 - smoothstep(L.sweepStart, L.sweepStart + 0.5, t)
-            alpha *= fade
-            y += (1 - fade) * 0.12 * fs
-        }
-        let capture = rm ? 0 : Ease.inOutCubic(clamp01((t - g.capture) / captureTime))
-        let lifted = min(1, max(lift, 0) / (0.15 * fs))
-        let sAlpha = appear * (1 - capture) * (1 - 0.75 * lifted) * (rm ? alpha : 1)
-        return Pose(x: x, y: y, rot: rot, scale: scale, alpha: alpha, frost: frost, coat: coat, lift: lift,
-                    sx: x + max(lift, 0) * 0.15, sy: restY + bobY * 0.6 + max(lift, 0) * 0.2,
-                    salpha: sAlpha, capture: capture)
+        let sink = smoothstep(g.sink, g.sink + L.sinkDuration, t)
+        guard age >= 0, sink < 1 else { return nil }
+        let fs = p.fontSize, w = L.words[g.word]
+        let rise = smoothstep(0, min(0.34, max(0.012, w.start - g.breach)), age)
+        let depth = max(1 - rise, sink)
+        let wet = rm ? 0 : depth
+        let drift = rm ? 0 : (1-depth) * p.unit
+        let bob = sin(t * 1.6 + g.phase) * drift
+        let glow = smoothstep(w.start - 0.05, w.start + 0.11, t) * (1 - smoothstep(w.end, w.end + 0.3, t))
+        let crest = sin(.pi * clamp01((age - 0.19) / 0.38))
+        let pulse = sin(.pi * clamp01((t - g.lit) / 0.33))
+        let lift = rm ? 0 : fs * (0.046 * crest + 0.033 * glow + 0.042 * pulse) * (1 - depth)
+        let x = p.geo.cx + g.cx + 0.72 * drift * sin(t * 0.87 + g.phase)
+        let y = p.geo.cy + g.cy + fs * 0.25 * wet + bob - lift
+        let rot = rm ? 0 : 0.018 * sin(t + g.phase) + 0.085 * wet * sin(g.phase)
+        let edge = clamp01((t-w.start) / max(w.end-w.start,0.1)) * (w.width + fs*0.2) - fs*0.1
+        let frost = smoothstep(g.x0-fs*0.10,g.x0+fs*0.10,edge)
+        let a = rm ? 1-depth : 1-smoothstep(0.56,1,depth)
+        return Pose(x: x, y: y, rot: rot, scale: 1-0.105*wet, alpha: a, frost: frost, coat: wet, lift: lift,
+                    sx: x, sy: p.geo.cy + g.cy + bob, salpha: (1-depth)*(1-0.45*glow))
     }
 
     @MainActor
@@ -670,14 +531,18 @@ struct CerealStyle: LyricStyle {
             g.opacity = alpha * frost
             g.draw(img, in: sp.rect)
         }
-        if coat > 0.01 {
-            // Milk still running off the letter: a film that clears from the top down.
-            g.opacity = alpha
+        if coat > 0.001 {
+            // Each glyph is occluded bottom-up by milk, with a narrow light lip.
             let h = sp.box.height / 2
-            let milk = p.palette.milkLight
-            g.fill(sp.path, with: .linearGradient(Gradient(colors: [milk.alpha(coat * coat * 0.92).color,
-                                                                    milk.alpha(sqrt(coat) * 0.96).color]),
-                                                  startPoint: CGPoint(x: 0, y: -h), endPoint: CGPoint(x: 0, y: h)))
+            let water = (1 - 2 * coat) * (h + 0.07 * p.fontSize)
+            let feather = p.fontSize * 0.065
+            let milk = p.palette.milk
+            g.opacity = alpha
+            g.fill(sp.path, with: .linearGradient(Gradient(stops: [
+                .init(color: milk.alpha(0).color, location: 0),
+                .init(color: p.palette.milkLight.color, location: 0.45),
+                .init(color: milk.color, location: 1)
+            ]),startPoint: CGPoint(x:0,y:water-feather),endPoint: CGPoint(x:0,y:water+feather)))
         }
     }
 
@@ -686,24 +551,6 @@ struct CerealStyle: LyricStyle {
                                  env: StyleEnvironment, images: inout ImageCache) {
         let rm = env.reduceMotion
         let pal = p.palette, fs = p.fontSize, u = p.unit, geo = p.geo
-
-        // 1. Words still to come wait under the surface as faint shapes.
-        let hintIn = smoothstep(L.enter, L.enter + 0.45, t)
-        if hintIn > 0.01 {
-            var hint = Path()
-            for g in L.glyphs where t < g.breach {
-                let wob = rm ? 0 : sin(t * 1.7 + g.phase) * 1.5 * u
-                hint.addPath(p.sprites[g.sprite].path,
-                             transform: CGAffineTransform(a: 0.93, b: 0, c: 0, d: 0.93,
-                                                          tx: geo.cx + g.cx + wob, ty: geo.cy + g.cy + 0.09 * fs))
-            }
-            if !hint.isEmpty {
-                // Twice, a little apart, so the shapes look soft under the milk.
-                let c = pal.hint.alpha(0.11 * hintIn).color
-                ctx.fill(hint.offsetBy(dx: -1.2 * u, dy: -0.8 * u), with: .color(c))
-                ctx.fill(hint.offsetBy(dx: 1.2 * u, dy: 0.8 * u), with: .color(c))
-            }
-        }
 
         // 2. A glow of the highlight colour in the milk under the word being sung.
         for w in L.words {
@@ -714,7 +561,7 @@ struct CerealStyle: LyricStyle {
             g.translateBy(x: geo.cx + w.left + w.width / 2, y: geo.cy + w.cy + 0.12 * fs)
             g.scaleBy(x: 1, y: max(geo.persp, 0.55))
             g.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx)),
-                   with: .radialGradient(Gradient(colors: [pal.glaze.alpha(0.34 * glow).color, pal.glaze.alpha(0).color]),
+                   with: .radialGradient(Gradient(colors: [pal.glaze.alpha(0.18 * glow).color, pal.glaze.alpha(0).color]),
                                          center: .zero, startRadius: 0, endRadius: rx))
         }
 
@@ -735,8 +582,8 @@ struct CerealStyle: LyricStyle {
             g.draw(img, in: p.sprites[si].surfaceRect)
         }
 
-        // 4. The cereal letters (scooped ones are drawn with the spoon).
-        for (i, ps) in poses where ps.capture <= 0 {
+        // 4. Letters and waterlines.
+        for (i, ps) in poses {
             drawLetter(&ctx, sprite: L.glyphs[i].sprite, x: ps.x, y: ps.y, rot: ps.rot, scale: ps.scale,
                        alpha: ps.alpha, frost: ps.frost, coat: ps.coat, p: p, images: &images)
         }
@@ -744,7 +591,7 @@ struct CerealStyle: LyricStyle {
         // 5. Splash crowns: a ring of milk thrown up where each letter breaks the surface, then droplets.
         guard !rm else { return }
         var drops = Path()
-        let perLetter = env.lowPower ? 4 : 7
+        let perLetter = env.lowPower ? 2 : 4
         for (i, _) in poses {
             let g = L.glyphs[i]
             let a = t - g.breach
@@ -767,7 +614,7 @@ struct CerealStyle: LyricStyle {
                 let r = g.width * 0.42 + 0.06 * fs + (0.9 + 0.8 * h2) * fs * a
                 let z = (1.45 + 0.7 * h3) * fs * a - 5.6 * fs * a * a
                 guard z > -0.03 * fs else { continue }
-                let rad = (0.026 + 0.02 * h3) * fs * (1 - 0.55 * a / 0.56)
+                let rad = (0.014 + 0.012 * h3) * fs * (1 - 0.55 * a / 0.56)
                 let dx = cos(th) * r, dy = sin(th) * r * geo.persp - max(z, 0)
                 drops.addEllipse(in: CGRect(x: baseX + dx - rad, y: baseY + dy - rad, width: 2 * rad, height: 2 * rad))
             }
@@ -776,193 +623,6 @@ struct CerealStyle: LyricStyle {
             ctx.fill(drops.offsetBy(dx: 0.3 * u, dy: 1.0 * u), with: .color(pal.milkDeep.alpha(0.38).color))
             ctx.fill(drops, with: .color(pal.milkLight.color))
         }
-    }
-
-    // MARK: - Spoon
-
-    private static func spoonPose(_ L: Line, p: Prepared, t: Double) -> SpoonPose? {
-        guard t >= L.plunge, t <= L.liftEnd else { return nil }
-        let geo = p.geo, S = p.spoon
-        if t < L.sweepStart {
-            // Dipping in from above: big and high, shrinking onto the milk.
-            let k = clamp01((t - L.plunge) / max(L.sweepStart - L.plunge, 0.01))
-            let e = Ease.outCubic(k)
-            let c = CGPoint(x: geo.cx + L.sx0 - (1 - e) * 0.45 * S.bx, y: geo.cy - (1 - e) * 0.55 * S.by)
-            return SpoonPose(c: c, twist: -(1 - e) * 0.16, scale: 1 + 0.45 * (1 - e), alpha: smoothstep(0, 0.35, k),
-                             height: 1 - e, submerge: smoothstep(0.65, 1, k), speed: 0)
-        }
-        if t < L.sweepEnd {
-            let k = (t - L.sweepStart) / max(L.sweepEnd - L.sweepStart, 0.01)
-            let f = 0.5 - 0.5 * cos(.pi * k)
-            let c = CGPoint(x: geo.cx + L.sx0 + (L.sx1 - L.sx0) * f, y: geo.cy + sin(.pi * k) * 0.10 * S.by)
-            return SpoonPose(c: c, twist: sin(.pi * k) * 0.07, scale: 1, alpha: 1, height: 0, submerge: 1,
-                             speed: sin(.pi * k))
-        }
-        // Lifting out toward the eater: up (bigger), along the handle and out of frame.
-        let k = clamp01((t - L.sweepEnd) / liftTime)
-        let e = k * k * (1.7 - 0.7 * k)
-        let d = p.exitDistance * e
-        let c = CGPoint(x: geo.cx + L.sx1 + cos(handleDir) * d, y: geo.cy + sin(handleDir) * d - sin(.pi * min(1, k * 1.6)) * 0.25 * S.by)
-        return SpoonPose(c: c, twist: 0.22 * e, scale: 1 + 0.55 * smoothstep(0, 1, k),
-                         alpha: 1 - smoothstep(0.80, 1, k), height: smoothstep(0, 0.5, k),
-                         submerge: 1 - smoothstep(0, 0.28, k), speed: 0)
-    }
-
-    private static func shadowOffset(_ height: Double, _ p: Prepared) -> CGPoint {
-        let k = (0.10 + 0.85 * height) * p.spoon.by
-        return CGPoint(x: k * 0.55, y: k)
-    }
-
-    struct Drip { let release: Double; let land: Double; let from: CGPoint; let to: CGPoint }
-
-    private static func drip(_ L: Line, p: Prepared, index d: Int) -> Drip? {
-        let td = L.sweepEnd + 0.06 + 0.13 * Double(d)
-        guard let sp = spoonPose(L, p: p, t: td) else { return nil }
-        let S = p.spoon
-        let angle = S.angle + L.tilt + sp.twist
-        let down = rotate(CGPoint(x: 0, y: 1), by: -angle)
-        let spread = (Double(d) - 1) * 0.35
-        let local = CGPoint(x: down.x * S.bx * 0.82 - down.y * spread * S.bx,
-                            y: down.y * S.by * 0.82 + down.x * spread * S.by)
-        let w = rotate(local, by: angle)
-        let from = CGPoint(x: sp.c.x + w.x * sp.scale, y: sp.c.y + w.y * sp.scale)
-        let off = shadowOffset(sp.height, p)
-        return Drip(release: td, land: td + 0.26, from: from,
-                    to: CGPoint(x: from.x + off.x, y: from.y + off.y + 0.2 * S.by))
-    }
-
-    @MainActor
-    private static func drawSpoon(_ ctx: inout GraphicsContext, _ L: Line, p: Prepared, t: Double,
-                                  env: StyleEnvironment, images: inout ImageCache) {
-        let pal = p.palette, S = p.spoon, u = p.unit, fs = p.fontSize
-
-        // Drips falling back from the lifted spoon.
-        var drops = Path()
-        for d in 0..<3 {
-            guard let drip = drip(L, p: p, index: d) else { continue }
-            let a = (t - drip.release) / (drip.land - drip.release)
-            guard a >= 0, a < 1 else { continue }
-            let e = a * a
-            let x = drip.from.x + (drip.to.x - drip.from.x) * e
-            let y = drip.from.y + (drip.to.y - drip.from.y) * e
-            let r = 0.04 * fs
-            drops.addEllipse(in: CGRect(x: x - r * 0.8, y: y - r * 1.25, width: r * 1.6, height: r * 2.5))
-        }
-
-        guard let pose = spoonPose(L, p: p, t: t) else {
-            if !drops.isEmpty {
-                ctx.fill(drops.offsetBy(dx: 0.5 * u, dy: 1.5 * u), with: .color(pal.milkDeep.alpha(0.5).color))
-                ctx.fill(drops, with: .color(pal.milkLight.color))
-            }
-            return
-        }
-        let angle = S.angle + L.tilt + pose.twist
-
-        // Shadow on the milk: further off and fainter the higher the spoon is.
-        let off = shadowOffset(pose.height, p)
-        var sh = ctx
-        sh.translateBy(x: pose.c.x + off.x, y: pose.c.y + off.y)
-        sh.rotate(by: .radians(angle))
-        sh.scaleBy(x: pose.scale, y: pose.scale)
-        sh.opacity = pose.alpha * (0.30 - 0.15 * pose.height)
-        sh.fill(S.silhouette, with: .color(pal.milkDeep.color))
-
-        // Bow wave pushed ahead of the bowl while it sweeps.
-        if pose.speed > 0.02 {
-            var crest = Path(), trough = Path()
-            for k in 0...14 {
-                let phi = -1.2 + 2.4 * Double(k) / 14
-                let a = CGPoint(x: pose.c.x + cos(phi) * S.extX * 1.04, y: pose.c.y + sin(phi) * S.extY * 1.02)
-                let b = CGPoint(x: pose.c.x + cos(phi) * (S.extX * 1.04 + 3.5 * u), y: pose.c.y + sin(phi) * (S.extY * 1.02 + 3.5 * u))
-                if k == 0 { crest.move(to: a); trough.move(to: b) } else { crest.addLine(to: a); trough.addLine(to: b) }
-            }
-            ctx.stroke(trough, with: .color(pal.milkDeep.alpha(0.38 * pose.speed).color),
-                       style: StrokeStyle(lineWidth: max(1, 2.6 * u), lineCap: .round))
-            ctx.stroke(crest, with: .color(pal.milkLight.alpha(pose.speed).color),
-                       style: StrokeStyle(lineWidth: max(1, 4.0 * u), lineCap: .round))
-        }
-
-        var g = ctx
-        g.translateBy(x: pose.c.x, y: pose.c.y)
-        g.rotate(by: .radians(angle))
-        g.scaleBy(x: pose.scale, y: pose.scale)
-        g.opacity = pose.alpha
-        let hw = S.handleWidth
-        g.fill(S.handle, with: .linearGradient(Gradient(stops: [
-            .init(color: pal.steelDark.color, location: 0),
-            .init(color: pal.steelLight.color, location: 0.36),
-            .init(color: pal.steel.color, location: 0.68),
-            .init(color: pal.steelDark.color, location: 1)]),
-            startPoint: CGPoint(x: 0, y: -hw), endPoint: CGPoint(x: 0, y: hw)))
-        // The bowl is concave, so the side facing away from the light is the bright one.
-        let toLight = rotate(CGPoint(x: -0.7071, y: -0.7071), by: -angle)
-        g.fill(S.bowl, with: .linearGradient(Gradient(colors: [pal.steelDark.color, pal.steel.color, pal.steelLight.color]),
-                                             startPoint: CGPoint(x: toLight.x * S.bx, y: toLight.y * S.by),
-                                             endPoint: CGPoint(x: -toLight.x * S.bx, y: -toLight.y * S.by)))
-        g.stroke(S.rim, with: .color(pal.steelLight.alpha(0.95).color), lineWidth: max(1, 2.6 * u))
-        g.fill(S.shine, with: .color(RGBA(1, 1, 1, 0.6).color))
-        if pose.submerge > 0.01 {
-            g.fill(S.bowl, with: .color(pal.milk.alpha(0.6 * pose.submerge).color))
-        }
-        let pool = t >= L.sweepStart ? 1 - pose.submerge : 0
-        if pool > 0.01 {
-            g.opacity = pose.alpha * pool
-            g.fill(S.pool, with: .linearGradient(Gradient(colors: [pal.milkLight.color, pal.milk.color, pal.milkShade.color]),
-                                                 startPoint: CGPoint(x: -toLight.x * S.bx * 0.7, y: -toLight.y * S.by * 0.7),
-                                                 endPoint: CGPoint(x: toLight.x * S.bx * 0.7, y: toLight.y * S.by * 0.7)))
-            g.opacity = pose.alpha
-        }
-
-        // Letters sliding into the spoon and riding in it.
-        for gl in L.glyphs where t >= gl.capture {
-            guard let fp = Self.pose(gl, L, p: p, t: t, rm: false) else { continue }
-            let cap = fp.capture
-            let local = CGPoint(x: gl.pile.x * S.bx * 0.95, y: gl.pile.y * S.by * 0.9)
-            let wv = rotate(local, by: angle)
-            let tx = pose.c.x + wv.x * pose.scale, ty = pose.c.y + wv.y * pose.scale
-            let arc = sin(.pi * cap) * 0.28 * fs
-            drawLetter(&ctx, sprite: gl.sprite,
-                       x: fp.x + (tx - fp.x) * cap, y: fp.y + (ty - fp.y) * cap - arc,
-                       rot: fp.rot + (gl.pileRot + pose.twist - fp.rot) * cap,
-                       scale: fp.scale + (L.pileScale * pose.scale - fp.scale) * cap,
-                       alpha: pose.alpha * fp.alpha, frost: fp.frost, coat: 0, p: p, images: &images)
-        }
-
-        if !drops.isEmpty {
-            ctx.fill(drops.offsetBy(dx: 0.5 * u, dy: 1.5 * u), with: .color(pal.milkDeep.alpha(0.5).color))
-            ctx.fill(drops, with: .color(pal.milkLight.color))
-        }
-    }
-
-    private static func spoonShape(bx: Double, by: Double, angle: Double, extX: Double, extY: Double) -> Spoon {
-        // Bowl: an oval a little broader toward the tip (+x), narrowing into the neck (-x).
-        var bowl = Path()
-        bowl.move(to: CGPoint(x: bx, y: 0))
-        bowl.addCurve(to: CGPoint(x: 0, y: by), control1: CGPoint(x: bx, y: by * 0.58), control2: CGPoint(x: bx * 0.56, y: by))
-        bowl.addCurve(to: CGPoint(x: -bx, y: 0), control1: CGPoint(x: -bx * 0.52, y: by), control2: CGPoint(x: -bx, y: by * 0.44))
-        bowl.addCurve(to: CGPoint(x: 0, y: -by), control1: CGPoint(x: -bx, y: -by * 0.44), control2: CGPoint(x: -bx * 0.52, y: -by))
-        bowl.addCurve(to: CGPoint(x: bx, y: 0), control1: CGPoint(x: bx * 0.56, y: -by), control2: CGPoint(x: bx, y: -by * 0.58))
-        bowl.closeSubpath()
-        // Handle: a narrow neck, then a long gently widening stem running out of frame.
-        let hw0 = 0.22 * by, hw1 = 0.12 * by, hw2 = 0.21 * by
-        let neck = -bx * 1.32, end = -bx * 10.5
-        var handle = Path()
-        handle.move(to: CGPoint(x: -bx * 0.78, y: -hw0))
-        handle.addCurve(to: CGPoint(x: neck, y: -hw1), control1: CGPoint(x: -bx * 1.0, y: -hw0 * 0.8), control2: CGPoint(x: -bx * 1.15, y: -hw1))
-        handle.addLine(to: CGPoint(x: end, y: -hw2))
-        handle.addQuadCurve(to: CGPoint(x: end, y: hw2), control: CGPoint(x: end - hw2 * 2, y: 0))
-        handle.addLine(to: CGPoint(x: neck, y: hw1))
-        handle.addCurve(to: CGPoint(x: -bx * 0.78, y: hw0), control1: CGPoint(x: -bx * 1.15, y: hw1), control2: CGPoint(x: -bx * 1.0, y: hw0 * 0.8))
-        handle.closeSubpath()
-        var silhouette = handle
-        silhouette.addPath(bowl)
-        let pool = bowl.applying(CGAffineTransform(a: 0.80, b: 0, c: 0, d: 0.74, tx: 0.05 * bx, ty: 0))
-        let rim = bowl.applying(CGAffineTransform(a: 0.93, b: 0, c: 0, d: 0.91, tx: 0.02 * bx, ty: 0))
-        var shine = Path()
-        shine.addEllipse(in: CGRect(x: -0.24 * bx, y: -0.075 * by, width: 0.48 * bx, height: 0.15 * by))
-        shine = shine.applying(CGAffineTransform(rotationAngle: 0.42).concatenating(CGAffineTransform(translationX: 0.38 * bx, y: -0.50 * by)))
-        return Spoon(bowl: bowl, handle: handle, silhouette: silhouette, pool: pool, rim: rim, shine: shine,
-                     bx: bx, by: by, handleWidth: hw2, angle: angle, extX: extX, extY: extY)
     }
 
     // MARK: - Baking
@@ -1075,7 +735,7 @@ struct CerealStyle: LyricStyle {
     /// A puffy toasted piece of cereal in the shape of `g`: a toasted side wall, a golden body that is
     /// darker toward its edges, a lit rim, specks and a sheen. With `glaze` it is sugar-frosted.
     private static func cereal(_ cg: CGContext, _ g: CGPath, box: CGRect, fs: Double, s: Double, pal: Palette,
-                               glaze: RGBA?, seed: UInt64, wall: Double = 0.065) {
+                               glaze: RGBA?, seed: UInt64, wall: Double = 0.038) {
         let e = wall * fs
         let steps = 8
         for k in stride(from: steps, through: 1, by: -1) {
@@ -1121,7 +781,7 @@ struct CerealStyle: LyricStyle {
                     color: RGBA(1, 0.97, 0.88, glaze == nil ? 0.75 : 0.9), s: s)
         innerShadow(cg, g, box: box, dx: -0.022 * fs, dy: -0.032 * fs, blur: 0.035 * fs, color: pal.crust.alpha(0.5), s: s)
         // Sheen.
-        if let sheen = gradient([RGBA(1, 1, 1, glaze == nil ? 0.42 : 0.7), RGBA(1, 1, 1, 0)]) {
+        if let sheen = gradient([RGBA(1, 1, 1, glaze == nil ? 0.30 : 0.42), RGBA(1, 1, 1, 0)]) {
             let c = CGPoint(x: Double(box.minX) + w * 0.32, y: Double(box.minY) + h * 0.22)
             cg.drawRadialGradient(sheen, startCenter: c, startRadius: 0, endCenter: c,
                                   endRadius: 0.32 * min(w, h) + 0.04 * fs, options: [])
@@ -1135,7 +795,7 @@ struct CerealStyle: LyricStyle {
                 cg.setFillColor(cgc(pal.sugar.alpha(rng.range(0.55, 0.95))))
                 cg.fillEllipse(in: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
             }
-            let sparkles = max(1, Int(area * 3))
+            let sparkles = Int(area * 1.1)
             cg.setFillColor(cgc(pal.sugar))
             for _ in 0..<sparkles {
                 let x = rng.range(Double(box.minX) + w * 0.2, Double(box.maxX) - w * 0.2)
@@ -1153,8 +813,8 @@ struct CerealStyle: LyricStyle {
         }
         cg.restoreGState()
         cg.addPath(g)
-        cg.setStrokeColor(cgc(pal.ink.alpha(0.72)))
-        cg.setLineWidth(max(0.6, 0.02 * fs))
+        cg.setStrokeColor(cgc(pal.ink.alpha(0.57)))
+        cg.setLineWidth(max(0.4, 0.012 * fs))
         cg.setLineJoin(.round)
         cg.strokePath()
     }
