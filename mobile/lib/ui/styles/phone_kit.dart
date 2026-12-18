@@ -76,9 +76,9 @@ abstract final class PhoneKit {
       final s = '${words.join(' ')}…';
       if (MacText.measure(s, font).width <= maxWidth) return s;
     }
-    var chars = words.isEmpty ? '' : words.first;
+    var chars = (words.isEmpty ? '' : words.first).characters;
     while (chars.length > 1) {
-      chars = chars.substring(0, chars.length - 1);
+      chars = chars.skipLast(1);
       final s = '$chars…';
       if (MacText.measure(s, font).width <= maxWidth) return s;
     }
@@ -220,7 +220,16 @@ abstract final class PhoneKit {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
+    // SF Symbols' "link" is a diagonal chain; Material's lies flat.
+    final tilt = icon == Icons.link;
+    if (tilt) {
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      canvas.rotate(-math.pi / 4);
+      canvas.translate(-c.dx, -c.dy);
+    }
     tp.paint(canvas, Offset(c.dx - tp.width / 2, c.dy - tp.height / 2));
+    if (tilt) canvas.restore();
     tp.dispose();
   }
 }
