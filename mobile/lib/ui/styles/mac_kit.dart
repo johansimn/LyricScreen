@@ -242,13 +242,18 @@ extension RGBAMac on RGBA {
 
 /// `FontChoice.nsFont(size:bold:)`: the user's lyric font at a size, bold (or medium).
 class MacFont {
-  const MacFont(this.size, {this.family, this.weight = FontWeight.w700, this.letterSpacing, this.fontFeatures});
+  const MacFont(this.size, {this.family, this.weight = FontWeight.w700, this.letterSpacing, this.fontFeatures, this.variable = false});
 
   final double size;
   final String? family;
   final FontWeight weight;
   final double? letterSpacing;
   final List<FontFeature>? fontFeatures;
+
+  /// Also ask a variable font for this weight on its wght axis (static faces ignore it).
+  final bool variable;
+
+  List<FontVariation>? get variations => variable ? [FontVariation('wght', weight.value.toDouble())] : null;
 
   factory MacFont.lyric(LyricFontChoice choice, double size, {bool bold = true}) {
     final weight = bold ? FontWeight.w700 : FontWeight.w500;
@@ -269,7 +274,7 @@ class MacFont {
   MacFont withWeight(FontWeight w) => MacFont(size, family: family, weight: w, letterSpacing: letterSpacing, fontFeatures: fontFeatures);
   MacFont tracking(double t) => MacFont(size, family: family, weight: weight, letterSpacing: t, fontFeatures: fontFeatures);
 
-  String get key => '${size.toStringAsFixed(2)}|$family|${weight.value}|$letterSpacing|${fontFeatures?.length}';
+  String get key => '${size.toStringAsFixed(2)}|$family|${weight.value}|$letterSpacing|${fontFeatures?.length}|$variable';
 
   TextStyle style(Color color, {List<Shadow>? shadows}) => TextStyle(
         color: color,
@@ -278,6 +283,7 @@ class MacFont {
         fontWeight: weight,
         letterSpacing: letterSpacing,
         fontFeatures: fontFeatures,
+        fontVariations: variations,
         height: null,
         shadows: shadows,
       );
@@ -380,6 +386,36 @@ abstract final class MacText {
         ? [Shadow(color: shadow, blurRadius: shadowRadius, offset: shadowOffset)]
         : null;
     final tp = _painter(text, font, color, shadows);
+    tp.paint(canvas, Offset(at.dx - tp.width * anchor.x, at.dy - tp.height * anchor.y));
+  }
+
+  static final LinkedHashMap<String, TextPainter> _paintCache = LinkedHashMap();
+
+  /// Text drawn with an arbitrary paint (a stroke, a blur, a blend mode). [key] must describe the
+  /// paint fully: painters are cached by text, font and key.
+  static void drawWith(Canvas canvas, String text, MacFont font, Paint paint, String key, Offset at,
+      {MacAnchor anchor = MacAnchor.center}) {
+    if (text.isEmpty) return;
+    final k = '$text|${font.key}|$key';
+    var tp = _paintCache.remove(k);
+    tp ??= TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          foreground: paint,
+          fontSize: font.size,
+          fontFamily: font.family,
+          fontWeight: font.weight,
+          letterSpacing: font.letterSpacing,
+          fontFeatures: font.fontFeatures,
+          fontVariations: font.variations,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    _paintCache[k] = tp;
+    if (_paintCache.length > 600) _paintCache.remove(_paintCache.keys.first)?.dispose();
     tp.paint(canvas, Offset(at.dx - tp.width * anchor.x, at.dy - tp.height * anchor.y));
   }
 
