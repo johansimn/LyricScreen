@@ -420,6 +420,33 @@ abstract final class MacText {
     tp.paint(canvas, Offset(at.dx - tp.width * anchor.x, at.dy - tp.height * anchor.y));
   }
 
+  /// [drawWith], placed like [drawOnBaseline]: the alphabetic baseline at y, the left edge at x.
+  static void drawOnBaselineWith(Canvas canvas, String text, MacFont font, Paint paint, String key, Offset leftBaseline) {
+    if (text.isEmpty) return;
+    final k = '$text|${font.key}|$key';
+    var tp = _paintCache.remove(k);
+    tp ??= TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          foreground: paint,
+          fontSize: font.size,
+          fontFamily: font.family,
+          fontWeight: font.weight,
+          letterSpacing: font.letterSpacing,
+          fontFeatures: font.fontFeatures,
+          fontVariations: font.variations,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    _paintCache[k] = tp;
+    if (_paintCache.length > 600) _paintCache.remove(_paintCache.keys.first)?.dispose();
+    final base = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    tp.paint(canvas, Offset(leftBaseline.dx, leftBaseline.dy - base));
+  }
+
   /// Draws text so its alphabetic baseline sits at y and its left edge at x.
   static void drawOnBaseline(Canvas canvas, String text, MacFont font, Color color, Offset leftBaseline,
       {Color? shadow, double shadowRadius = 0}) {
