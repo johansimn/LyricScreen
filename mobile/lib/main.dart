@@ -45,10 +45,19 @@ class _LyricScreenAppState extends State<LyricScreenApp> with WidgetsBindingObse
     _controller.addListener(_syncAwake);
     _settings.addListener(_syncAwake);
     WidgetsBinding.instance.addObserver(this);
+    _syncAwake();
   }
 
   /// Keeps the screen awake while music plays, as the Mac does when asked to.
-  void _syncAwake() => WindowControl.keepAwake(_settings.keepAwake && _controller.playing);
+  void _syncAwake() {
+    WindowControl.keepAwake(_settings.keepAwake && _controller.playing);
+    if (_settings.alwaysOnTop != _onTop) {
+      _onTop = _settings.alwaysOnTop;
+      WindowControl.setAlwaysOnTop(_onTop);
+    }
+  }
+
+  bool _onTop = false;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
