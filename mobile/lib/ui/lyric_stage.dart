@@ -217,7 +217,7 @@ class LyricStage extends StatelessWidget {
       StyleID.cables => CablesStage(args: effectArgs),
       StyleID.hyperspace => MacStyleStage<HyperspacePrepared>(style: const HyperspaceStyle(), args: effectArgs),
       StyleID.flame => MacStyleStage<FlamePrepared>(style: const FlameStyle(), args: effectArgs),
-      StyleID.origami => OrigamiStage(args: effectArgs),
+      StyleID.origami => MacStyleStage<OrigamiPrepared>(style: const OrigamiStyle(), args: effectArgs),
       StyleID.mosaic => MosaicStage(args: effectArgs),
       StyleID.djBooth => DJBoothStage(args: effectArgs),
       StyleID.darts => DartsStage(args: effectArgs),
