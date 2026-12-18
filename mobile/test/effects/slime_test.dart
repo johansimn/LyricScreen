@@ -7,6 +7,31 @@ import 'package:lyricscreen_mobile/ui/styles/slime_style.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('Slime lands before it melts and keeps the same timings after seeks', (tester) async {
+    final settings = AppSettings.memory();
+    addTearDown(settings.dispose);
+    final palette = AlbumColors.fallback().vibrant;
+    EffectStageArgs at(double time) => EffectStageArgs(
+      lyrics: StyleSample.lyrics,
+      lineIndex: StyleSample.lyrics.lineIndexAt(time) ?? 0,
+      time: time,
+      colors: palette.lyrics,
+      albumBackground: palette.background,
+      canvas: const Size(412, 690),
+      settings: settings,
+      preview: false,
+    );
+    final schedule = debugSlimeSchedule(at(5.2));
+    expect(schedule, isNotEmpty);
+    for (final line in schedule) {
+      expect(line.begin, lessThan(line.firstLand));
+      expect(line.firstLand, lessThan(line.meltStart));
+      expect(line.meltStart, lessThan(line.gone));
+    }
+    expect(debugSlimeSchedule(at(19)), schedule);
+    expect(debugSlimeSchedule(at(1)), schedule);
+  });
+
   testWidgets('SlimeStage paints pop, drip and reduce-motion frames without errors',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));

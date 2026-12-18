@@ -18,16 +18,17 @@ connection.
   filterable gallery and live previews. The eleven Showpieces are Construction, Cables, Hyperspace,
   Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Cereal and Stained Glass; Constellation, Web,
   Departures, Stardust, Ink, Aurora and Orbit also use dedicated upper-tier renderers.
-- **Cables, DJ Booth, Darts, Slime, Cereal and Stained Glass** match the Mac Showpieces: Cables
-  stacks dense industrial cable strata that bow and part into negative-space cutouts shaped directly
-  into the glowing words; DJ Booth puts the lyrics on a backlit booth screen above a live DJ, decks,
-  speakers, lasers and a rim-lit crowd of jumping silhouettes; Darts throws word darts onto an angled
-  board with every line's final word hitting the bullseye; Slime drips from the ceiling, splats and
-  rises into glossy gel words, then the line melts down into the vat; Cereal letters pop up out of a
-  bowl of milk with a splash, get frosted as they're sung, then a spoon scoops the line away; Stained
-  Glass flies jewel-glass shards in and solders them into each word, lets light pour through as it's
-  sung, then cracks and shatters the line. Constellation lights each sung word's star at the tip of a
-  growing constellation, with the word written beside it like a star-chart label.
+- **Cables, DJ Booth, Darts, Slime, Mosaic, Cereal and Stained Glass** match the Mac Showpieces:
+  Cables stacks dense industrial cable strata that bow and part into negative-space cutouts shaped
+  directly into the glowing words; DJ Booth puts the lyrics on a backlit booth screen above a live DJ,
+  decks, speakers, lasers and a rim-lit crowd of jumping silhouettes; Darts throws word darts onto an
+  angled board with every line's final word hitting the bullseye; Slime forms each word from a pool at
+  the center of the screen and melts the letters back into it as the line ends; Mosaic builds each word
+  from glass tiles that fan out from the center and fold back; Cereal letters rise through the milk,
+  float as they're sung and sink beneath the surface; Stained Glass flies jewel-glass shards in and
+  solders them into each word, lets light pour through as it's sung, then cracks and shatters the line.
+  Constellation lights each sung word's star at the tip of a growing constellation, with the word
+  written beside it like a star-chart label.
 - **Performance and updates.** Frame-rate presets from 30 fps to 480 fps or Infinite, resolution
   presets from 360p to 8K, and a built-in GitHub updater.
 - **LRCLIB search.** Search by song or artist, see word/line/text timing badges, and tap a result to
