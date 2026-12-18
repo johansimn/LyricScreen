@@ -26,6 +26,7 @@ import 'styles/fisheye_style.dart';
 import 'styles/fx_kit.dart';
 import 'styles/neon_style.dart';
 import 'styles/halo_style.dart';
+import 'styles/liquid_glass_style.dart';
 import 'styles/prism_style.dart';
 import 'styles/rain_style.dart';
 import 'styles/scope_style.dart';
@@ -208,7 +209,7 @@ class LyricStage extends StatelessWidget {
       StyleID.rain => MacStyleStage<EffectLayout>(style: const RainStyle(), args: effectArgs),
       StyleID.orbit => OrbitStage(args: effectArgs),
       StyleID.scope => MacStyleStage<EffectLayout>(style: const ScopeStyle(), args: effectArgs),
-      StyleID.liquidGlass => _liquidGlassBody(wordWidgets, typography, colors, canvas),
+      StyleID.liquidGlass => MacStyleStage<EffectLayout>(style: const LiquidGlassStyle(), args: effectArgs),
       StyleID.halo => MacStyleStage<EffectLayout>(style: const HaloStyle(), args: effectArgs),
       StyleID.spatial => _spatialBody(wordWidgets, typography, colors, canvas),
       StyleID.construction => ConstructionStage(args: effectArgs),
@@ -679,41 +680,6 @@ class LyricStage extends StatelessWidget {
   }
 
   // MARK: Visualizers
-
-  Widget _liquidGlassBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas) {
-    return SizedBox(
-      width: math.min(canvas.width * 0.92, 720),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 6,
-        runSpacing: 8,
-        children: [
-          for (var i = 0; i < wordWidgets.length; i++)
-            Builder(builder: (context) {
-              final isActive = widgetKeyIsActive(wordWidgets[i]);
-              if (!isActive) return Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6), child: wordWidgets[i]);
-              return Container(
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(26),
-                  gradient: LinearGradient(colors: [
-                    Colors.white.withValues(alpha: 0.24),
-                    colors.highlight.color.withValues(alpha: 0.22),
-                  ]),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.55), width: 1.2),
-                  boxShadow: [
-                    BoxShadow(color: colors.highlight.color.withValues(alpha: 0.35), blurRadius: 22),
-                  ],
-                ),
-                child: Transform.scale(scale: 1.12, child: wordWidgets[i]),
-              );
-            }),
-        ],
-      ),
-    );
-  }
 
   bool widgetKeyIsActive(Widget word) {
     final key = word.key;

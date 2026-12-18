@@ -163,7 +163,7 @@ class HaloStyle extends FxStyle {
           final l = Attack.light(age, tau: 0.028);
           final fl = age > 0 ? l * math.exp(-age / 0.32) : 0.0;
           final col = unlit.mix(lit, l).mix(pal.hot, 0.28 * fl);
-          p.drawLetter(canvas, letter, o, _q(col.alpha(col.a * a).color));
+          p.drawLetter(canvas, letter, o, _q(col.alpha(a).color));
           if (l * a > 0.05) touch.add((letter, o));
           if (fl * a > 0.16) flash.add((letter, o));
         }
@@ -196,7 +196,7 @@ class HaloStyle extends FxStyle {
     canvas.save();
     canvas.translate(ring.center.dx, ring.center.dy);
     canvas.rotate(ring.tilt);
-    final colors = [for (final c in pal.stops) c.alpha(c.a * a).color];
+    final colors = [for (final c in pal.stops) c.alpha(a).color];
     final stops = [for (var i = 0; i < colors.length; i++) i / (colors.length - 1)];
     canvas.drawPath(
       path,
