@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/updater.dart';
@@ -177,11 +179,28 @@ class _UpdateSectionState extends State<UpdateSection> {
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
-              'Check GitHub once a day and show new releases.',
+              'Look for a new GitHub release on launch and every 6 hours.',
               style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.5)),
             ),
             value: service.autoCheckEnabled,
             onChanged: busy ? null : service.setAutoCheckEnabled,
+          ),
+          SwitchListTile(
+            key: const Key('settings-auto-install'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text(
+              'Install updates automatically',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              Platform.isAndroid
+                  ? 'Download the new APK and open the installer.'
+                  : (Platform.isIOS ? 'Not possible on iPhone: opens the release page.' : 'Download, install and relaunch on its own.'),
+              style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.5)),
+            ),
+            value: service.autoInstallEnabled,
+            onChanged: busy || !service.autoCheckEnabled ? null : service.setAutoInstallEnabled,
           ),
           Text(
             'Last checked: ${_formatLastCheck(service.lastCheckAt)}',

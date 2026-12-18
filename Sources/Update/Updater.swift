@@ -4,17 +4,20 @@ import Foundation
 
 /// Pulls LyricScreen updates from GitHub Releases.
 ///
-/// The Mac app updates itself from `LyricScreen.zip` on the latest release. Checks run at most
-/// once a day on launch when automatic checks are on, and on demand from the menu bar.
+/// The Mac app updates itself from `LyricScreen.zip` on the latest release. With automatic checks
+/// on it looks on launch and every few hours while running; with automatic installs on (the
+/// default) a new release is downloaded, swapped in and relaunched without asking. Checks also run
+/// on demand from the menu bar.
 @MainActor
 final class Updater: ObservableObject {
     static let shared = Updater()
 
     static let autoCheckKey = "autoCheckUpdates"
+    static let autoInstallKey = "autoInstallUpdates"
     private static let lastCheckKey = "lastUpdateCheckDate"
     private static let owner = "johansimn"
     private static let repo = "LyricScreen"
-    private static let checkInterval: TimeInterval = 24 * 60 * 60
+    private static let checkInterval: TimeInterval = 6 * 60 * 60
 
     private let defaults = UserDefaults.standard
 
@@ -26,6 +29,16 @@ final class Updater: ObservableObject {
         }
     }
 
+    /// Install a release found by an automatic check without asking. Defaults to on.
+    @Published var autoInstallEnabled: Bool {
+        didSet {
+            guard oldValue != autoInstallEnabled else { return }
+            defaults.set(autoInstallEnabled, forKey: Self.autoInstallKey)
+        }
+    }
+
+    private var schedule: Timer?
+
     @Published private(set) var isChecking = false
     @Published private(set) var isInstalling = false
     @Published private(set) var lastCheckMessage: String?
@@ -35,19 +48,29 @@ final class Updater: ObservableObject {
 
     private init() {
         autoCheckEnabled = (UserDefaults.standard.object(forKey: Self.autoCheckKey) as? Bool) ?? true
+        autoInstallEnabled = (UserDefaults.standard.object(forKey: Self.autoInstallKey) as? Bool) ?? true
         currentVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0"
     }
 
     // MARK: - Public actions
 
-    /// Run a silent check on launch when automatic checks are on and the last check is over a day old.
+    /// Run a silent check when automatic checks are on and the last check is older than the interval.
     func autoCheckIfDue() {
         guard autoCheckEnabled, !isChecking, !isInstalling else { return }
         if let last = defaults.object(forKey: Self.lastCheckKey) as? Date,
-           Date().timeIntervalSince(last) < Self.checkInterval {
+           Date().timeIntervalSince(last) < Self.checkInterval - 300 {
             return
         }
         check(manual: false)
+    }
+
+    /// Check on launch, then again every few hours while the app runs.
+    func startSchedule() {
+        autoCheckIfDue()
+        schedule?.invalidate()
+        schedule = Timer.scheduledTimer(withTimeInterval: Self.checkInterval, repeats: true) { _ in
+            Task { @MainActor in Updater.shared.autoCheckIfDue() }
+        }
     }
 
     /// Check now and show the result in an alert. Used by the menu item and settings.
@@ -72,7 +95,11 @@ final class Updater: ObservableObject {
                 if Self.isVersion(release.version, newerThan: self.currentVersion) {
                     self.lastCheckMessage = "LyricScreen \(release.version) is available."
                     self.publish()
-                    self.presentUpdate(release)
+                    if !manual, self.autoInstallEnabled, release.zipURL != nil {
+                        self.install(release)
+                    } else {
+                        self.presentUpdate(release)
+                    }
                 } else {
                     self.lastCheckMessage = "LyricScreen \(self.currentVersion) is up to date."
                     self.publish()

@@ -43,8 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         source.resume()
         sigterm = source
 
-        // Silent, once-a-day update check from GitHub Releases when automatic checks are on.
-        Updater.shared.autoCheckIfDue()
+        // Silent update checks from GitHub Releases on launch and every few hours, installing on
+        // their own when automatic installs are on.
+        Updater.shared.startSchedule()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

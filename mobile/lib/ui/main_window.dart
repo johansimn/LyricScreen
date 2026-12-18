@@ -12,6 +12,7 @@ import '../core/demo_content.dart';
 import '../core/lrclib.dart';
 import '../core/now_playing.dart';
 import '../core/settings.dart';
+import '../core/updater.dart';
 import '../core/style_catalog.dart';
 import '../core/window_control.dart';
 import '../state/lyric_controller.dart';
@@ -73,14 +74,25 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
   static double _sampleTime() =>
       (DateTime.now().microsecondsSinceEpoch / 1e6) % StyleSample.length;
 
+  Timer? _updateTimer;
+
   @override
   void initState() {
     super.initState();
     _ticker = createTicker(_tick)..start();
+    // Look for a new GitHub release on launch and every few hours while the app runs.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdate());
+    _updateTimer = Timer.periodic(UpdateService.checkInterval, (_) => _checkForUpdate());
+  }
+
+  void _checkForUpdate() {
+    if (!mounted) return;
+    unawaited(UpdateService.instance.autoCheckIfDue(context));
   }
 
   @override
   void dispose() {
+    _updateTimer?.cancel();
     _ticker.dispose();
     _stageTime.dispose();
     _tileTime.dispose();
