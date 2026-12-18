@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lyricscreen_mobile/core/settings.dart';
 import 'package:lyricscreen_mobile/core/style_catalog.dart';
 
 void main() {
@@ -11,7 +15,7 @@ void main() {
         'Messages', 'Money', 'Map', 'Japan 3D', 'Notifications',
         'Aurora', 'Ink', 'Neon', 'Departures', 'Vinyl', 'Stardust', 'Prism', 'Rain', 'Orbit', 'Scope',
         'Liquid Glass', 'Halo', 'Spatial',
-        'Construction', 'Cables', 'Hyperspace', 'Flame', 'Origami', 'Mosaic', 'DJ Booth', 'Darts', 'Slime', 'Kintsugi', 'Stained Glass',
+        'Construction', 'Cables', 'Hyperspace', 'Flame', 'Origami', 'Mosaic', 'DJ Booth', 'Darts', 'Slime', 'Cereal', 'Stained Glass',
       ]);
       expect(StyleID.values.map((s) => s.name).toSet(), hasLength(40));
     });
@@ -48,6 +52,26 @@ void main() {
       expect(LyricFontChoice.fromName('didot'), LyricFontChoice.didot);
       expect(LyricFontChoice.fromName('missing'), LyricFontChoice.sfPro);
       expect(colorFromHex('#F2B54A'), 0xFFF2B54A);
+    });
+
+    test('Kintsugi is gone: its saved name opens Cereal, as on the Mac', () {
+      expect(StyleID.values.map((s) => s.name), isNot(contains('kintsugi')));
+      expect(StyleID.fromName('kintsugi'), StyleID.cereal);
+      expect(StyleID.fromName('cereal'), StyleID.cereal);
+
+      final dir = Directory.systemTemp.createTempSync('lyricscreen_kintsugi_test_');
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+      final path = '${dir.path}/settings.json';
+      File(path).writeAsStringSync(jsonEncode({
+        'style': 'kintsugi',
+        'pinned': ['visual', 'kintsugi'],
+      }));
+      final settings = AppSettings(settingsPath: path);
+      addTearDown(settings.dispose);
+      expect(settings.style, StyleID.cereal);
+      expect(settings.pinned, [StyleID.visual, StyleID.cereal]);
     });
   });
 }

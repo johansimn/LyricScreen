@@ -84,4 +84,27 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull, reason: 'reduce motion');
   });
+
+  test('DJ Booth crowd follows the Mac: five rows of silhouettes, about a third with raised hands', () {
+    final settings = AppSettings.memory();
+    addTearDown(settings.dispose);
+    final palette = AlbumColors.fallback().vibrant;
+    EffectStageArgs args(bool preview) => EffectStageArgs(
+          lyrics: StyleSample.lyrics,
+          lineIndex: 0,
+          time: 0,
+          colors: palette.lyrics,
+          albumBackground: palette.background,
+          canvas: const Size(412, 860),
+          settings: settings,
+          preview: preview,
+        );
+    final full = debugDJCrowd(args(false));
+    expect(full.rows, 5);
+    expect(full.people, greaterThan(30));
+    expect(full.raised, inInclusiveRange(0.15, 0.45));
+    final preview = debugDJCrowd(args(true));
+    expect(preview.people, lessThanOrEqualTo(80));
+    expect(preview.people, lessThan(full.people));
+  });
 }
