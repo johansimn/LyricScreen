@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 /// Version shown in the app and compared with the latest GitHub release.
 /// Keep this in sync with `pubspec.yaml` and `Info.plist` on each release.
-const String kLyricScreenVersion = '1.1.29';
+const String kLyricScreenVersion = '1.1.30';
 
 const String _repoOwner = 'johansimn';
 const String _repoName = 'LyricScreen';
