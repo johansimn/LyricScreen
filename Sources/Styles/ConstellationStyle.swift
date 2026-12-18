@@ -9,201 +9,17 @@ import AppKit
 /// Pure function of song time: layout happens once in prepare(); flares, line draws and fades are
 /// closed-form in t, and demand() lets the stage sleep between words.
 struct ConstellationStyle: LyricStyle {
-    struct ConstellationStar: Sendable {
-        let x: Double
-        let y: Double
-        let mag: Double
-    }
-
-    struct ConstellationEdge: Sendable {
-        let a: Int
-        let b: Int
-    }
-
-    struct Constellation: Sendable {
-        let name: String
-        let subtitle: String
-        let hue: Double
-        let stars: [ConstellationStar]
-        let edges: [ConstellationEdge]
-
-        init(name: String, subtitle: String, hue: Double, stars: [ConstellationStar], edges: [(Int, Int)]) {
-            self.name = name
-            self.subtitle = subtitle
-            self.hue = hue
-            self.stars = stars
-            self.edges = edges.map { ConstellationEdge(a: $0.0, b: $0.1) }
-        }
-    }
-
-    static let catalog: [Constellation] = {
-        func s(_ x: Double, _ y: Double, _ mag: Double) -> ConstellationStar {
-            ConstellationStar(x: x, y: y, mag: mag)
-        }
-        return [
-            Constellation(name: "ARIES", subtitle: "THE RAM", hue: 0.58, stars: [
-                s(0.10, -0.04, 0.18), s(-0.26, -0.28, 0.48), s(-0.54, -0.44, 0.68),
-                s(0.48, -0.36, 0.76), s(0.88, 0.04, 0.80), s(0.62, 0.42, 0.88),
-                s(0.26, 0.24, 0.86),
-            ], edges: [(0, 1), (1, 2), (1, 3), (3, 4), (4, 5), (5, 0), (0, 6)]),
-
-            Constellation(name: "CANCER", subtitle: "THE CRAB", hue: 0.50, stars: [
-                s(-0.76, 0.36, 0.72), s(0.14, 0.26, 0.52), s(0.06, -0.14, 0.58),
-                s(0.72, -0.52, 0.78), s(-0.52, -0.56, 0.78), s(0.86, 0.16, 0.88),
-                s(-0.18, -0.82, 0.86), s(0.44, 0.72, 0.84),
-            ], edges: [(0, 1), (1, 2), (2, 4), (1, 5), (1, 3), (2, 6), (1, 7)]),
-
-            Constellation(name: "LIBRA", subtitle: "THE SCALES", hue: 0.52, stars: [
-                s(-0.44, -0.72, 0.48), s(-0.72, -0.24, 0.52), s(0.64, 0.56, 0.62),
-                s(0.14, 0.12, 0.68), s(0.30, -0.16, 0.76), s(0.44, 0.82, 0.78),
-                s(-0.18, 0.64, 0.84), s(0.86, 0.06, 0.84),
-            ], edges: [(0, 1), (0, 4), (1, 3), (4, 3), (3, 2), (3, 5), (2, 5), (1, 6), (2, 7)]),
-
-            Constellation(name: "CASSIOPEIA", subtitle: "THE QUEEN", hue: 0.78, stars: [
-                s(-0.78, -0.38, 0.48), s(-0.36, 0.10, 0.24), s(0.02, -0.38, 0.30),
-                s(0.42, 0.18, 0.48), s(0.82, -0.30, 0.54), s(-0.10, 0.56, 0.82),
-                s(0.52, 0.68, 0.82), s(0.24, -0.08, 0.86),
-            ], edges: [(0, 1), (1, 2), (2, 3), (3, 4), (1, 5), (3, 6), (2, 7)]),
-
-            Constellation(name: "CYGNUS", subtitle: "THE SWAN", hue: 0.56, stars: [
-                s(-0.20, -0.86, 0.14), s(0.02, 0.02, 0.38), s(0.68, -0.10, 0.44),
-                s(-0.62, -0.08, 0.54), s(0.12, 0.88, 0.38), s(-0.08, 0.52, 0.76),
-                s(0.56, 0.24, 0.72), s(0.50, 0.50, 0.82), s(-0.34, 0.74, 0.80),
-            ], edges: [(0, 1), (1, 4), (3, 1), (1, 2), (2, 6), (6, 7), (7, 4), (1, 5), (5, 8), (8, 4)]),
-
-            Constellation(name: "LYRA", subtitle: "THE LYRE", hue: 0.62, stars: [
-                s(0.00, -0.78, 0.10), s(-0.28, -0.28, 0.62), s(-0.22, 0.02, 0.58),
-                s(-0.05, 0.35, 0.62), s(-0.35, 0.65, 0.52), s(0.25, 0.55, 0.46),
-                s(0.18, 0.18, 0.62), s(0.22, -0.20, 0.58), s(0.44, -0.44, 0.82),
-                s(0.38, 0.74, 0.86),
-            ], edges: [(0, 1), (1, 2), (2, 3), (2, 4), (4, 3), (3, 5), (5, 6), (6, 2), (1, 7),
-                       (7, 6), (7, 8), (5, 9)]),
-
-            Constellation(name: "GEMINI", subtitle: "THE TWINS", hue: 0.54, stars: [
-                s(0.34, -0.86, 0.34), s(0.04, -0.42, 0.24), s(-0.16, 0.84, 0.44),
-                s(-0.04, 0.22, 0.58), s(0.38, 0.06, 0.64), s(-0.44, 0.26, 0.68),
-                s(-0.54, 0.56, 0.78), s(0.60, 0.54, 0.78), s(0.12, 0.56, 0.82),
-                s(-0.64, -0.06, 0.82),
-            ], edges: [(0, 1), (1, 3), (3, 2), (0, 4), (4, 3), (1, 5), (5, 6), (4, 7), (3, 8), (1, 9)]),
-
-            Constellation(name: "PISCES", subtitle: "THE FISH", hue: 0.49, stars: [
-                s(0.05, 0.45, 0.42), s(-0.66, -0.42, 0.44), s(-0.78, -0.15, 0.62),
-                s(-0.10, -0.68, 0.68), s(-0.45, -0.72, 0.62), s(0.28, 0.15, 0.68),
-                s(0.60, 0.25, 0.72), s(0.78, 0.55, 0.68), s(0.55, 0.82, 0.78),
-                s(0.15, 0.92, 0.68),
-            ], edges: [(0, 1), (1, 2), (1, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (8, 9)]),
-
-            Constellation(name: "CAPRICORNUS", subtitle: "THE SEA GOAT", hue: 0.56, stars: [
-                s(-0.72, -0.40, 0.52), s(-0.54, -0.50, 0.64), s(0.22, -0.32, 0.48),
-                s(0.42, -0.18, 0.32), s(-0.24, -0.04, 0.72), s(-0.46, 0.10, 0.62),
-                s(-0.04, 0.20, 0.52), s(0.16, 0.42, 0.68), s(0.46, 0.56, 0.72),
-                s(-0.36, 0.52, 0.68), s(0.30, 0.06, 0.84),
-            ], edges: [(0, 1), (1, 4), (4, 5), (5, 6), (6, 8), (8, 2), (2, 3), (6, 7), (5, 9),
-                       (9, 7), (4, 10), (10, 6)]),
-
-            Constellation(name: "LEO", subtitle: "THE LION", hue: 0.72, stars: [
-                s(-0.86, 0.48, 0.14), s(-0.50, 0.22, 0.62), s(-0.28, -0.04, 0.28),
-                s(-0.04, -0.22, 0.62), s(-0.18, -0.48, 0.68), s(-0.42, -0.68, 0.54),
-                s(0.22, -0.28, 0.44), s(0.48, -0.12, 0.54), s(0.92, -0.20, 0.24),
-                s(0.66, 0.28, 0.82), s(0.20, 0.50, 0.86),
-            ], edges: [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (2, 6), (6, 7), (7, 8), (3, 6), (6, 9), (6, 10)]),
-
-            Constellation(name: "VIRGO", subtitle: "THE MAIDEN", hue: 0.47, stars: [
-                s(0.34, 0.74, 0.14), s(-0.04, 0.26, 0.34), s(-0.10, 0.02, 0.66),
-                s(-0.66, -0.40, 0.48), s(-0.36, -0.24, 0.62), s(0.44, 0.02, 0.68),
-                s(0.84, -0.42, 0.54), s(0.98, -0.68, 0.56), s(-0.22, 0.32, 0.74),
-                s(0.50, 0.46, 0.74), s(0.06, 0.52, 0.82),
-            ], edges: [(0, 1), (1, 2), (2, 4), (4, 3), (2, 8), (1, 9), (2, 5), (5, 6), (6, 7), (1, 10)]),
-
-            Constellation(name: "TAURUS", subtitle: "THE BULL", hue: 0.70, stars: [
-                s(0.00, 0.08, 0.12), s(0.40, -0.16, 0.58), s(0.62, -0.30, 0.54),
-                s(0.50, -0.50, 0.60), s(-0.34, -0.22, 0.52), s(-0.62, -0.36, 0.56),
-                s(0.72, -0.92, 0.42), s(-0.94, -0.82, 0.68), s(0.24, 0.42, 0.86),
-                s(-0.20, 0.54, 0.90), s(0.48, 0.34, 0.88), s(0.08, -0.52, 0.82),
-            ], edges: [(0, 1), (1, 2), (2, 3), (0, 4), (4, 5), (3, 6), (5, 7), (0, 8), (0, 9), (1, 10), (4, 11)]),
-
-            Constellation(name: "ORION", subtitle: "THE HUNTER", hue: 0.56, stars: [
-                s(-0.42, -0.62, 0.14), s(0.42, -0.58, 0.34), s(-0.18, 0.00, 0.44),
-                s(0.00, 0.02, 0.34), s(0.18, 0.04, 0.44), s(-0.36, 0.68, 0.40),
-                s(0.42, 0.72, 0.10), s(0.02, -0.30, 0.58), s(-0.30, 0.30, 0.52),
-                s(0.02, -0.78, 0.66), s(0.64, -0.20, 0.78), s(-0.76, -0.06, 0.80),
-            ], edges: [(0, 7), (7, 1), (0, 2), (1, 4), (2, 3), (3, 4), (2, 5), (4, 6), (5, 6),
-                       (3, 8), (2, 8), (1, 7), (7, 9), (0, 11), (1, 10)]),
-
-            Constellation(name: "PEGASUS", subtitle: "THE WINGED HORSE", hue: 0.60, stars: [
-                s(-0.42, -0.34, 0.34), s(0.24, -0.38, 0.28), s(0.28, 0.22, 0.38),
-                s(-0.38, 0.26, 0.40), s(-0.78, -0.56, 0.46), s(-0.92, -0.22, 0.62),
-                s(-0.66, 0.58, 0.58), s(0.56, -0.66, 0.44), s(0.84, -0.44, 0.56),
-                s(0.56, 0.48, 0.52), s(0.88, 0.36, 0.66), s(-0.10, -0.68, 0.70),
-            ], edges: [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (4, 5), (3, 6), (1, 7), (7, 8), (2, 9), (9, 10), (0, 11)]),
-
-            Constellation(name: "URSA MAJOR", subtitle: "THE GREAT BEAR", hue: 0.57, stars: [
-                s(-0.84, -0.42, 0.28), s(-0.72, 0.10, 0.38), s(-0.36, 0.20, 0.44),
-                s(-0.22, -0.18, 0.54), s(0.12, -0.25, 0.28), s(0.42, -0.20, 0.34),
-                s(0.80, -0.05, 0.34), s(-0.96, 0.28, 0.74), s(0.10, -0.62, 0.78),
-                s(0.08, -0.12, 0.84), s(0.66, 0.42, 0.86), s(-0.50, 0.60, 0.84),
-                s(0.36, -0.68, 0.72),
-            ], edges: [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (1, 7), (4, 8),
-                       (5, 12), (6, 10), (1, 11), (2, 11), (4, 9)]),
-
-            Constellation(name: "SAGITTARIUS", subtitle: "THE ARCHER", hue: 0.62, stars: [
-                s(-0.16, -0.46, 0.42), s(-0.46, -0.10, 0.52), s(-0.56, 0.34, 0.28),
-                s(-0.10, 0.20, 0.42), s(0.26, -0.18, 0.32), s(0.42, -0.02, 0.58),
-                s(0.18, -0.38, 0.56), s(0.56, 0.30, 0.58), s(0.12, 0.52, 0.62),
-                s(0.56, -0.48, 0.52), s(0.74, -0.20, 0.68), s(0.68, -0.62, 0.62),
-                s(0.90, -0.42, 0.80),
-            ], edges: [(1, 2), (2, 3), (3, 1), (3, 8), (1, 0), (0, 6), (6, 4), (4, 5), (5, 7),
-                       (4, 7), (7, 8), (0, 1), (4, 9), (9, 11), (11, 10), (10, 12), (5, 10)]),
-
-            Constellation(name: "AQUARIUS", subtitle: "THE WATER BEARER", hue: 0.51, stars: [
-                s(-0.76, -0.20, 0.38), s(-0.36, -0.30, 0.42), s(-0.60, 0.38, 0.72),
-                s(-0.10, 0.68, 0.62), s(-0.28, -0.56, 0.68), s(-0.20, 0.02, 0.52),
-                s(0.12, -0.32, 0.68), s(0.30, -0.48, 0.72), s(0.55, -0.38, 0.68),
-                s(0.84, 0.04, 0.78), s(0.56, 0.26, 0.72), s(0.32, 0.52, 0.68),
-                s(0.86, 0.46, 0.86),
-            ], edges: [(0, 1), (1, 4), (1, 6), (6, 7), (7, 8), (8, 9), (1, 5), (5, 0), (5, 2),
-                       (2, 3), (5, 10), (9, 10), (10, 11), (3, 11), (9, 12)]),
-
-            Constellation(name: "DRACO", subtitle: "THE DRAGON", hue: 0.59, stars: [
-                s(-0.84, 0.16, 0.34), s(-0.72, -0.18, 0.38), s(-0.56, -0.44, 0.42),
-                s(-0.46, -0.14, 0.48), s(-0.30, 0.22, 0.52), s(-0.12, 0.46, 0.44),
-                s(0.14, 0.34, 0.54), s(0.34, 0.02, 0.40), s(0.28, -0.34, 0.46),
-                s(0.50, -0.54, 0.32), s(0.76, -0.42, 0.48), s(0.88, -0.68, 0.26),
-                s(0.68, -0.78, 0.44), s(-0.08, -0.02, 0.64),
-            ], edges: [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (6, 7),
-                       (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (12, 9), (7, 13)]),
-
-            Constellation(name: "SCORPIUS", subtitle: "THE SCORPION", hue: 0.86, stars: [
-                s(-0.04, 0.04, 0.12), s(-0.26, -0.56, 0.42), s(0.06, -0.46, 0.48),
-                s(0.26, -0.22, 0.68), s(-0.44, -0.70, 0.62), s(0.06, -0.14, 0.74),
-                s(0.24, 0.30, 0.58), s(0.16, 0.56, 0.52), s(0.06, 0.78, 0.58),
-                s(0.36, 0.88, 0.52), s(0.64, 0.82, 0.62), s(0.84, 0.60, 0.42),
-                s(0.86, 0.34, 0.62), s(0.74, 0.04, 0.52), s(0.60, -0.12, 0.28),
-                s(0.52, -0.24, 0.58),
-            ], edges: [(4, 1), (1, 2), (2, 3), (3, 0), (2, 5), (0, 6), (6, 7), (7, 8), (8, 9),
-                       (9, 10), (10, 11), (11, 12), (12, 13), (13, 14), (14, 15), (0, 5), (0, 3)]),
-        ]
-    }()
-
-    struct GuideStar: Sendable {
-        let p: CGPoint
-        let size: Double
-    }
     struct Star: Sendable {
         let word: LyricWord
         let p: CGPoint
-        let labelOffset: CGPoint
-        let maxFitScale: Double
+        let labelAbove: Bool
+        let labelScale: Double
         let size: Double
     }
     struct Figure: Sendable {
-        let constellationName: String
-        let constellationSubtitle: String
         let start: Double        // line start
         var end: Double
         var leave: Double
-        let guideStars: [GuideStar]
-        let guideEdges: [ConstellationEdge]
         let stars: [Star]
         let drift: CGVector      // where it drifts while fading out
     }
@@ -287,168 +103,43 @@ struct ConstellationStyle: LyricStyle {
         }
 
         var figures: [Figure] = []
-        let safeLeft = W * 0.14
-        let safeRight = W * 0.86
-        let safeTop = top + height * 0.17
-        let safeBottom = top + height * 0.83
-        let safeSpanX = max(40, safeRight - safeLeft)
-        let safeSpanY = max(40, safeBottom - safeTop)
-
-        /// Pick a real constellation sized appropriately for `count` words, avoiding immediate repeats.
-        var lastConstellation = ""
-        func pickConstellation(wordCount n: Int, figureIndex: Int, rng: inout SeededRandom) -> Constellation {
-            let candidates = Self.catalog.filter { $0.stars.count >= n }
-            let pool: [Constellation]
-            if candidates.isEmpty {
-                pool = Self.catalog.sorted { $0.stars.count > $1.stars.count }.prefix(3).map { $0 }
-            } else if n <= 7 {
-                let compact = candidates.filter { $0.stars.count <= 10 }
-                pool = compact.isEmpty ? candidates : compact
-            } else if n <= 11 {
-                let mid = candidates.filter { $0.stars.count <= 13 }
-                pool = mid.isEmpty ? candidates : mid
-            } else {
-                pool = candidates
-            }
-            let nonRepeat = pool.filter { $0.name != lastConstellation }
-            let source = nonRepeat.isEmpty ? pool : nonRepeat
-            let picked = source[(figureIndex + Int(rng.unit() * Double(source.count))) % source.count]
-            lastConstellation = picked.name
-            return picked
-        }
-
-        /// Connected traversal along real constellation edges, starting near the upper-left / brightest anchor.
-        func traverseStars(in c: Constellation, count: Int) -> [Int] {
-            let total = c.stars.count
-            guard total > 0 else { return [] }
-            var adj = Array(repeating: [Int](), count: total)
-            for e in c.edges where e.a < total && e.b < total {
-                adj[e.a].append(e.b)
-                adj[e.b].append(e.a)
-            }
-            let startIdx = (0..<total).min {
-                (c.stars[$0].x + c.stars[$0].y * 0.55) < (c.stars[$1].x + c.stars[$1].y * 0.55)
-            } ?? 0
-            var visited = Set<Int>([startIdx])
-            var order = [startIdx]
-            var current = startIdx
-            while order.count < min(count, total) {
-                let neighbors = adj[current].filter { !visited.contains($0) }
-                let nextNode: Int?
-                if !neighbors.isEmpty {
-                    nextNode = neighbors.min {
-                        let da = hypot(c.stars[$0].x - c.stars[current].x, c.stars[$0].y - c.stars[current].y)
-                        let db = hypot(c.stars[$1].x - c.stars[current].x, c.stars[$1].y - c.stars[current].y)
-                        return da < db
-                    }
-                } else {
-                    nextNode = (0..<total).filter { !visited.contains($0) }.min {
-                        let da = hypot(c.stars[$0].x - c.stars[current].x, c.stars[$0].y - c.stars[current].y)
-                        let db = hypot(c.stars[$1].x - c.stars[current].x, c.stars[$1].y - c.stars[current].y)
-                        return da < db
-                    }
-                }
-                guard let chosen = nextNode else { break }
-                visited.insert(chosen)
-                order.append(chosen)
-                current = chosen
-            }
-            return order
-        }
-
+        // A label gets its measured width, including room for its active scale. Dense lines
+        // continue as a second constellation using the original timestamps. One oversized
+        // word only scales itself down. Full-size type stays legible on either side of it.
+        let width = max(1, W * 0.89)
+        let gap = min(width * 0.14, fontSize * 0.88)
         for line in tl.lines {
             let words = line.words
-            guard !words.isEmpty else { continue }
+            let widths = words.map { max(1, Double(measure($0.text, ns).width) * 1.18) }
             var first = 0
             while first < words.count {
                 let fi = figures.count
                 var rng = SeededRandom(env.seed, UInt64(100 + fi))
-                let chunkMax = min(15, words.count - first)
-                let c = pickConstellation(wordCount: chunkMax, figureIndex: fi, rng: &rng)
-                let count = min(chunkMax, c.stars.count)
-                let limit = first + count
-
-                // Project normalized constellation coords cleanly into screen stage with gentle per-figure shift/tilt.
-                let minSX = c.stars.map(\.x).min() ?? -1
-                let maxSX = c.stars.map(\.x).max() ?? 1
-                let minSY = c.stars.map(\.y).min() ?? -1
-                let maxSY = c.stars.map(\.y).max() ?? 1
-                let spanSX = max(0.35, maxSX - minSX)
-                let spanSY = max(0.35, maxSY - minSY)
-                let rot = rng.range(-0.10, 0.10)
-                let cosR = cos(rot), sinR = sin(rot)
-                let shiftX = rng.range(-0.04, 0.04) * W
-                let shiftY = (fi.isMultiple(of: 2) ? -0.025 : 0.025) * height
-
-                let guideStars: [GuideStar] = c.stars.map { st in
-                    let nx = ((st.x - minSX) / spanSX) - 0.5
-                    let ny = ((st.y - minSY) / spanSY) - 0.5
-                    let rx = nx * cosR - ny * sinR
-                    let ry = nx * sinR + ny * cosR
-                    let pt = CGPoint(
-                        x: (W * 0.5 + shiftX + rx * safeSpanX).clamped(safeLeft, safeRight),
-                        y: (top + height * 0.50 + shiftY + ry * safeSpanY).clamped(safeTop, safeBottom)
-                    )
-                    let starMagSize = max(0.75, 1.35 - st.mag * 0.55)
-                    return GuideStar(p: pt, size: starMagSize)
+                var limit = first, used = 0.0
+                while limit < words.count {
+                    let slot = min(width, widths[limit]) + (limit == first ? 0 : gap)
+                    if limit > first && (used + slot > width || limit - first >= 10) { break }
+                    used += slot
+                    limit += 1
                 }
-
-                let centroid = guideStars.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.p.x, y: $0.y + $1.p.y) }
-                let cen = CGPoint(x: centroid.x / Double(max(1, guideStars.count)), y: centroid.y / Double(max(1, guideStars.count)))
-                let walk = traverseStars(in: c, count: count)
-
-                var placedRects: [CGRect] = []
+                let count = limit - first
+                let space = max(0, width - used) / Double(count)
+                let middle = top + height * (fi.isMultiple(of: 2) ? 0.306 : 0.694)
+                let swing = max(0, min(height * 0.14, 0.181 * height - fontSize * 1.68))
+                var x = (W - width) / 2
                 var stars: [Star] = []
-                for idx in 0..<count {
-                    let sIdx = walk[idx % walk.count]
-                    let gs = guideStars[sIdx]
-                    let word = words[first + idx]
-                    let measuredW = max(1, Double(measure(word.text, ns).width))
-                    let heroScaleMax = 1.48
-                    let maxAllowedW = W * 0.42
-                    let fitScale = min(1.0, maxAllowedW / max(1, measuredW * heroScaleMax))
-
-                    // Evaluate candidate offsets around the star to avoid edges & previously placed words.
-                    let dyMag = fontSize * 0.96
-                    let candidates: [CGPoint] = [
-                        CGPoint(x: 0, y: -dyMag),
-                        CGPoint(x: 0, y: dyMag),
-                        CGPoint(x: measuredW * 0.34, y: -dyMag * 0.78),
-                        CGPoint(x: -measuredW * 0.34, y: -dyMag * 0.78),
-                        CGPoint(x: measuredW * 0.34, y: dyMag * 0.78),
-                        CGPoint(x: -measuredW * 0.34, y: dyMag * 0.78),
-                    ]
-                    var bestOffset = gs.p.y < cen.y ? candidates[0] : candidates[1]
-                    var bestPenalty = Double.infinity
-                    let estW = measuredW * 0.85 * fitScale
-                    let estH = fontSize * 0.95 * fitScale
-                    for off in candidates {
-                        let lx = gs.p.x + off.x
-                        let ly = gs.p.y + off.y
-                        let rect = CGRect(x: lx - estW * 0.5, y: ly - estH * 0.5, width: estW, height: estH)
-                        var penalty = 0.0
-                        if rect.minX < W * 0.04 { penalty += (W * 0.04 - rect.minX) * 8 }
-                        if rect.maxX > W * 0.96 { penalty += (rect.maxX - W * 0.96) * 8 }
-                        if rect.minY < top + 12 { penalty += (top + 12 - rect.minY) * 8 }
-                        if rect.maxY > H - 12 { penalty += (rect.maxY - (H - 12)) * 8 }
-                        for pr in placedRects where pr.intersects(rect.insetBy(dx: -8, dy: -6)) {
-                            let inter = pr.intersection(rect.insetBy(dx: -8, dy: -6))
-                            penalty += inter.width * inter.height * 0.25
-                        }
-                        let awayScore = ((lx - gs.p.x) * (gs.p.x - cen.x) + (ly - gs.p.y) * (gs.p.y - cen.y))
-                        if awayScore > 0 { penalty -= 18 }
-                        if penalty < bestPenalty {
-                            bestPenalty = penalty
-                            bestOffset = off
-                        }
-                    }
-                    let lx = (gs.p.x + bestOffset.x).clamped(W * 0.08 + estW * 0.45, W * 0.92 - estW * 0.45)
-                    let ly = (gs.p.y + bestOffset.y).clamped(top + estH * 0.7, H - estH * 0.7)
-                    let clampedOffset = CGPoint(x: lx - gs.p.x, y: ly - gs.p.y)
-                    placedRects.append(CGRect(x: lx - estW * 0.5, y: ly - estH * 0.5, width: estW, height: estH))
-                    stars.append(Star(word: word, p: gs.p, labelOffset: clampedOffset, maxFitScale: fitScale, size: gs.size))
+                var sign: Double = rng.unit() < 0.5 ? -1 : 1
+                for i in first..<limit {
+                    let w = min(width, widths[i])
+                    let jitter = count == 1 ? 0 : rng.range(-0.23, 0.23) * space
+                    let mx = x + (w + space) * 0.5 + jitter
+                    let my = middle + sign * swing * rng.range(0.38, 1)
+                    stars.append(Star(word: words[i], p: CGPoint(x: mx, y: my), labelAbove: sign < 0,
+                                      labelScale: w / widths[i], size: rng.range(0.88, 1.16)))
+                    x += w + space + gap
+                    let repeats = stars.count >= 2 && stars[stars.count - 2].labelAbove == (sign < 0)
+                    if i == first || repeats || rng.unit() < 0.73 { sign = -sign }
                 }
-
                 let last = words[limit - 1]
                 var end = limit < words.count ? words[limit].start : max(line.end, last.end)
                 if limit == words.count, line.end > tl.duration, last.end < tl.duration {
@@ -456,9 +147,8 @@ struct ConstellationStyle: LyricStyle {
                 }
                 let shift = fi.isMultiple(of: 2) ? -1.0 : 1.0
                 let drift = CGVector(dx: rng.range(-0.02, 0.02) * W, dy: shift * height * 0.045)
-                figures.append(Figure(constellationName: c.name, constellationSubtitle: c.subtitle,
-                                      start: words[first].start, end: end, leave: Self.leave,
-                                      guideStars: guideStars, guideEdges: c.edges, stars: stars, drift: drift))
+                figures.append(Figure(start: words[first].start, end: end, leave: Self.leave,
+                                      stars: stars, drift: drift))
                 first = limit
             }
         }
@@ -651,38 +341,21 @@ struct ConstellationStyle: LyricStyle {
         let icy = RGBA(0.48, 0.78, 1.0)
         let ambient = icy.mix(env.colors.highlight, 0.45)
 
-        // Reveal the real constellation skeleton as a subtle star-map across all its astronomical edges & stars.
-        for e in f.guideEdges where e.a < f.guideStars.count && e.b < f.guideStars.count {
-            let pa = CGPoint(x: f.guideStars[e.a].p.x + dx, y: f.guideStars[e.a].p.y + dy)
-            let pb = CGPoint(x: f.guideStars[e.b].p.x + dx, y: f.guideStars[e.b].p.y + dy)
-            var edgePath = Path()
-            edgePath.move(to: pa); edgePath.addLine(to: pb)
-            ctx.stroke(edgePath, with: .color(ambient.alpha(0.30 * appear * fade).color),
-                       style: StrokeStyle(lineWidth: max(0.75, 1.0 * u), lineCap: .round, dash: [1.8 * u, 5.0 * u]))
-        }
-        for gs in f.guideStars {
-            let pt = CGPoint(x: gs.p.x + dx, y: gs.p.y + dy)
-            let sr = max(1.3, 1.75 * gs.size * max(u, 0.55))
-            ctx.fill(Self.disc(at: pt, radius: sr), with: .color(icy.alpha(0.42 * appear * fade).color))
-        }
-
-        // Subtle astronomical chart header for the active real constellation.
-        if appear > 0.05 {
-            let badgePos = CGPoint(x: env.canvas.width * 0.5, y: env.canvas.height - max(18, p.fontSize * 0.65))
-            let badge = Text(verbatim: "\(f.constellationName) · \(f.constellationSubtitle)")
-                .font(.system(size: max(9, p.fontSize * 0.34), weight: .semibold, design: .monospaced))
-                .tracking(1.8)
-                .foregroundStyle(icy.alpha(0.34 * appear * fade).color)
-            ctx.draw(badge, at: badgePos, anchor: .center)
+        // Reveal the whole figure as a faint chart before its brighter links are drawn.
+        if f.stars.count > 1 {
+            var outline = Path()
+            outline.addLines(f.stars.map(at))
+            ctx.stroke(outline, with: .color(ambient.alpha(0.22 * appear * fade).color),
+                       style: StrokeStyle(lineWidth: max(0.68, 0.85 * u), lineCap: .round, dash: [1.0 * u, 7.2 * u]))
         }
 
         // A solo word still has a little star trail leading to its endpoint.
         if f.stars.count == 1, let star = f.stars.first {
             let c = at(star)
-            let trailDx = env.canvas.width * 0.117
-            let trailDy = env.canvas.height * (star.labelOffset.y < 0 ? 0.05 : -0.05)
-            let a = CGPoint(x: c.x - trailDx * 1.85, y: c.y - trailDy * 0.32)
-            let b = CGPoint(x: c.x - trailDx, y: c.y + trailDy)
+            let dx = env.canvas.width * 0.117
+            let dy = env.canvas.height * (star.labelAbove ? 0.05 : -0.05)
+            let a = CGPoint(x: c.x - dx * 1.85, y: c.y - dy * 0.32)
+            let b = CGPoint(x: c.x - dx, y: c.y + dy)
             let flight = env.reduceMotion ? 1 : smoothstep(f.start - 0.35, f.start, t)
             var trail = Path()
             trail.addLines([a, a + (b - a) * min(1, flight * 2)])
@@ -805,30 +478,21 @@ struct ConstellationStyle: LyricStyle {
                     ctx.stroke(Path(ellipseIn: wave), with: .color(tint.alpha(0.42 * spikeA * (1 - spread)).color), lineWidth: 1)
                 }
             }
-            // Newest word pops up BIGGEST with a hero bloom, then smoothly shrinks smaller as the next
-            // star fires off across the real constellation!
+            // The word is already readable at its timestamp. A brief bloom settles
+            // while the next link travels to the following word.
             guard age >= 0 else { continue }
-            let pop = env.reduceMotion ? 1.0 : Ease.spring(age + 0.08, response: 0.28, damping: 0.58)
-            let handoffOut = j + 1 < f.stars.count
-                ? smoothstep(next - 0.04, next + 0.22, t)
-                : smoothstep(f.end - 0.12, f.end + 0.25, t)
-            let heroWeight = 1.0 - handoffOut
-            let olderShrink = j + 1 < f.stars.count ? max(0.58, 0.72 - 0.03 * Double(max(0, f.stars.count - 1 - j))) : 0.66
-            let dynamicScale = heroWeight * (1.46 * (0.72 + 0.28 * pop) + 0.06 * flare) + handoffOut * olderShrink
-            let scale = s.maxFitScale * dynamicScale
-            let alpha = (0.64 + 0.36 * heroWeight) * smoothstep(-0.02, 0.065, age) * fade
-            let labelTint = tint.mix(RGBA(1, 1, 1), 0.35 * heroWeight)
-            let label = Text(verbatim: s.word.text).font(p.font).foregroundStyle(labelTint.alpha(alpha).color)
-            let anchorPt = CGPoint(x: c.x + s.labelOffset.x * (0.85 + 0.22 * heroWeight),
-                                   y: c.y + s.labelOffset.y * (0.85 + 0.22 * heroWeight))
-            labels.append((label, anchorPt, scale))
+            let alpha = (0.72 + 0.28 * smoothstep(0, 0.065, age)) * fade
+            let hot = 1 - smoothstep(next, next + 0.17, t)
+            let scale = s.labelScale * (env.reduceMotion ? 1 : 1 + 0.11 * hot + 0.04 * flare)
+            let offset = p.fontSize * 0.95 * (s.labelAbove ? -1.0 : 1.0)
+            let label = Text(verbatim: s.word.text).font(p.font).foregroundStyle(tint.alpha((0.87 + 0.13 * hot) * alpha).color)
+            labels.append((label, CGPoint(x: c.x, y: c.y + offset), scale))
         }
-        // Paint shrunken earlier words first so the BIG newest word always renders cleanly on top.
-        for (label, point, scale) in labels.sorted(by: { $0.2 < $1.2 }) {
+        for (label, point, scale) in labels {
             var text = ctx
             text.translateBy(x: point.x, y: point.y)
             text.scaleBy(x: scale, y: scale)
-            text.addFilter(.shadow(color: .black.opacity(0.90), radius: max(2.0, p.fontSize * 0.095), y: 1.5))
+            text.addFilter(.shadow(color: .black.opacity(0.86), radius: max(1.5, p.fontSize * 0.085), y: 1.5))
             text.draw(label, at: .zero, anchor: .center)
         }
     }
