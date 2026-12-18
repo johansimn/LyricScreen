@@ -200,7 +200,7 @@ class LyricStage extends StatelessWidget {
           canvas: canvas,
           japan: style == StyleID.japanMap,
         ),
-      StyleID.aurora => AuroraStage(args: effectArgs),
+      StyleID.aurora => MacStyleStage<EffectLayout>(style: const AuroraStyle(), args: effectArgs),
       StyleID.ink => MacStyleStage<EffectLayout>(style: const InkStyle(), args: effectArgs),
       StyleID.neon => MacStyleStage<EffectLayout>(style: const NeonStyle(), args: effectArgs),
       StyleID.matrix => MatrixStage(args: effectArgs),
