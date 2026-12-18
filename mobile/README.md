@@ -1,12 +1,25 @@
 # LyricScreen Mobile & Desktop
 
-A standalone Flutter app for **Android**, **iOS**, **Windows** and **Linux**: word-by-word lyrics,
-all 40 LyricScreen styles, LRCLIB timed-lyrics search, album-colour palettes, manual colour
-matching, frame-rate and resolution presets, a GitHub updater and a precise demo playback clock.
+LyricScreen for **Windows**, **iOS**, **Linux** and **Android**: it follows the song your music
+player reports and lights each word as it is sung, in all 40 LyricScreen styles, with LRCLIB timed
+lyrics, album-cover colours, Full Screen Lyrics, frame-rate and resolution presets, a GitHub
+updater and a precise playback clock.
 
-This is the cross-platform companion to the macOS LyricScreen app. It runs on its own: no backend,
-account or API key is needed. Built-in demo tracks work offline; LRCLIB search needs a network
-connection.
+This is the cross-platform twin of the macOS LyricScreen app. No backend, account or API key is
+needed. Built-in demo tracks work offline; lyrics for the song playing come from LRCLIB.
+
+## Following the player
+
+| Platform | What it follows | Access |
+|---|---|---|
+| Windows | Anything in the Windows media controls (Spotify, Apple Music, Media Player, browsers) | None needed |
+| iOS | The Music app (iOS shares no other player) | Media library, asked once |
+| Linux | Any MPRIS player (Spotify, Rhythmbox, browsers) | None needed |
+| Android | Active media sessions (Spotify, YouTube Music, others) | Notification access, allowed once |
+
+Like the Mac app it prefers the player that is playing, resets the per-song timing nudge on a new
+song, takes the palette from the real cover, and sends play/pause, next, previous and seeks back to
+the player. "Follow what's playing" in Settings turns it off to use the demo and search instead.
 
 ## What works
 
@@ -50,18 +63,19 @@ connection.
 
 | Platform | Project | Build here | Notes |
 |---|---|---|---|
-| Android | `android/` | `flutter build apk` | Standalone player. System overlay and media-control sync are not enabled. |
-| iOS | `ios/` | Not built (no full Xcode here) | Standalone player. Apps cannot draw over other apps or capture audio. |
-| Windows | `windows/` | Not built here (run on Windows) | `LyricScreen.exe`; native runner is not compiled on this Mac. |
-| Linux | `linux/` | Not built here (run on Linux) | `lyricscreen` bundle; native runner is not compiled on this Mac. |
+| Windows | `windows/` | GitHub Actions | `LyricScreen.exe`; media session reader in `windows/runner/media_session.cpp` (C++/WinRT). |
+| iOS | `ios/` | GitHub Actions (unsigned .ipa) | Follows the Music app; keeps the screen awake while playing. |
+| Linux | `linux/` | GitHub Actions | `lyricscreen` bundle; MPRIS over D-Bus; GTK full screen and idle inhibit. |
+| Android | `android/` | GitHub Actions | Notification-listener media sessions; immersive full screen; keep screen on. |
 
-The macOS-only lock-screen overlay, Core Audio process tap, local speech generation and Apple
-Events player integration are not part of this cross-platform build. Windows, Linux, Android and
-iOS versions are standalone lyric players and LRCLIB browsers.
+Not possible outside the Mac: lyrics on the lock screen (desktops get Full Screen Lyrics and Keep
+the window on top instead), lining lyrics up by listening to the audio, and generating lyrics with
+on-device speech recognition. Apple's fonts cannot ship with the app, so each platform uses its
+closest installed face.
 
 ## Status
 
-- **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (96 tests
+- **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (113 tests
   including a chaos pass over all 40 styles plus the new Showpiece stages at preview and phone
   sizes and reduce motion).
 - **Android:** the v1.1.25 release APK is built from this tree and attached to the GitHub release.

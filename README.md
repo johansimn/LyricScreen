@@ -82,11 +82,16 @@ Get **LyricScreen.zip** from the [latest release](../../releases/latest). It's f
 
 ## Android and desktop
 
-I also made a Flutter companion app in [`mobile/`](mobile/README.md). It has the same 40 styles in the same order. You can look up lyrics from LRCLIB and play a word-by-word demo without a Mac. It's a standalone player though. The Mac app is still the one with the lock screen overlay and the audio tap.
+I also made a Flutter version in [`mobile/`](mobile/README.md) for Windows, iOS, Linux and Android. It has the same 40 styles in the same order. It follows the song your player reports, the way the Mac app follows Spotify and Apple Music: lyrics load from LRCLIB, the words light up in time, the colours come from the album cover, and play/pause, skip and seek go back to the player. It has Full Screen Lyrics too (F11 or the full-screen button; Esc leaves, ← → change style, Space plays or pauses). The Mac app is still the only one with the lock screen overlay and the audio tap.
 
-- **Android:** grab the [v1.1.25 APK](../../releases/download/v1.1.25/LyricScreen-Android.apk) or build it with `cd mobile && flutter build apk --release`.
-- **Windows and Linux:** GitHub Actions builds both on every push. You can grab the build artifacts from the [Actions page](../../actions/workflows/build.yml) or build them yourself with `flutter build windows --release` and `flutter build linux --release`.
-- **iOS:** the project is in `mobile/ios`. I haven't built it here because my Mac doesn't have full Xcode. On a Mac with Xcode run `cd mobile && flutter build ios --no-codesign`.
+Every build is on the [latest release](../../releases/latest):
+
+- **Windows:** **LyricScreen-Windows.zip**. Unzip it anywhere and run `LyricScreen.exe`. It follows anything in the Windows media controls: Spotify, Apple Music, Media Player, browsers.
+- **iOS:** **LyricScreen-iOS-unsigned.ipa**. It isn't signed, so you sign it with your own Apple ID (AltStore, Sideloadly or Xcode) to install it. iOS only shares the Music app's player.
+- **Linux:** **LyricScreen-Linux.tar.gz**. Unpack it and run `./lyricscreen`. It follows any MPRIS player (Spotify, Rhythmbox, browsers).
+- **Android:** **LyricScreen-Android.apk**. Android asks you once to allow notification access, which is how it shares what's playing in Spotify, YouTube Music and the rest.
+
+GitHub Actions builds all four on every push, and a version tag publishes them. You can build them yourself with `flutter build windows`, `flutter build ios --no-codesign`, `flutter build linux` or `flutter build apk` in `mobile/`.
 
 See [`mobile/README.md`](mobile/README.md) for the rest.
 
@@ -166,7 +171,7 @@ I'd rather be upfront about this stuff.
 - The Mac app needs macOS 26 (Tahoe) or newer. It only works with Spotify and Apple Music right now.
 - Lock screen lyrics use a private system space. They work today and a future macOS update could break them.
 - Audio sync needs System Audio Recording permission and only works on the Mac. Nothing leaves your Mac.
-- The Android and desktop app is a standalone lyric player and LRCLIB browser. It doesn't draw over other apps and it doesn't sync with media controls in this build.
-- iOS can't draw over other apps or capture Spotify and Apple Music audio.
-- GitHub Actions builds Windows and Linux now. I haven't run them on a real Windows or Linux machine yet so tell me if something feels off.
-- I haven't built the iOS project here because my Mac doesn't have full Xcode.
+- Windows, Linux and Android don't let apps draw on the lock screen, so the Flutter app has Full Screen Lyrics and a Keep the window on top setting instead. It can't line lyrics up by listening to the audio, and it can't write lyrics for songs LRCLIB doesn't have.
+- iOS can't draw over other apps or capture audio, and it only shares the Music app's player.
+- Apple's fonts can't ship with the app, so Windows, Linux and Android use the closest font they have.
+- GitHub Actions builds Windows, Linux, iOS and Android. I haven't run them on a real Windows or Linux machine yet so tell me if something feels off.
