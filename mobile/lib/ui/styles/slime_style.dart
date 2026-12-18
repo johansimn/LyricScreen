@@ -237,7 +237,7 @@ _SlimePrepared _slimePrepared(EffectStageArgs a) {
       '${a.settings.font.name}|${c.highlight.argb}|${c.secondary.argb}|${bg?.shadow.argb}';
   final hit = _slimeCache[key];
   if (hit != null) return hit;
-  final fs = macEffectFontSize(84, a.canvas, preview: a.preview, sizeScale: a.settings.textScale);
+  final fs = macEffectFontSize(84, a.canvas, preview: !a.fullScreen, sizeScale: a.settings.textScale);
   final font = macLyricFont(fs, a.settings.font.family);
   final layout = buildGlyphLayout(a.lyrics, font, maxRow: a.canvas.width * 0.81, lineSpacing: 1.24);
   final score = MaterialScore.build(a.lyrics, layout, a.canvas);

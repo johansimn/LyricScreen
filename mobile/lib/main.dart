@@ -5,7 +5,7 @@ import 'core/now_playing.dart';
 import 'core/settings.dart';
 import 'core/window_control.dart';
 import 'state/lyric_controller.dart';
-import 'ui/home_shell.dart';
+import 'ui/main_window.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -99,7 +99,7 @@ class _LyricScreenAppState extends State<LyricScreenApp> with WidgetsBindingObse
           labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
         ),
       ),
-      home: HomeShell(settings: _settings, controller: _controller),
+      home: MainWindow(settings: _settings, controller: _controller),
     );
   }
 }

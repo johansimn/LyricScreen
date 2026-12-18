@@ -253,10 +253,10 @@ _CerealPrepared _prepareCereal(EffectStageArgs args) {
   final seed = fxSongSeed(args.lyrics);
 
   // EffectBuilder sizing at 82 pt, in the chosen lyric font, bold (1.1.27).
-  final fs = macEffectFontSize(82, args.canvas, preview: args.preview, sizeScale: args.settings.textScale);
+  final fs = macEffectFontSize(82, args.canvas, preview: !args.fullScreen, sizeScale: args.settings.textScale);
   final font = macLyricFont(fs, args.settings.font.family);
   final layout = buildGlyphLayout(args.lyrics, font, maxRow: W * 0.74, lineSpacing: 1.22);
-  final u = macEffectUnit(args.canvas, preview: args.preview);
+  final u = macEffectUnit(args.canvas, preview: !args.fullScreen);
 
   // Bowl, seen from above at a slight angle: the far inner wall shows above the milk. (On a tall
   // phone the rim is kept wider than tall so the bowl still reads as seen from above.)

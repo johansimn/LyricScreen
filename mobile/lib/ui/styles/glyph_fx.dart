@@ -388,6 +388,7 @@ GlyphWord measureGlyphWord(String text, GlyphFont font) {
 /// A portrait phone is narrower than any Mac canvas, so it keeps words readable with a width floor.
 double macEffectUnit(Size canvas, {required bool preview}) {
   final w = math.max(canvas.width, 1.0), h = math.max(canvas.height, 1.0);
+  // `preview` is the Mac's preview surface (window stage and tiles): no content cap there.
   final maxContent = preview ? double.infinity : math.max(0.3, math.min(math.min(w / 1100, h / 760), 1.35));
   var unit = math.max(math.min(math.min(w / 1512, h / 560), maxContent), 0.16);
   if (h > w && !preview) unit = math.max(unit, w / 900);
@@ -396,7 +397,7 @@ double macEffectUnit(Size canvas, {required bool preview}) {
 
 /// `EffectBuilder`'s point size: `max(7, round(baseSize * unit * sizeScale))`.
 double macEffectFontSize(double baseSize, Size canvas, {required bool preview, double sizeScale = 1}) =>
-    math.max(7.0, (baseSize * macEffectUnit(canvas, preview: preview) * (preview ? 1.0 : sizeScale)).roundToDouble());
+    math.max(7.0, (baseSize * macEffectUnit(canvas, preview: preview) * sizeScale).roundToDouble());
 
 /// The bold face of the user's lyric font, as `FontChoice.nsFont(size:)` picks it on the Mac.
 GlyphFont macLyricFont(double size, String? family) => GlyphFont(size: size, family: family, weight: FontWeight.w700);

@@ -55,21 +55,15 @@ class _UpdateSectionState extends State<UpdateSection> {
     final available = service.phase == UpdatePhase.available && release != null;
     final notes = release?.notes.trim() ?? '';
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xCC10151F),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
+    return Material(
+      type: MaterialType.transparency,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               const Expanded(
-                child: Text('Updates', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+                child: Text('Updates', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
               ),
               Text(
                 'Version $kLyricScreenVersion',

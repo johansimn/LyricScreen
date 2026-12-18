@@ -42,6 +42,8 @@ class LyricStage extends StatelessWidget {
     required this.settings,
     this.duration,
     this.preview = false,
+    this.fullScreen = false,
+    this.backdrop = true,
   });
 
   final StyleID style;
@@ -52,6 +54,12 @@ class LyricStage extends StatelessWidget {
   final AppSettings settings;
   final double? duration;
   final bool preview;
+
+  /// Full Screen Lyrics (the Mac's fullScreen surface); otherwise the window/tile preview surface.
+  final bool fullScreen;
+
+  /// Draw the style backdrop behind the stage (the window draws one backdrop under everything).
+  final bool backdrop;
 
   @override
   Widget build(BuildContext context) {
@@ -66,12 +74,9 @@ class LyricStage extends StatelessWidget {
           : settings.resolution.layoutFactor(width: outer.width, height: outer.height, devicePixelRatio: dpr);
       final canvas = factor == 1.0 ? outer : Size(outer.width * factor, outer.height * factor);
       final body = _buildBody(context, canvas);
-      final stage = LyricBackdrop(
-        style: style,
-        album: albumBackground,
-        showVignette: !preview || albumBackground != null,
-        child: ClipRect(child: body),
-      );
+      final Widget stage = backdrop
+          ? LyricBackdrop(style: style, album: albumBackground, child: ClipRect(child: body))
+          : ClipRect(child: body);
       if (factor == 1.0) return stage;
       return ClipRect(
         child: FittedBox(
@@ -132,6 +137,7 @@ class LyricStage extends StatelessWidget {
       canvas: canvas,
       settings: settings,
       preview: preview,
+      fullScreen: fullScreen,
     );
     final body = switch (style) {
       StyleID.ship || StyleID.fisheye || StyleID.fisheyeVisual => _kineticBody(

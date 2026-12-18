@@ -106,7 +106,7 @@ _CablesLayout _cablesLayoutFor(EffectStageArgs args) {
   final reduce = args.settings.reduceMotion;
   // 1.1.27: EffectBuilder at 84 pt (76 in previews), the user's lyric font in bold, 1.26 leading.
   final maxContent = full ? math.max(0.3, math.min(math.min(W / 1100, H / 760), 1.35)) : double.infinity;
-  final fs = macEffectFontSize(full ? 84 : 76, args.canvas, preview: args.preview, sizeScale: args.settings.textScale) *
+  final fs = macEffectFontSize(full ? 84 : 76, args.canvas, preview: !args.fullScreen, sizeScale: args.settings.textScale) *
       (maxContent > 1.2 ? 0.94 : 1.0);
   final lineHeight = fs * 1.26;
   final family = args.settings.font.family;

@@ -170,6 +170,9 @@ class AppSettings extends ChangeNotifier {
   /// lyrics on systems that let no app draw there).
   bool alwaysOnTop = false;
 
+  /// The first-launch walkthrough has been seen.
+  bool onboarded = false;
+
   RGBA get manualText => rgbaFromHex(textColorHex);
   RGBA get manualHighlight => rgbaFromHex(highlightColorHex);
   RGBA get manualSecondary => rgbaFromHex(secondaryColorHex);
@@ -235,7 +238,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   void setTextScale(double value) {
-    final v = value.clamp(0.6, 1.6);
+    final v = value.clamp(0.5, 1.5);
     if (textScale == v) return;
     textScale = v;
     _changed();
@@ -292,6 +295,12 @@ class AppSettings extends ChangeNotifier {
   void setKeepAwake(bool value) {
     if (keepAwake == value) return;
     keepAwake = value;
+    _changed();
+  }
+
+  void setOnboarded(bool value) {
+    if (onboarded == value) return;
+    onboarded = value;
     _changed();
   }
 
@@ -357,6 +366,7 @@ class AppSettings extends ChangeNotifier {
         'followPlayers': followPlayers,
         'keepAwake': keepAwake,
         'alwaysOnTop': alwaysOnTop,
+        'onboarded': onboarded,
       };
 
   void _save() {
@@ -385,7 +395,7 @@ class AppSettings extends ChangeNotifier {
       if (pinNames is List) {
         pinned = pinNames.map((e) => StyleID.fromName(e.toString())).toList();
       }
-      textScale = ((data['textScale'] as num?)?.toDouble() ?? textScale).clamp(0.6, 1.6);
+      textScale = ((data['textScale'] as num?)?.toDouble() ?? textScale).clamp(0.5, 1.5);
       font = LyricFontChoice.fromName(data['font'] as String? ?? font.name);
       matchAlbum = data['matchAlbum'] as bool? ?? matchAlbum;
       colorMatch = ColorMatch.values.firstWhere(
@@ -404,6 +414,7 @@ class AppSettings extends ChangeNotifier {
       followPlayers = data['followPlayers'] as bool? ?? followPlayers;
       keepAwake = data['keepAwake'] as bool? ?? keepAwake;
       alwaysOnTop = data['alwaysOnTop'] as bool? ?? alwaysOnTop;
+      onboarded = data['onboarded'] as bool? ?? onboarded;
     } catch (_) {
       // Corrupt settings fall back to defaults.
     }

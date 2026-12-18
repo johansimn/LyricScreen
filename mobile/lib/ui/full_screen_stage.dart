@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/settings.dart';
+import '../core/style_catalog.dart';
 import '../core/window_control.dart';
 import '../state/lyric_controller.dart';
 import 'lyric_stage.dart';
@@ -12,18 +15,21 @@ import 'lyric_stage.dart';
 /// the pointer) after a moment of stillness, Esc leaves, ← → change the style and Space plays or
 /// pauses. On desktops the window itself goes full screen; on phones the system bars hide.
 class FullScreenStage extends StatefulWidget {
-  const FullScreenStage({super.key, required this.settings, required this.controller});
+  const FullScreenStage({super.key, required this.settings, required this.controller, this.style});
 
   final AppSettings settings;
   final LyricController controller;
 
+  /// The style to open with (the one being browsed); defaults to the selected style.
+  final StyleID? style;
+
   /// Opens the full-screen stage over [context]'s navigator.
-  static Future<void> open(BuildContext context, AppSettings settings, LyricController controller) {
+  static Future<void> open(BuildContext context, AppSettings settings, LyricController controller, {StyleID? style}) {
     return Navigator.of(context).push(PageRouteBuilder<void>(
       opaque: true,
       transitionDuration: const Duration(milliseconds: 240),
       reverseTransitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (_, _, _) => FullScreenStage(settings: settings, controller: controller),
+      pageBuilder: (_, _, _) => FullScreenStage(settings: settings, controller: controller, style: style),
       transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
     ));
   }
@@ -32,20 +38,39 @@ class FullScreenStage extends StatefulWidget {
   State<FullScreenStage> createState() => _FullScreenStageState();
 }
 
-class _FullScreenStageState extends State<FullScreenStage> {
+class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProviderStateMixin {
   final FocusNode _focus = FocusNode(debugLabel: 'full-screen-stage');
   bool _chrome = true;
   Timer? _hide;
+  late StyleID _style = widget.style ?? widget.settings.style;
+  late final Ticker _ticker;
+  Duration? _lastTick;
 
   @override
   void initState() {
     super.initState();
     unawaited(WindowControl.setFullScreen(true));
+    _ticker = createTicker(_onTick)..start();
+    _poke();
+  }
+
+  /// Drives the song clock at the display rate, or the frame-rate cap.
+  void _onTick(Duration elapsed) {
+    final interval = widget.settings.frameRateLimit.frameInterval;
+    if (interval != null && _lastTick != null && elapsed - _lastTick! < interval) return;
+    _lastTick = elapsed;
+    widget.controller.tick();
+  }
+
+  void _stepStyle(int d) {
+    const all = StyleID.values;
+    setState(() => _style = all[(all.indexOf(_style) + d + all.length) % all.length]);
     _poke();
   }
 
   @override
   void dispose() {
+    _ticker.dispose();
     _hide?.cancel();
     _focus.dispose();
     unawaited(WindowControl.setFullScreen(false));
@@ -69,11 +94,9 @@ class _FullScreenStageState extends State<FullScreenStage> {
     if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.f11) {
       _close();
     } else if (key == LogicalKeyboardKey.arrowLeft) {
-      widget.settings.stepStyle(-1);
-      _poke();
+      _stepStyle(-1);
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      widget.settings.stepStyle(1);
-      _poke();
+      _stepStyle(1);
     } else if (key == LogicalKeyboardKey.space) {
       widget.controller.togglePlay();
     } else {
@@ -96,15 +119,14 @@ class _FullScreenStageState extends State<FullScreenStage> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _poke,
-          onDoubleTap: _close,
           child: Scaffold(
             backgroundColor: Colors.black,
             body: AnimatedBuilder(
               animation: Listenable.merge([settings, controller]),
               builder: (context, _) {
-                final style = settings.style;
+                final style = _style;
                 final status = _status(controller);
-                final ink = style.name == 'typeset' ? const Color(0xFF1F1F1F) : Colors.white;
+                final ink = style == StyleID.typeset ? const Color(0xFF1F1F1F) : Colors.white;
                 return Stack(
                   fit: StackFit.expand,
                   children: [
@@ -120,6 +142,7 @@ class _FullScreenStageState extends State<FullScreenStage> {
                           albumBackground: controller.albumBackground,
                           settings: settings,
                           duration: controller.duration <= 0 ? 1 : controller.duration,
+                          fullScreen: true,
                         ),
                       ),
                     ),
@@ -145,6 +168,7 @@ class _FullScreenStageState extends State<FullScreenStage> {
 
   /// The Mac's playback status lines (no song, no lyrics, lyrics unavailable).
   String? _status(LyricController c) {
+    if (c.settings.followPlayers && c.canFollowPlayers && !c.following) return 'Play a song in your music player.';
     if (!c.following) return null;
     return switch (c.lyricsState) {
       LyricsState.notFound => 'No lyrics for this song.',
@@ -192,7 +216,10 @@ class _FullScreenStageState extends State<FullScreenStage> {
       );
 
   Widget _controls(BuildContext context, LyricController controller) {
-    final style = widget.settings.style;
+    final style = _style;
+    final settings = widget.settings;
+    final selected = settings.style == style;
+    final playing = controller.track.title.isNotEmpty && (controller.lyricsState == LyricsState.found || !controller.following);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 22, 24, 23),
@@ -201,88 +228,117 @@ class _FullScreenStageState extends State<FullScreenStage> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (controller.track.title.isNotEmpty)
+                if (playing)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                     decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(10)),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(controller.track.title,
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                        Text(
-                          controller.playerApp == null ? controller.track.artist : '${controller.track.artist} · ${controller.playerApp}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.72)),
-                        ),
-                      ],
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(controller.track.title,
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 3),
+                          Text(controller.track.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.72))),
+                        ],
+                      ),
                     ),
                   ),
                 const Spacer(),
                 Tooltip(
                   message: 'Exit Full Screen (Esc)',
-                  child: Material(
-                    color: Colors.white.withValues(alpha: 0.16),
+                  child: _Glass(
                     shape: const CircleBorder(),
                     child: InkWell(
                       key: const Key('exit-full-screen'),
                       customBorder: const CircleBorder(),
                       onTap: _close,
-                      child: const SizedBox(width: 34, height: 34, child: Icon(Icons.close_fullscreen_rounded, size: 16)),
+                      child: const SizedBox(width: 34, height: 34, child: Icon(Icons.close_fullscreen_rounded, size: 15)),
                     ),
                   ),
                 ),
               ],
             ),
             const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(40),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Previous style (←)',
-                    onPressed: () => widget.settings.stepStyle(-1),
-                    icon: const Icon(Icons.chevron_left_rounded),
-                  ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 110),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(style.family.title.toUpperCase(),
-                            style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, letterSpacing: 1, color: Colors.white.withValues(alpha: 0.6))),
-                        Text(style.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                      ],
+            _Glass(
+              shape: const StadiumBorder(),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _plainButton(Icons.chevron_left_rounded, 'Previous style (←)', () => _stepStyle(-1)),
+                    const SizedBox(width: 9),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 110),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(style.family.title.toUpperCase(),
+                              style: TextStyle(fontSize: 8, fontWeight: FontWeight.w600, letterSpacing: 1, color: Colors.white.withValues(alpha: 0.6))),
+                          const SizedBox(height: 2),
+                          Text(style.title, key: const Key('full-screen-style'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Next style (→)',
-                    onPressed: () => widget.settings.stepStyle(1),
-                    icon: const Icon(Icons.chevron_right_rounded),
-                  ),
-                  if (controller.following) ...[
-                    Container(width: 1, height: 21, color: Colors.white.withValues(alpha: 0.2), margin: const EdgeInsets.symmetric(horizontal: 6)),
-                    IconButton(tooltip: 'Previous track', onPressed: controller.previousTrack, icon: const Icon(Icons.skip_previous_rounded)),
-                    IconButton(
-                      tooltip: controller.playing ? 'Pause (Space)' : 'Play (Space)',
-                      onPressed: controller.togglePlay,
-                      icon: Icon(controller.playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                    const SizedBox(width: 9),
+                    _plainButton(Icons.chevron_right_rounded, 'Next style (→)', () => _stepStyle(1)),
+                    const SizedBox(width: 9),
+                    Container(width: 1, height: 21, color: Colors.white.withValues(alpha: 0.2)),
+                    const SizedBox(width: 9),
+                    GestureDetector(
+                      key: const Key('use-style'),
+                      onTap: selected ? null : () => settings.setStyle(style),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: selected ? Colors.white.withValues(alpha: 0.12) : Colors.white,
+                          borderRadius: BorderRadius.circular(100),
+                        ),
+                        child: Text(selected ? 'Selected Style' : 'Use This Style',
+                            style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: selected ? Colors.white.withValues(alpha: 0.6) : Colors.black)),
+                      ),
                     ),
-                    IconButton(tooltip: 'Next track', onPressed: controller.nextTrack, icon: const Icon(Icons.skip_next_rounded)),
                   ],
-                ],
+                ),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _plainButton(IconData icon, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: GestureDetector(
+          onTap: onTap,
+          child: SizedBox(width: 28, height: 30, child: Icon(icon, size: 20)),
+        ),
+      );
+}
+
+/// `.ultraThinMaterial` over the stage.
+class _Glass extends StatelessWidget {
+  const _Glass({required this.shape, required this.child});
+  final ShapeBorder shape;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipPath(
+      clipper: ShapeBorderClipper(shape: shape),
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Material(color: const Color(0x52303034), shape: shape, child: child),
       ),
     );
   }
