@@ -93,7 +93,9 @@ class LyricStage extends StatelessWidget {
           ? 1.0
           : settings.resolution.layoutFactor(width: outer.width, height: outer.height, devicePixelRatio: dpr);
       final canvas = factor == 1.0 ? outer : Size(outer.width * factor, outer.height * factor);
-      final body = _buildBody(context, canvas);
+      // The Mac's topInset: Full Screen keeps lyrics clear of a notch or status bar.
+      final topInset = fullScreen ? media.padding.top * factor : 0.0;
+      final body = _buildBody(context, canvas, topInset);
       final Widget stage = backdrop
           ? LyricBackdrop(style: style, album: albumBackground, child: ClipRect(child: body))
           : ClipRect(child: body);
@@ -116,7 +118,7 @@ class LyricStage extends StatelessWidget {
 
   /// The Mac's Full Screen overview: with no lyrics to show, a style that draws without lyrics
   /// (Japan Map) plays its ambient scene, looping over [JapanMapStyle.ambientDuration].
-  Widget? _overview(Size canvas) {
+  Widget? _overview(Size canvas, double topInset) {
     if (!fullScreen || !style.drawsWithoutLyrics || !(lyrics.isInstrumental || lyrics.lines.isEmpty)) return null;
     const none = Lyrics(lines: []);
     final scene = MacStyleStage<JapanMapPrepared>(
@@ -132,14 +134,15 @@ class LyricStage extends StatelessWidget {
         preview: preview,
         fullScreen: true,
         duration: JapanMapStyle.ambientDuration,
+        topInset: topInset,
       ),
     );
     if (!lyrics.isInstrumental) return scene;
     return Stack(fit: StackFit.expand, children: [scene, _MessageStage(text: 'Instrumental track', colors: colors, style: style)]);
   }
 
-  Widget _buildBody(BuildContext context, Size canvas) {
-    final overview = _overview(canvas);
+  Widget _buildBody(BuildContext context, Size canvas, double topInset) {
+    final overview = _overview(canvas, topInset);
     if (overview != null) return overview;
     if (lyrics.isInstrumental) {
       return _MessageStage(text: 'Instrumental track', colors: colors, style: style);
@@ -185,6 +188,7 @@ class LyricStage extends StatelessWidget {
       preview: preview,
       fullScreen: fullScreen,
       duration: duration,
+      topInset: topInset,
     );
     final body = switch (style) {
       StyleID.ship => MacStyleStage<ShipPrepared>(style: const ShipStyle(), args: effectArgs),

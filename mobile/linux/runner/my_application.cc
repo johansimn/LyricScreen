@@ -104,6 +104,8 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_title(window, "LyricScreen");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+  // Flutter GPU: Japan Map draws its buildings against a depth buffer, as on the Mac.
+  fl_dart_project_set_enable_flutter_gpu(project, TRUE);
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 

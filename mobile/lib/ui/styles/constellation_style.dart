@@ -103,6 +103,7 @@ class _Prepared {
     required this.size,
     required this.text,
     required this.highlight,
+    required this.top,
   });
 
   final List<_Figure> figures;
@@ -120,6 +121,9 @@ class _Prepared {
   final bool immersive, lowPower;
   final Size size;
   final Color text, highlight;
+
+  /// The Mac's topInset (Full Screen's safe area): the scene's frame starts below it.
+  final double top;
   late final List<double> meteorTimes = [for (final m in meteors) m.time];
 }
 
@@ -155,7 +159,7 @@ _Prepared _constellationPrepared(EffectStageArgs a) {
   final c = a.colors;
   final key = '${identityHashCode(a.lyrics)}|${a.lyrics.lines.length}|${a.canvas.width.toStringAsFixed(1)}x'
       '${a.canvas.height.toStringAsFixed(1)}|${a.settings.textScale.toStringAsFixed(3)}|${a.settings.font.name}|'
-      '${a.preview}|${a.settings.reduceMotion}|${c.text.argb}|${c.highlight.argb}';
+      '${a.preview}|${a.settings.reduceMotion}|${c.text.argb}|${c.highlight.argb}|${a.topInset.toStringAsFixed(1)}';
   final hit = _cache[key];
   if (hit != null) return hit;
   final built = _prepare(a);
@@ -181,7 +185,7 @@ List<_Word> _lineWords(LyricLine line) {
 
 _Prepared _prepare(EffectStageArgs args) {
   final W = math.max(args.canvas.width, 1.0), H = math.max(args.canvas.height, 1.0);
-  const top = 0.0;
+  final top = math.min(math.max(0.0, args.topInset), H * 0.85);
   final height = math.max(1.0, H - top);
   final immersive = !args.preview;
   final lowPower = args.preview;
@@ -358,6 +362,7 @@ _Prepared _prepare(EffectStageArgs args) {
     size: Size(W, H),
     text: text,
     highlight: highlight,
+    top: top,
   );
 }
 
@@ -871,7 +876,7 @@ class _ConstellationPainter extends CustomPainter {
     // Fades in, and out before the next figure starts to appear (no cut when the rest ends).
     final fadeIn = fxSmoothstep(since, since + 0.6, t) * (until.isFinite ? 1 - fxSmoothstep(until - 0.35, until, t) : 1);
     if (fadeIn <= 0) return;
-    final centre = Offset(size.width / 2, size.height / 2);
+    final centre = Offset(size.width / 2, (size.height + p.top) / 2);
     final gap = 26 * math.max(p.unit, 0.4);
     for (var k = 0; k < 3; k++) {
       final phase = rm ? 0.6 : 0.5 + 0.5 * math.sin((t * 1.4 - k * 0.33) * 2 * math.pi);
