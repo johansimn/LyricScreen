@@ -22,6 +22,7 @@ import 'styles/effect_stage.dart';
 import 'styles/mac_kit.dart';
 import 'styles/fisheye_style.dart';
 import 'styles/ship_style.dart';
+import 'styles/typeset_style.dart';
 import 'styles/visual_style.dart';
 import 'styles/flame_style.dart';
 import 'styles/hyperspace_style.dart';
@@ -157,13 +158,8 @@ class LyricStage extends StatelessWidget {
           colors: colors,
           canvas: canvas,
         ),
-      StyleID.typeset || StyleID.typesetInverted => _typesetBody(
-          line: line,
-          colors: colors,
-          album: albumBackground,
-          canvas: canvas,
-          typography: typography,
-        ),
+      StyleID.typeset => MacStyleStage<TypesetPrepared>(style: const TypesetStyle(), args: effectArgs),
+      StyleID.typesetInverted => MacStyleStage<TypesetPrepared>(style: const TypesetStyle(inverted: true), args: effectArgs),
       StyleID.branches => _branchBody(
           wordWidgets: wordWidgets,
           line: line,
@@ -379,40 +375,6 @@ class LyricStage extends StatelessWidget {
         ],
       ),
       ),
-    );
-  }
-
-  Widget _typesetBody({
-    required LyricLine line,
-    required LyricColors colors,
-    required AlbumBackground? album,
-    required Size canvas,
-    required _Typography typography,
-  }) {
-    final ink = _typesetInk(style, colors, album, typography);
-    final words = line.words;
-    final children = <Widget>[];
-    for (var i = 0; i < words.length; i++) {
-      final w = words[i];
-      final reveal = ((time - w.start + 0.03) / 0.07).clamp(0.0, 1.0);
-      if (reveal <= 0) continue;
-      children.add(Transform.scale(
-        scale: 0.78 + 0.22 * reveal,
-        child: Opacity(
-          opacity: reveal,
-          child: Text(
-            w.display,
-            style: typography.copyWith(family: 'serif', size: typography.size * 1.08).textStyle(
-                  color: ink,
-                  weight: FontWeight.w500,
-                ),
-          ),
-        ),
-      ));
-    }
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: math.min(canvas.width * 0.78, 640)),
-      child: _wordsWrap(children, spacing: 10, runSpacing: 4),
     );
   }
 
