@@ -20,6 +20,7 @@ import 'styles/darts_style.dart';
 import 'styles/dj_booth_style.dart';
 import 'styles/effect_stage.dart';
 import 'styles/mac_kit.dart';
+import 'styles/branches_style.dart';
 import 'styles/codestyle_style.dart';
 import 'styles/fisheye_style.dart';
 import 'styles/ship_style.dart';
@@ -155,13 +156,7 @@ class LyricStage extends StatelessWidget {
       StyleID.codestyleVisual => MacStyleStage<CodePrepared>(style: const CodestyleStyle(symbols: true), args: effectArgs),
       StyleID.typeset => MacStyleStage<TypesetPrepared>(style: const TypesetStyle(), args: effectArgs),
       StyleID.typesetInverted => MacStyleStage<TypesetPrepared>(style: const TypesetStyle(inverted: true), args: effectArgs),
-      StyleID.branches => _branchBody(
-          wordWidgets: wordWidgets,
-          line: line,
-          typography: typography,
-          colors: colors,
-          canvas: canvas,
-        ),
+      StyleID.branches => MacStyleStage<BranchesPrepared>(style: const BranchesStyle(), args: effectArgs),
       StyleID.web => WebStage(args: effectArgs),
       StyleID.constellation => ConstellationStage(args: effectArgs),
       StyleID.messages => _messagesBody(
@@ -295,18 +290,6 @@ class LyricStage extends StatelessWidget {
 
   // MARK: Kinetic Type
 
-  int _activeWordIndex(LyricLine line) {
-    var active = -1;
-    for (var i = 0; i < line.words.length; i++) {
-      final w = line.words[i];
-      if (time >= w.start) {
-        active = i;
-        if (time < w.end) break;
-      }
-    }
-    return active;
-  }
-
   // MARK: Motion Scenes
 
   Color _typesetInk(StyleID s, LyricColors colors, AlbumBackground? album, _Typography typography) {
@@ -316,54 +299,6 @@ class LyricStage extends StatelessWidget {
     if (album == null) return inverted ? light : dark;
     if (inverted) return Color.lerp(light, album.light.color, 0.32)!;
     return Color.lerp(dark, album.surface.color, 0.71)!;
-  }
-
-  Widget _branchBody({
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required _Typography typography,
-    required LyricColors colors,
-    required Size canvas,
-  }) {
-    final width = math.min(canvas.width * 0.88, 720.0);
-    final height = math.max(160.0, math.min(canvas.height * 0.65, 360.0));
-    final active = _activeWordIndex(line);
-    return SizedBox(
-      width: width,
-      height: height,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned.fill(child: CustomPaint(painter: _BranchPainter(colors: colors, active: active, count: line.words.length, t: time))),
-          Align(
-            alignment: const Alignment(0, -0.15),
-            child: _wordsWrap(
-              [for (var i = 0; i < wordWidgets.length; i++) _nodeWord(wordWidgets[i], i == active, colors, typography)],
-              spacing: 8,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _nodeWord(Widget word, bool active, LyricColors colors, _Typography typography) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: active ? colors.highlight.color : colors.secondary.color.withValues(alpha: 0.45),
-            shape: BoxShape.circle,
-            boxShadow: active ? [BoxShadow(color: colors.highlight.color.withValues(alpha: 0.6), blurRadius: 10)] : null,
-          ),
-        ),
-        const SizedBox(height: 4),
-        word,
-      ],
-    );
   }
 
   // MARK: Phone Screens
@@ -1066,45 +1001,6 @@ class _Typography {
 }
 
 // MARK: Painters
-
-class _BranchPainter extends CustomPainter {
-  _BranchPainter({required this.colors, required this.active, required this.count, required this.t});
-  final LyricColors colors;
-  final int active;
-  final int count;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()..moveTo(12, size.height * 0.82);
-    for (double x = 0; x <= size.width; x += 8) {
-      final p = x / size.width;
-      path.lineTo(x, size.height * (0.78 - 0.55 * math.pow(p, 0.72)));
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = colors.secondary.color.withValues(alpha: 0.45)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
-    );
-    if (count > 0) {
-      final progress = count == 0 ? 0.0 : ((active + 1) / count).clamp(0.0, 1.0);
-      final metric = path.computeMetrics().first;
-      final lit = metric.extractPath(0, metric.length * progress);
-      canvas.drawPath(
-        lit,
-        Paint()
-          ..color = colors.highlight.color.withValues(alpha: 0.85)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6
-          ..maskFilter = const MaskFilter.blur(BlurStyle.solid, 1.5),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BranchPainter oldDelegate) => oldDelegate.active != active || oldDelegate.t != t || oldDelegate.count != count;
-}
 
 class _MapPainter extends CustomPainter {
   _MapPainter({required this.accent, required this.japan, required this.t});
