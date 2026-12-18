@@ -683,6 +683,8 @@ class _StainedGlassPainter extends CustomPainter {
         ).createShader(Rect.fromCircle(center: layout.center, radius: vignetteR)),
     );
 
+    canvas.drawRect(fullRect, Paint()..color = _alpha(pal.deep, 0.52));
+
     // 7. Focused cathedral sunbeams aiming from the rose heart onto active lit words.
     for (final l in allLights) {
       if ((l.active <= 0.04 && l.burst <= 0.04) || l.presence <= 0.01) continue;
@@ -760,7 +762,44 @@ class _StainedGlassPainter extends CustomPainter {
       }
 
       for (final l in lineLights) {
-        final alpha = l.presence;
+        final assembled = reduce ? 1.0 : smoothstep(-0.52, -0.035, l.age);
+        final broken = reduce ? 0.0 : v.leave;
+        final alpha = l.presence * smoothstep(0.62, 1, assembled) * (1 - smoothstep(0, 0.29, broken));
+        if (!reduce && ((assembled > 0 && assembled < 1) || broken > 0)) {
+          // Reuse one text mask per word. Each triangular clip carries an actual
+          // slice of the letterforms into position, then falls under gravity.
+          final fade = l.presence * (broken > 0 ? smoothstep(0, 0.11, broken) : 1 - smoothstep(0.83, 1, assembled));
+          final glass = _mix(pal.jewels[l.wordIndex % pal.jewels.length], pal.white, 0.55);
+          final mask = TextPainter(
+            text: TextSpan(text: l.word.display, style: TextStyle(fontFamily: wordFontFamily,
+              fontSize: fs, height: 1.1, fontWeight: FontWeight.w900, color: _alpha(glass, fade))),
+            textDirection: TextDirection.ltr, maxLines: 1,
+          )..layout();
+          final count = (mask.width / math.max(1.0, fs * 0.55)).ceil().clamp(2, args.preview ? 5 : 12);
+          final step = mask.width / count;
+          final rect = Rect.fromLTWH(-mask.width/2, -mask.height/2, mask.width, mask.height);
+          for (var k = 0; k < count * 2; k++) {
+            final seed = l.lineIndex * 101 + l.wordIndex;
+            final spin = hashUnit(k, seed, 71, _glassSeed) * 2 - 1;
+            final angle = hashUnit(k, seed, 73, _glassSeed) * math.pi * 2;
+            final distance = (1 - assembled) * (0.5 + 0.5 * spin.abs());
+            final dx = math.cos(angle) * distance * W * 0.52 + spin * broken * fs * 3;
+            final dy = math.sin(angle) * distance * H * 0.45 + fs * (broken * broken * 7 - broken * 1.9);
+            final x = rect.left + (k ~/ 2) * step;
+            final a = Offset(x, rect.top);
+            final b = Offset(x + step, rect.bottom);
+            final shard = Path()..addPolygon([a, b, k.isEven ? Offset(a.dx,b.dy) : Offset(b.dx,a.dy)], true);
+            final ink = pal.jewels[(k + seed) % pal.jewels.length];
+            canvas.save();
+            canvas.translate(l.center.dx + dx, l.center.dy + dy);
+            canvas.rotate(spin * (distance * 1.7 + broken * 2.5));
+            canvas.clipPath(shard);
+            canvas.drawPath(shard, Paint()..color = _alpha(ink, fade * 0.28));
+            mask.paint(canvas, rect.topLeft);
+            canvas.restore();
+          }
+          mask.dispose();
+        }
         if (alpha <= 0.004) continue;
         final display = l.word.display;
         final springPop = _spring(l.age + 0.16, 0.34, 0.56);

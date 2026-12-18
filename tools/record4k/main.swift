@@ -37,7 +37,7 @@ struct Wallpaper: View {
 func heroTime(_ id: StyleID) -> Double {
     switch id {
     case .slime: return 5.4
-    case .kintsugi: return 5.2
+    case .cereal: return 5.4
     case .stainedGlass: return 5.6
     case .darts: return 5.15
     case .djBooth: return 5.8
@@ -864,7 +864,7 @@ final class VideoWriter {
     let introCard = renderImage(TitleCardView(
         eyebrow: "LYRICSCREEN 1.1.25",
         title: badge == "SHOWPIECES" ? "Eleven Showpieces" : "\(ids.count) Styles",
-        subtitle: badge == "SHOWPIECES" ? "Construction, Cables, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass." : "Word-by-word lyrics for Spotify and Apple Music, in 4K.",
+        subtitle: badge == "SHOWPIECES" ? "Construction, Cables, Hyperspace, Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Cereal and Stained Glass." : "Word-by-word lyrics for Spotify and Apple Music, in 4K.",
         footer: "3840 × 2160  ·  \(fps) fps  ·  Style preview",
         mark: badge == "SHOWPIECES" ? "11" : "\(ids.count)"
     ))!
@@ -923,7 +923,7 @@ final class VideoWriter {
         (.djBooth, "lyricscreen-dj-booth-4k"),
         (.darts, "lyricscreen-darts-4k"),
         (.slime, "lyricscreen-slime-4k"),
-        (.kintsugi, "lyricscreen-kintsugi-4k"),
+        (.cereal, "lyricscreen-cereal-4k"),
         (.stainedGlass, "lyricscreen-stained-glass-4k"),
         (.flame, "lyricscreen-flame-4k"),
         (.mosaic, "lyricscreen-mosaic-4k"),
@@ -1021,7 +1021,7 @@ MainActor.assumeIsolated {
             let ids: [StyleID]
             let badge: String
             if args[3] == "showpieces" {
-                ids = [.construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .kintsugi, .stainedGlass]
+                ids = [.construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .cereal, .stainedGlass]
                 badge = "SHOWPIECES"
             } else {
                 ids = StyleID.allCases

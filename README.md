@@ -12,6 +12,8 @@ Jump to: [4K clips](#4k-clips) · [4K stills](#4k-stills) · [Download](#downloa
 
 ## 4K clips
 
+The clips and stills show v1.1.25. The v1.1.26 source replaces Kintsugi with Cereal and updates several effects. Saved Kintsugi selections and pins carry over to Cereal.
+
 I rendered both clips from the real style engine at 3840 × 2160 and 60 fps. They're silent and made from the v1.1.25 styles.
 
 ### All 40 styles — 4K 60 fps (60 s)
@@ -82,7 +84,7 @@ Get **LyricScreen.zip** from the [latest release](../../releases/latest). It's f
 
 I also made a Flutter companion app in [`mobile/`](mobile/README.md). It has the same 40 styles in the same order. You can look up lyrics from LRCLIB and play a word-by-word demo without a Mac. It's a standalone player though. The Mac app is still the one with the lock screen overlay and the audio tap.
 
-- **Android:** grab the [v1.1.25 APK](../../releases/download/v1.1.25/LyricScreen-Android.apk) (built from this tree) or build it with `cd mobile && flutter build apk --release`.
+- **Android:** grab the [v1.1.25 APK](../../releases/download/v1.1.25/LyricScreen-Android.apk) or build it with `cd mobile && flutter build apk --release`.
 - **Windows and Linux:** GitHub Actions builds both on every push. You can grab the build artifacts from the [Actions page](../../actions/workflows/build.yml) or build them yourself with `flutter build windows --release` and `flutter build linux --release`.
 - **iOS:** the project is in `mobile/ios`. I haven't built it here because my Mac doesn't have full Xcode. On a Mac with Xcode run `cd mobile && flutter build ios --no-codesign`.
 
@@ -109,9 +111,9 @@ Every style previews with sample text while nothing's playing. That's how I pick
 | Motion Scenes | Codestyle · Codestyle Visual · Branches · Web · Constellation · Typeset · Typeset Inverted |
 | Phone Screens | Messages · Money · Map · Japan 3D (Metal Osaka relief) · Notifications |
 | Visualizers | Aurora · Ink · Neon · Departures · Vinyl · Stardust · Prism · Rain · Orbit · Scope · Liquid Glass · Halo · Spatial |
-| Showpieces | Construction · Cables · Hyperspace · Flame · Origami · Mosaic · DJ Booth · Darts · Slime · Kintsugi · Stained Glass |
+| Showpieces | Construction · Cables · Hyperspace · Flame · Origami · Mosaic · DJ Booth · Darts · Slime · Cereal · Stained Glass |
 
-Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons around the word being sung. Spatial lifts glass word tiles into focus. The Showpieces are full scenes like DJ Booth and Darts and Slime. Cables layers heavy studio cables that physically part open to form each glowing word. Slime oozes words straight out of glowing splotches and melts them back into the vat. Kintsugi repairs fractured ceramic and gold-veined porcelain letters. Stained Glass builds faceted leaded-glass words lit by cathedral sunbeams. Constellation connects stars as each word appears at the end of a line. Departures uses a split-flap board with flights to SNA LAX NRT and COK. I'd show someone those first.
+Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons around the word being sung. Spatial lifts glass word tiles into focus. The Showpieces are full scenes like DJ Booth and Darts and Slime. Cables layers heavy studio cables that physically part open to form each glowing word. Slime oozes words straight out of glowing splotches and melts them back into the vat. Cereal letters pop out of milk until a spoon scoops them away. Stained Glass assembles words from colored shards that break apart as the line ends. Constellation connects stars as each word appears at the end of a line. Departures uses a split-flap board with flights to SNA LAX NRT and COK. I'd show someone those first.
 
 Match the album cover in the window and the previews use the same colors and backdrop as live playback. You can change the size and the font and the colors along the top. Under **Color match** you'll find True Match and Vibrant and True Whites & Blacks and Manual (your own two colors) (the same palette rules as BeatBorder). The player dots show what LyricScreen sees. That's also where you'll find the timing nudge and **Look again** for lyrics and **Ask for permission again**.
 

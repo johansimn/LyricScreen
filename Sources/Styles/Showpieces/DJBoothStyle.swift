@@ -131,6 +131,9 @@ struct DJBoothStyle: LyricStyle {
         let palette: BoothPalette
         let crowdRows: [RGBA]
         let crowdTints: [RGBA]
+        let crowdRowHeights: [Double]
+        /// The fine LED dot texture of the lyric screen, rasterized once (it was ~12k ellipses a frame).
+        let ledPlate: CGImage?
         let unit: Double
         let width: Double
         let height: Double
@@ -158,35 +161,40 @@ struct DJBoothStyle: LyricStyle {
         let top = Double(env.topInset)
         let availH = H - top
 
-        // Crowd: six dense depth rows of larger silhouettes filling the club floor from the
-        // screen down to the desk. Deterministic album-coloured poses, each person on the same
-        // beat with a phase offset so the packed floor rolls and erupts as one living crowd.
+        // Crowd: five depth rows of album-coloured silhouettes between the screen and the desk.
+        // Sparse enough that the floor reads as people rather than a wall, and laid out row by
+        // row (back to front) so drawCrowd can batch each row into a few fills.
         var rng = SeededRandom(env.seed, 0xD1B007)
-        let density = env.lowPower ? 0.70 : (full ? 0.95 : 0.93)
-        let divisors: [Double] = full ? [36, 41, 47, 53, 60, 67] : [39, 45, 51, 57, 64, 72]
-        let baseRows: [Double] = full ? [0.36, 0.405, 0.455, 0.505, 0.56, 0.625] : [0.37, 0.42, 0.47, 0.525, 0.585, 0.65]
-        let heightRows: [Double] = full ? [0.205, 0.222, 0.24, 0.26, 0.282, 0.305] : [0.215, 0.234, 0.254, 0.276, 0.30, 0.325]
+        let density = env.lowPower ? 0.55 : (full ? 0.74 : 0.70)
+        let divisors: [Double] = full ? [44, 50, 57, 64, 72] : [47, 54, 61, 69, 78]
+        let baseRows: [Double] = full ? [0.37, 0.43, 0.495, 0.56, 0.63] : [0.38, 0.44, 0.505, 0.575, 0.65]
+        let heightRows: [Double] = full ? [0.21, 0.232, 0.256, 0.28, 0.305] : [0.22, 0.243, 0.268, 0.295, 0.325]
         var people: [Person] = []
-        let previewCap = 125
-        for row in 0..<6 {
+        var rowHeights: [Double] = []
+        let previewCap = 80
+        for row in 0..<baseRows.count {
+            rowHeights.append(availH * heightRows[row])
             let divisor = max(20, divisors[row] * max(u, 0.7))
-            let n = max(8, Int(Double(W) / divisor * density))
+            let n = max(7, Int(Double(W) / divisor * density))
             for i in 0..<n {
-                let slot = Double(i) + rng.range(-0.42, 0.42)
+                let slot = Double(i) + rng.range(-0.38, 0.38)
                 let x = (slot + 0.5) / Double(n) * W
-                let h = availH * heightRows[row] * rng.range(0.92, 1.08)
-                let baseY = top + availH * baseRows[row] + rng.range(-0.016, 0.016) * availH
+                let h = availH * heightRows[row] * rng.range(0.93, 1.07)
+                let baseY = top + availH * baseRows[row] + rng.range(-0.014, 0.014) * availH
                 if env.surface == .preview && people.count >= previewCap { break }
+                // About a third of the floor really jumps; the rest nod and sway.
+                let jumper = rng.unit() < 0.34
+                let raises = rng.unit() < 0.30
                 people.append(Person(x: x, baseY: baseY, height: h, width: h * rng.range(0.42, 0.52),
-                                     phase: rng.range(-0.34, 0.34),
-                                     amp: h * rng.range(0.14, 0.25),
-                                     lean: h * rng.range(0.04, 0.115),
+                                     phase: rng.range(-0.30, 0.30),
+                                     amp: h * (jumper ? rng.range(0.055, 0.085) : rng.range(0.018, 0.032)),
+                                     lean: h * rng.range(0.018, 0.045),
                                      armPhase: rng.range(0, 6.283),
-                                     armSway: rng.range(0.55, 1.35),
-                                     arms: rng.unit() < 0.86 ? (rng.unit() < 0.66 ? 2 : 1) : 0,
+                                     armSway: rng.range(0.45, 1.0),
+                                     arms: raises ? (rng.unit() < 0.45 ? 2 : 1) : 0,
                                      row: row,
-                                     hat: rng.unit() < 0.28,
-                                     light: rng.unit() < 0.24,
+                                     hat: rng.unit() < 0.24,
+                                     light: raises && rng.unit() < 0.30,
                                      tint: rng.unit()))
             }
         }
@@ -219,13 +227,15 @@ struct DJBoothStyle: LyricStyle {
                                 color: i % 3, width: max(0.8, 1.25 * u)))
         }
 
+        // Silhouettes sit well below the stage light: album-tinted but dark, a little hazier at the
+        // back, so the floor reads as people in a club instead of a bright wall of figures.
+        let night = pal.bgBottom.mix(RGBA(0.012, 0.010, 0.022), 0.5)
         let crowdRows: [RGBA] = [
-            pal.crowdFar,
-            pal.crowdFar.mix(pal.crowdMid, 0.55),
-            pal.crowdMid,
-            pal.crowdMid.mix(pal.crowdNear, 0.52),
-            pal.crowdNear,
-            pal.crowdNear.mix(pal.crowdDeep, 0.48),
+            pal.crowdFar.mix(night, 0.68),
+            pal.crowdFar.mix(pal.crowdMid, 0.6).mix(night, 0.74),
+            pal.crowdMid.mix(pal.crowdNear, 0.4).mix(night, 0.79),
+            pal.crowdNear.mix(night, 0.83),
+            pal.crowdNear.mix(pal.crowdDeep, 0.48).mix(night, 0.87),
         ]
         let crowdTints: [RGBA] = [
             pal.crowdAccent,
@@ -239,6 +249,8 @@ struct DJBoothStyle: LyricStyle {
         let lineEnds = layout.lines.map(\.end)
         return Prepared(layout: layout, people: people, confetti: confetti, beams: beams, lasers: lasers,
                         palette: pal, crowdRows: crowdRows, crowdTints: crowdTints,
+                        crowdRowHeights: rowHeights,
+                        ledPlate: Self.ledPlate(inner: Self.screenInner(Self.screenRect(W: W, H: H, u: u, top: top, full: full), u: u), u: u),
                         unit: u, width: W, height: H,
                         firstStart: lineStarts.min(), lastEnd: lineEnds.max() ?? 0)
     }
@@ -327,9 +339,7 @@ struct DJBoothStyle: LyricStyle {
             endRadius: max(W, H) * 0.42))
 
         // Screen geometry is also used by the side LEDs, speakers and lasers.
-        let sw = min(W * 0.84, 1260 * max(0.75, u))
-        let sh = full ? min(availH * 0.36, 360 * max(u, 0.6)) : min(availH * 0.335, 198 * max(u, 0.6))
-        let screenRect = CGRect(x: (W - sw) / 2, y: top + availH * 0.045, width: sw, height: sh)
+        let screenRect = Self.screenRect(W: W, H: H, u: u, top: top, full: full)
 
         drawSideLights(&ctx, p, t: t, beat: beat, hit: hit, intensity: intensity, motion: motion,
                        screenRect: screenRect, env: env)
@@ -378,6 +388,44 @@ struct DJBoothStyle: LyricStyle {
 
         drawScreen(&ctx, p, t: t, env: env, screenRect: screenRect, beat: beat, beatPhase: beatPhase,
                    motion: motion, intensity: intensity)
+    }
+
+    // MARK: - Screen geometry and its baked LED texture
+
+    static func screenRect(W: Double, H: Double, u: Double, top: Double, full: Bool) -> CGRect {
+        let availH = H - top
+        let sw = min(W * 0.84, 1260 * max(0.75, u))
+        let sh = full ? min(availH * 0.36, 360 * max(u, 0.6)) : min(availH * 0.335, 198 * max(u, 0.6))
+        return CGRect(x: (W - sw) / 2, y: top + availH * 0.045, width: sw, height: sh)
+    }
+
+    static func screenInner(_ screenRect: CGRect, u: Double) -> CGRect {
+        let bezel = max(3, 5 * max(u, 0.72))
+        return screenRect.insetBy(dx: bezel, dy: bezel)
+    }
+
+    /// The LED dot grid over the inner glass as an image in the inner rect's own coordinates.
+    static func ledPlate(inner: CGRect, u: Double) -> CGImage? {
+        guard inner.width > 2, inner.height > 2, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let scale = min(2.0, 4096.0 / max(inner.width, inner.height))
+        let pxW = max(1, Int((inner.width * scale).rounded())), pxH = max(1, Int((inner.height * scale).rounded()))
+        guard let cg = CGContext(data: nil, width: pxW, height: pxH, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        cg.translateBy(x: 0, y: CGFloat(pxH))
+        cg.scaleBy(x: CGFloat(pxW) / inner.width, y: -CGFloat(pxH) / inner.height)
+        cg.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.16))
+        let stepX = max(5, 7 * max(u, 0.65)), stepY = max(4, 5.5 * max(u, 0.65))
+        var ly = stepY * 0.5
+        while ly < inner.height {
+            var lx = stepX * 0.5
+            while lx < inner.width {
+                cg.addEllipse(in: CGRect(x: lx - 0.45, y: ly - 0.45, width: 0.9, height: 0.9))
+                lx += stepX
+            }
+            ly += stepY
+        }
+        cg.fillPath()
+        return cg.makeImage()
     }
 
     // MARK: - Back wall, lights and speakers
@@ -443,49 +491,47 @@ struct DJBoothStyle: LyricStyle {
         let pal = p.palette
         let originY = top + availH * 0.02
         let floorY = top + availH * 0.92
-        ctx.drawLayer { layer in
-            layer.blendMode = .plusLighter
-            for beam in p.beams {
-                let sway = sin(t * beam.speed + beam.phase) * beam.sweep * (0.35 + 0.65 * motion)
-                let target = beam.x + sway
-                let sway2 = cos(t * beam.speed * 0.7 + beam.phase * 1.7) * beam.spread * 0.25 * motion
-                let color = beamColor(beam.color, pal)
-                let w0 = max(1.5, beam.width * 0.18)
-                let spread = beam.spread * (0.86 + 0.14 * sin(t * 0.7 + beam.phase))
-                var path = Path()
-                path.move(to: CGPoint(x: beam.x - w0, y: originY))
-                path.addLine(to: CGPoint(x: beam.x + w0, y: originY))
-                path.addLine(to: CGPoint(x: target + spread + sway2, y: floorY))
-                path.addLine(to: CGPoint(x: target - spread + sway2, y: floorY))
-                path.closeSubpath()
-                layer.fill(path, with: .linearGradient(
-                    Gradient(colors: [color.alpha(0.20 * intensity).color, color.alpha(0.055 * intensity).color, .clear]),
-                    startPoint: CGPoint(x: beam.x, y: originY), endPoint: CGPoint(x: target, y: floorY)))
-            }
+        var layer = ctx
+        layer.blendMode = .plusLighter
+        for beam in p.beams {
+            let sway = sin(t * beam.speed + beam.phase) * beam.sweep * (0.35 + 0.65 * motion)
+            let target = beam.x + sway
+            let sway2 = cos(t * beam.speed * 0.7 + beam.phase * 1.7) * beam.spread * 0.25 * motion
+            let color = beamColor(beam.color, pal)
+            let w0 = max(1.5, beam.width * 0.18)
+            let spread = beam.spread * (0.86 + 0.14 * sin(t * 0.7 + beam.phase))
+            var path = Path()
+            path.move(to: CGPoint(x: beam.x - w0, y: originY))
+            path.addLine(to: CGPoint(x: beam.x + w0, y: originY))
+            path.addLine(to: CGPoint(x: target + spread + sway2, y: floorY))
+            path.addLine(to: CGPoint(x: target - spread + sway2, y: floorY))
+            path.closeSubpath()
+            layer.fill(path, with: .linearGradient(
+                Gradient(colors: [color.alpha(0.20 * intensity).color, color.alpha(0.055 * intensity).color, .clear]),
+                startPoint: CGPoint(x: beam.x, y: originY), endPoint: CGPoint(x: target, y: floorY)))
         }
     }
 
     private static func drawLasers(_ ctx: inout GraphicsContext, _ p: Prepared, t: Double,
                                    motion: Double, intensity: Double) {
         let pal = p.palette
-        ctx.drawLayer { layer in
-            layer.blendMode = .plusLighter
-            for laser in p.lasers {
-                let ang = laser.angle + sin(t * laser.speed + laser.phase) * laser.sweep * (0.35 + 0.65 * motion)
-                let len = p.height * 0.95
-                let end = CGPoint(x: laser.originX + sin(ang) * len,
-                                  y: laser.originY + cos(ang) * len * 0.72)
-                let start = CGPoint(x: laser.originX, y: laser.originY)
-                var path = Path()
-                path.move(to: start)
-                path.addLine(to: end)
-                let c = beamColor(laser.color, pal)
-                layer.stroke(path, with: .linearGradient(
-                    Gradient(colors: [c.alpha(0.34 * intensity).color, c.alpha(0.03).color]),
-                    startPoint: start, endPoint: end),
-                             style: StrokeStyle(lineWidth: laser.width, lineCap: .round))
-                layer.fill(FX.circle(start, laser.width * 1.5), with: .color(c.alpha(0.75 * intensity).color))
-            }
+        var layer = ctx
+        layer.blendMode = .plusLighter
+        for laser in p.lasers {
+            let ang = laser.angle + sin(t * laser.speed + laser.phase) * laser.sweep * (0.35 + 0.65 * motion)
+            let len = p.height * 0.95
+            let end = CGPoint(x: laser.originX + sin(ang) * len,
+                              y: laser.originY + cos(ang) * len * 0.72)
+            let start = CGPoint(x: laser.originX, y: laser.originY)
+            var path = Path()
+            path.move(to: start)
+            path.addLine(to: end)
+            let c = beamColor(laser.color, pal)
+            layer.stroke(path, with: .linearGradient(
+                Gradient(colors: [c.alpha(0.34 * intensity).color, c.alpha(0.03).color]),
+                startPoint: start, endPoint: end),
+                         style: StrokeStyle(lineWidth: laser.width, lineCap: .round))
+            layer.fill(FX.circle(start, laser.width * 1.5), with: .color(c.alpha(0.75 * intensity).color))
         }
     }
 
@@ -541,39 +587,79 @@ struct DJBoothStyle: LyricStyle {
     private static func drawCrowd(_ ctx: inout GraphicsContext, _ p: Prepared, t: Double,
                                   beatPhase: Double, beat: Double, hit: Double, energy: Double, motion: Double, hasDynamics: Bool) {
         let pal = p.palette
-        // Six album-matched depth rows, precomputed in prepare so the draw loop does no mixing.
         let colors = p.crowdRows
         let tints = p.crowdTints
+        let rowsN = colors.count, tintsN = tints.count
+        guard rowsN > 0, tintsN > 0, let firstRow = p.people.first?.row else { return }
         let drive = min(energy, 1.35)
-        // Beat-gated bounce: relaxed head-nod groove between beats, snapping sharply up only on the beat & drops.
-        let beatTransient = hasDynamics
-            ? min(1.35, hit * 1.15 + pow(max(0, beat), 2.0) * 0.50)
-            : pow(max(0, sin(beatPhase - 0.35)), 5.0)
-        let crowdBounce = (0.14 + 0.92 * max(beatTransient, hit * 0.85)) * (0.65 + 0.55 * min(1, drive))
-        for person in p.people {
-            // Every person holds a cool pocket groove and jumps cleanly together on the beat.
-            let h = person.height, w = person.width
-            let personalBeat = hasDynamics
-                ? max(0, beatTransient - abs(person.phase) * 0.18)
-                : pow(max(0, sin(beatPhase + person.phase * 0.65 - 0.30)), 5.0)
-            let grooveNod = 0.5 + 0.5 * sin(beatPhase * 0.5 + person.phase * 1.4)
-            let jump = (grooveNod * 0.12 + personalBeat * 0.88 * (0.45 + 0.75 * max(hit, beatTransient))) * person.amp * crowdBounce * motion
-            let sway = sin(beatPhase * 0.5 + person.phase * 1.4) * person.lean * (0.42 + 0.52 * min(1, drive)) * motion
-            let sideStep = sin(beatPhase * 0.5 + person.phase * 1.9) * w * 0.045 * min(drive, 1.0) * motion
-            let top = person.baseY - jump
-            let cx = person.x + sway + sideStep
-            let headR = h * 0.160
-            let row = min(max(person.row, 0), colors.count - 1)
-            let tintIndex = min(tints.count - 1, max(0, Int(person.tint * Double(tints.count - 1) + 0.5)))
-            let tintCol = tints[tintIndex]
-            let rowK = 0.50 + 0.50 * Double(row) / Double(max(colors.count - 1, 1))
-            let rimCol = tintCol.mix(pal.crowdLight, 0.28)
-            let tintMix = (0.34 + 0.26 * (1 - person.tint)) * (0.60 + 0.40 * rowK)
-            let baseCol = colors[row].mix(tintCol, tintMix)
-            let bodyColor = baseCol.mix(pal.crowdLight, 0.05 * drive + 0.10 * hit * rowK)
-            let rimA = (0.18 + 0.42 * hit + 0.28 * drive) * rowK
+        // One soft, rounded pulse per beat shared by the floor. With live audio it follows the
+        // bass; otherwise a smooth sine on the tempo. Nobody snaps: the motion is all curves.
+        let pulse: Double = hasDynamics
+            ? min(1, 0.75 * beat + 0.25 * hit)
+            : pow(0.5 + 0.5 * sin(beatPhase - 0.6), 2)
+        let flash = hasDynamics ? hit : pulse * 0.6
+        let push = 0.75 + 0.25 * min(1, drive)
+        let swayPhase = beatPhase * 0.25
 
-            let head = CGRect(x: cx - headR * 0.96, y: top, width: headR * 1.92, height: headR * 2.22)
+        // Each row is gathered into one path per tint and drawn back to front with a few fills.
+        var bodies = [Path](repeating: Path(), count: tintsN)
+        var arms = [Path](repeating: Path(), count: tintsN)
+        var hands = [Path](repeating: Path(), count: tintsN)
+        var halo = Path(), bulb = Path(), bulbCore = Path()
+
+        func flush(_ row: Int) {
+            let r = min(max(row, 0), rowsN - 1)
+            let rowK = rowsN > 1 ? 0.5 + 0.5 * Double(r) / Double(rowsN - 1) : 1
+            let rowH = r < p.crowdRowHeights.count ? p.crowdRowHeights[r] : 40
+            // Rim light first, bodies on top: only the outer silhouette of the row keeps its rim,
+            // so neighbours hide each other's outlines instead of reading as a line drawing.
+            var bodyColors = [RGBA](repeating: RGBA(0, 0, 0), count: tintsN)
+            var rimColors = [RGBA](repeating: RGBA(0, 0, 0), count: tintsN)
+            let rimW = max(1.4, rowH * 0.036)
+            for ti in 0..<tintsN where !bodies[ti].isEmpty {
+                let tintCol = tints[ti]
+                let frac = tintsN > 1 ? Double(ti) / Double(tintsN - 1) : 0
+                let tintMix = (0.05 + 0.07 * (1 - frac)) * (0.70 + 0.30 * rowK)
+                bodyColors[ti] = colors[r].mix(tintCol, tintMix).mix(pal.crowdLight, 0.03 * drive + 0.05 * flash * rowK)
+                rimColors[ti] = tintCol.mix(pal.crowdLight, 0.28)
+                let rimA = (0.22 + 0.34 * flash + 0.14 * drive) * (0.50 + 0.50 * rowK)
+                ctx.stroke(bodies[ti], with: .color(rimColors[ti].alpha(rimA).color),
+                           style: StrokeStyle(lineWidth: rimW, lineCap: .round, lineJoin: .round))
+            }
+            for ti in 0..<tintsN where !bodies[ti].isEmpty {
+                ctx.fill(bodies[ti], with: .color(bodyColors[ti].color))
+            }
+            for ti in 0..<tintsN where !arms[ti].isEmpty {
+                let armColor = bodyColors[ti].mix(rimColors[ti], 0.06 + 0.12 * flash * rowK + 0.04 * drive)
+                ctx.stroke(arms[ti], with: .color(armColor.color),
+                           style: StrokeStyle(lineWidth: max(2, rowH * 0.066), lineCap: .round, lineJoin: .round))
+                ctx.fill(hands[ti], with: .color(armColor.color))
+            }
+            for ti in 0..<tintsN { bodies[ti] = Path(); arms[ti] = Path(); hands[ti] = Path() }
+            if !bulbCore.isEmpty {
+                // Phone lights held aloft: two additive discs and a white core, no gradients.
+                var glow = ctx
+                glow.blendMode = .plusLighter
+                glow.fill(halo, with: .color(pal.crowdLight.alpha(0.035 + 0.035 * pulse).color))
+                glow.fill(bulb, with: .color(pal.crowdLight.alpha(0.10 + 0.08 * pulse).color))
+                ctx.fill(bulbCore, with: .color(pal.white.alpha(0.95).color))
+                halo = Path(); bulb = Path(); bulbCore = Path()
+            }
+        }
+
+        var row = firstRow
+        for person in p.people {
+            if person.row != row { flush(row); row = person.row }
+            let h = person.height, w = person.width
+            let nod = 0.5 + 0.5 * sin(beatPhase * 0.5 + person.phase * 1.4)
+            let personal = hasDynamics ? pulse : pow(0.5 + 0.5 * sin(beatPhase - 0.6 + person.phase * 0.5), 2)
+            let jump = person.amp * motion * (0.22 * nod + 0.78 * personal * push)
+            let sway = sin(swayPhase + person.phase * 1.4) * person.lean * (0.5 + 0.3 * min(1, drive)) * motion
+            let top = person.baseY - jump
+            let cx = person.x + sway
+            let headR = h * 0.160
+            let ti = min(tintsN - 1, max(0, Int(person.tint * Double(tintsN - 1) + 0.5)))
+
             let shoulderY = top + headR * 2.22
             var body = Path()
             body.move(to: CGPoint(x: cx - w * 0.56, y: top + h * 1.3))
@@ -589,51 +675,36 @@ struct DJBoothStyle: LyricStyle {
                           control1: CGPoint(x: cx + w * 0.55, y: shoulderY + h * 0.02),
                           control2: CGPoint(x: cx + w * 0.56, y: top + h * 0.72))
             body.closeSubpath()
-            body.addEllipse(in: head)
+            body.addEllipse(in: CGRect(x: cx - headR * 0.96, y: top, width: headR * 1.92, height: headR * 2.22))
             if person.hat {
                 let cap = CGRect(x: cx - headR * 1.10, y: top - headR * 0.16, width: headR * 2.20, height: headR * 0.82)
                 body.addRoundedRect(in: cap, cornerSize: CGSize(width: headR * 0.7, height: headR * 0.7))
             }
-            ctx.fill(body, with: .color(bodyColor.color))
-            // Album-coloured rim light from the stage catches heads and shoulders on every hit.
-            ctx.stroke(body, with: .color(rimCol.alpha(rimA).color),
-                       style: StrokeStyle(lineWidth: max(0.7, h * 0.018), lineCap: .round, lineJoin: .round))
+            bodies[ti].addPath(body)
 
-            // Raised arms pocket smoothly between beats and stab upward on strong beats & drops.
-            if person.arms > 0 {
-                for ai in 0..<person.arms {
-                    let side: Double = person.arms == 2 ? (ai == 0 ? -1 : 1) : (person.armPhase > 3.14 ? -1 : 1)
-                    let shoulder = CGPoint(x: cx + side * w * 0.43, y: shoulderY + h * 0.04)
-                    let pump = 0.22 * grooveNod + 0.78 * personalBeat
-                    let reach = (0.14 + 0.38 * pump * (0.45 + 0.90 * max(beatTransient, hit))) * (0.72 + 0.28 * motion)
-                        + (person.arms == 2 ? 0.04 : 0)
-                    let handY = top - h * reach - (person.light ? h * 0.05 : 0) - jump * 0.14
-                    let wave = sin(beatPhase * 0.5 + person.armPhase + Double(ai) * 1.2)
-                        * w * 0.14 * person.armSway * (0.55 + 0.45 * drive) * motion
-                    let hand = CGPoint(x: cx + side * (w * 0.68 + wave), y: handY)
-                    let control = CGPoint(x: cx + side * (w * 0.66 + wave * 0.4), y: top + headR * 0.48)
-                    var arm = Path()
-                    arm.move(to: shoulder)
-                    arm.addQuadCurve(to: hand, control: control)
-                    let armW = max(2, h * 0.070)
-                    let armColor = bodyColor.mix(rimCol, 0.16 + 0.26 * hit * rowK + 0.10 * drive)
-                    ctx.stroke(arm, with: .color(armColor.color),
-                               style: StrokeStyle(lineWidth: armW, lineCap: .round, lineJoin: .round))
-                    ctx.fill(FX.circle(hand, armW * 0.76), with: .color(armColor.color))
-                    if person.light {
-                        // A phone torch or lighter held aloft, burning brighter on the beat.
-                        let r = max(1.4, h * 0.060)
-                        let flare = (0.66 + 0.34 * pump) * (0.78 + 0.72 * drive)
-                        let glowCol = tintCol.mix(pal.crowdLight, 0.40)
-                        ctx.fill(FX.circle(hand, r * (2.8 + 1.9 * pump * (0.45 + drive))),
-                                 with: .radialGradient(Gradient(colors: [glowCol.alpha(0.36 * flare).color, glowCol.alpha(0).color]),
-                                                       center: hand, startRadius: 0, endRadius: r * 4.2))
-                        ctx.fill(FX.circle(hand, r * (1 + 0.10 * drive)), with: .color(pal.white.alpha(0.96).color))
-                        ctx.fill(FX.circle(hand, r * 0.48), with: .color(tintCol.mix(pal.white, 0.50).color))
-                    }
+            // Raised arms rise a little on the beat and wave slowly.
+            guard person.arms > 0 else { continue }
+            let pump = 0.3 * nod + 0.7 * personal
+            for ai in 0..<person.arms {
+                let side: Double = person.arms == 2 ? (ai == 0 ? -1 : 1) : (person.armPhase > 3.14 ? -1 : 1)
+                let shoulder = CGPoint(x: cx + side * w * 0.43, y: shoulderY + h * 0.04)
+                let reach = (0.16 + 0.22 * pump * push) * (0.75 + 0.25 * motion) + (person.arms == 2 ? 0.03 : 0)
+                let handY = top - h * reach - (person.light ? h * 0.04 : 0)
+                let wave = sin(swayPhase * 2 + person.armPhase + Double(ai) * 1.2) * w * 0.10 * person.armSway * motion
+                let hand = CGPoint(x: cx + side * (w * 0.68 + wave), y: handY)
+                arms[ti].move(to: shoulder)
+                arms[ti].addQuadCurve(to: hand, control: CGPoint(x: cx + side * (w * 0.66 + wave * 0.4), y: top + headR * 0.48))
+                let hr = max(1.5, h * 0.050)
+                hands[ti].addEllipse(in: CGRect(x: hand.x - hr, y: hand.y - hr, width: hr * 2, height: hr * 2))
+                if person.light && ai == 0 {
+                    let r = max(1.2, h * 0.040)
+                    halo.addEllipse(in: CGRect(x: hand.x - r * 2.6, y: hand.y - r * 2.6, width: r * 5.2, height: r * 5.2))
+                    bulb.addEllipse(in: CGRect(x: hand.x - r * 1.45, y: hand.y - r * 1.45, width: r * 2.9, height: r * 2.9))
+                    bulbCore.addEllipse(in: CGRect(x: hand.x - r, y: hand.y - r, width: r * 2, height: r * 2))
                 }
             }
         }
+        flush(row)
     }
 
     private static func drawConfetti(_ ctx: inout GraphicsContext, _ p: Prepared, t: Double,
@@ -641,20 +712,19 @@ struct DJBoothStyle: LyricStyle {
         let pal = p.palette
         let cols = [pal.hot, pal.cyan, pal.warm]
         let H = p.height, W = p.width
-        ctx.drawLayer { layer in
-            layer.blendMode = .plusLighter
-            for bit in p.confetti {
-                let cycle = (bit.phase + t * bit.fall * (0.45 + 0.55 * motion)).truncatingRemainder(dividingBy: 1)
-                let y = cycle * (H + 30) - 15
-                guard y > screenRect.maxY + 6 else { continue }
-                let x = (bit.x + sin(t * 0.6 + bit.phaseSpin) * bit.drift * 2.2).truncatingRemainder(dividingBy: W)
-                let px = x < 0 ? x + W : x
-                let angle = bit.phaseSpin + t * bit.spin * motion
-                let s = bit.size
-                var rect = Path(CGRect(x: -s, y: -s * 0.42, width: s * 2, height: s * 0.84))
-                rect = rect.applying(CGAffineTransform(rotationAngle: angle).translatedBy(x: px, y: y))
-                layer.fill(rect, with: .color(cols[bit.color % 3].alpha(0.48 + 0.30 * abs(sin(angle * 1.3))).color))
-            }
+        var layer = ctx
+        layer.blendMode = .plusLighter
+        for bit in p.confetti {
+            let cycle = (bit.phase + t * bit.fall * (0.45 + 0.55 * motion)).truncatingRemainder(dividingBy: 1)
+            let y = cycle * (H + 30) - 15
+            guard y > screenRect.maxY + 6 else { continue }
+            let x = (bit.x + sin(t * 0.6 + bit.phaseSpin) * bit.drift * 2.2).truncatingRemainder(dividingBy: W)
+            let px = x < 0 ? x + W : x
+            let angle = bit.phaseSpin + t * bit.spin * motion
+            let s = bit.size
+            var rect = Path(CGRect(x: -s, y: -s * 0.42, width: s * 2, height: s * 0.84))
+            rect = rect.applying(CGAffineTransform(rotationAngle: angle).translatedBy(x: px, y: y))
+            layer.fill(rect, with: .color(cols[bit.color % 3].alpha(0.48 + 0.30 * abs(sin(angle * 1.3))).color))
         }
     }
 
@@ -1107,7 +1177,7 @@ struct DJBoothStyle: LyricStyle {
         }
 
         let bezel = max(3, 5 * max(u, 0.72))
-        let inner = screenRect.insetBy(dx: bezel, dy: bezel)
+        let inner = Self.screenInner(screenRect, u: u)
         let innerCorner = max(5, corner - bezel * 0.8)
         let innerPath = Path(roundedRect: inner, cornerRadius: innerCorner, style: .continuous)
         ctx.fill(innerPath, with: .linearGradient(Gradient(colors: [pal.screenTop.color, pal.screenBottom.color]),
@@ -1238,18 +1308,9 @@ struct DJBoothStyle: LyricStyle {
         }
 
         // Fine LED texture over the whole inner glass, kept very light so the words stay crisp.
-        var ledDots = Path()
-        let stepX = max(5, 7 * max(u, 0.65)), stepY = max(4, 5.5 * max(u, 0.65))
-        var ly = inner.minY + stepY * 0.5
-        while ly < inner.maxY {
-            var lx = inner.minX + stepX * 0.5
-            while lx < inner.maxX {
-                ledDots.addEllipse(in: CGRect(x: lx - 0.45, y: ly - 0.45, width: 0.9, height: 0.9))
-                lx += stepX
-            }
-            ly += stepY
+        if let led = p.ledPlate {
+            screenCtx.draw(Image(decorative: led, scale: 1), in: inner)
         }
-        screenCtx.fill(ledDots, with: .color(.black.opacity(0.16)))
         screenCtx.stroke(innerPath, with: .color(pal.white.alpha(0.10).color), lineWidth: max(0.6, 0.9 * u))
     }
 
@@ -1260,6 +1321,7 @@ struct DJBoothStyle: LyricStyle {
         let pal = p.palette
         let cx = p.width * 0.5
         let eAlpha = max(0, alpha)
+        let feather = max(4, fontSize * 0.20)
         for (wi, w) in line.words.enumerated() {
             guard let shape = layout.shape(line, wi) else { continue }
             let origin = layout.origin(line, w, cx: cx, cy: cy)
@@ -1270,16 +1332,31 @@ struct DJBoothStyle: LyricStyle {
             let litBase = current ? env.colors.highlight.mix(pal.white, 0.28) : env.colors.text
             let lit = litBase.alpha(eAlpha)
             let unlit = env.colors.secondary.alpha(0.48 * eAlpha)
-            let glowAmount: Double = age >= 0 ? exp(-age / 0.34) : 0
-            let glow: RGBA? = glowAmount > 0.035 && progress > 0
-                ? env.colors.highlight.mix(pal.white, 0.15).alpha((current ? 0.72 : 0.46) * glowAmount * eAlpha)
-                : nil
-            if progress > 0 {
-                FX.wipe(&ctx, path, x: origin.x, width: w.width, progress: progress, unlit: unlit, lit: lit,
-                        glow: glow, radius: progress < 1 || glow != nil ? fontSize * 0.42 : 0,
-                        feather: max(4, fontSize * 0.20))
-            } else {
+            // The sung word's glow: a soft disc of screen light behind it instead of a blurred layer.
+            let glowAmount: Double = age >= 0 && progress > 0 ? exp(-age / 0.34) : 0
+            if glowAmount > 0.035 {
+                let g = env.colors.highlight.mix(pal.white, 0.15)
+                let a = (current ? 0.30 : 0.18) * glowAmount * eAlpha
+                let c = CGPoint(x: origin.x + w.width / 2, y: origin.y)
+                let rx = w.width * 0.5 + fontSize * 0.55, ry = fontSize * 0.75
+                var glow = ctx
+                glow.blendMode = .plusLighter
+                glow.translateBy(x: c.x, y: c.y)
+                glow.scaleBy(x: rx, y: ry)
+                glow.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
+                          with: .radialGradient(Gradient(colors: [g.alpha(a).color, g.alpha(a * 0.4).color, g.alpha(0).color]),
+                                                center: .zero, startRadius: 0, endRadius: 1))
+            }
+            if progress <= 0 {
                 ctx.fill(path, with: .color(unlit.color))
+            } else if progress >= 1 {
+                ctx.fill(path, with: .color(lit.color))
+            } else {
+                // Karaoke wipe as a single gradient fill: lit up to the edge, a soft ramp, unlit after.
+                let edge = origin.x - feather + (w.width + feather * 2) * progress
+                ctx.fill(path, with: .linearGradient(Gradient(colors: [lit.color, unlit.color]),
+                                                     startPoint: CGPoint(x: edge - feather, y: 0),
+                                                     endPoint: CGPoint(x: edge + feather, y: 0)))
             }
         }
     }

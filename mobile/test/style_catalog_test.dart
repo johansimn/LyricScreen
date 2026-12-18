@@ -3,6 +3,12 @@ import 'package:lyricscreen_mobile/core/style_catalog.dart';
 
 void main() {
   group('Style catalog', () {
+    test('existing style and pin names migrate to Cereal', () {
+      expect(StyleID.fromName('kintsugi'), StyleID.cereal);
+      expect(StyleID.fromName('cereal'), StyleID.cereal);
+      expect(StyleID.fromName('unknown'), StyleID.visual);
+    });
+
     test('has all 40 styles in the same order as macOS', () {
       expect(StyleID.values, hasLength(40));
       expect(StyleID.values.map((s) => s.title).toList(), [
@@ -11,7 +17,7 @@ void main() {
         'Messages', 'Money', 'Map', 'Japan 3D', 'Notifications',
         'Aurora', 'Ink', 'Neon', 'Departures', 'Vinyl', 'Stardust', 'Prism', 'Rain', 'Orbit', 'Scope',
         'Liquid Glass', 'Halo', 'Spatial',
-        'Construction', 'Cables', 'Hyperspace', 'Flame', 'Origami', 'Mosaic', 'DJ Booth', 'Darts', 'Slime', 'Kintsugi', 'Stained Glass',
+        'Construction', 'Cables', 'Hyperspace', 'Flame', 'Origami', 'Mosaic', 'DJ Booth', 'Darts', 'Slime', 'Cereal', 'Stained Glass',
       ]);
       expect(StyleID.values.map((s) => s.name).toSet(), hasLength(40));
     });

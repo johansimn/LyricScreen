@@ -131,7 +131,7 @@ class _DJBoothPainter extends CustomPainter {
     _drawSpeaker(canvas, Offset(w * 0.09, deskTop - h * 0.12), w * 0.14, h * 0.25, beat, k, hot, violet);
     _drawSpeaker(canvas, Offset(w * 0.91, deskTop - h * 0.12), w * 0.14, h * 0.25, beat, k, cyan, violet);
 
-    // Crowd: five dense rows behind the desk, plus a larger foreground row after the booth.
+    // Crowd: four rows behind the desk, plus a larger foreground row after the booth.
     final crowd = _crowdFor(w, h, quality, args.preview);
     _drawCrowd(canvas, crowd, size, beatPhase, hit, energy, motion, 0.0);
 
@@ -317,17 +317,18 @@ class _DJBoothPainter extends CustomPainter {
       math.pow(math.max(0.0, math.sin(beatPhase - 0.35)), 5.0).toDouble(),
     );
     final crowdBounce = (0.14 + 0.92 * beatTransient) * (0.65 + 0.55 * math.min(1.0, drive));
+    final sharedSway = math.sin(beatPhase * 0.5);
     for (final p in people) {
-      // Rows 0..4 fill the floor behind the booth; row 5 is the foreground silhouette row.
-      final isFront = p.row >= 5;
+      // Rows 0..3 fill the floor behind the booth; row 4 is the foreground silhouette row.
+      final isFront = p.row >= 4;
       if ((foreground > 0.5) != isFront) continue;
-      final personalBeat = math.pow(math.max(0.0, math.sin(beatPhase + p.phase * 0.65 - 0.30)), 5.0).toDouble();
-      final grooveNod = 0.5 + 0.5 * math.sin(beatPhase * 0.5 + p.phase * 1.4);
+      final personalBeat = beatTransient * (0.94 + p.phase * 0.15);
+      final grooveNod = 0.5 + 0.5 * sharedSway;
       final jump = motion *
           (grooveNod * 0.12 + personalBeat * 0.88 * (0.45 + 0.75 * math.max(hit, beatTransient))) *
           p.amp *
           crowdBounce;
-      final sway = motion * math.sin(beatPhase * 0.5 + p.phase * 1.4) * p.lean * (0.42 + 0.52 * math.min(1.0, drive));
+      final sway = motion * sharedSway * p.lean * (0.42 + 0.52 * math.min(1.0, drive));
       final sideStep = motion * math.sin(beatPhase * 0.5 + p.phase * 1.9) * p.width * 0.045 * math.min(drive, 1.0);
       final x = p.x + sway + sideStep;
       final baseY = p.baseY;
@@ -337,11 +338,11 @@ class _DJBoothPainter extends CustomPainter {
       final rowK = 0.50 + 0.50 * row / math.max(1, rows.length - 1);
       final tintCol = tints[((p.tint * (tints.length - 1)).round() + row) % tints.length];
       final rimColor = mixColor(tintCol, crowdLight, 0.28);
-      final tintMix = (0.34 + 0.26 * (1 - p.tint)) * (0.60 + 0.40 * rowK);
+      final tintMix = (0.10 + 0.08 * (1 - p.tint)) * (0.60 + 0.40 * rowK);
       final dark = mixColor(
         mixColor(rows[row], tintCol, tintMix),
         crowdLight,
-        0.05 * drive + 0.10 * hit * rowK,
+        0.02 * drive + 0.04 * hit * rowK,
       );
       final rim = withA(rimColor, (0.18 + 0.42 * hit + 0.28 * drive) * rowK);
       final armColor = mixColor(dark, rimColor, 0.16 + 0.26 * hit * rowK + 0.10 * drive);
@@ -350,7 +351,7 @@ class _DJBoothPainter extends CustomPainter {
         for (var arm = 0; arm < p.arms; arm++) {
           final side = p.arms == 2 ? (arm == 0 ? -1.0 : 1.0) : (p.armPhase > 3.14 ? 1.0 : -1.0);
           final shoulder = Offset(x + side * bodyW * 0.43, headY + p.height * 0.19);
-          final pump = 0.22 * grooveNod + 0.78 * personalBeat;
+          final pump = 0.35 * grooveNod + 0.35 * personalBeat;
           final reach = p.height *
               ((0.14 + 0.38 * pump * (0.45 + 0.90 * math.max(beatTransient, hit))) * (0.72 + 0.28 * motion) +
                   (p.arms == 2 ? 0.04 : 0));
@@ -407,7 +408,6 @@ class _DJBoothPainter extends CustomPainter {
         ..quadraticBezierTo(x, headY + p.height * 0.06, x + bodyW * 0.30, headY + p.height * 0.17)
         ..quadraticBezierTo(x + bodyW * 0.50, headY + p.height * 0.26, x + bodyW * 0.46, baseY)
         ..close();
-      canvas.drawPath(torso, Paint()..color = dark);
       canvas.drawPath(
         torso,
         Paint()
@@ -415,10 +415,10 @@ class _DJBoothPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = math.max(1.2, p.height * 0.020),
       );
+      canvas.drawPath(torso, Paint()..color = dark);
       // Head and optional hat.
       final headR = p.height * 0.145;
       final headCenter = Offset(x + math.sin(beatPhase * 0.5 + p.phase) * headR * 0.10, headY);
-      canvas.drawCircle(headCenter, headR, Paint()..color = dark);
       canvas.drawArc(
         Rect.fromCircle(center: headCenter, radius: headR),
         -math.pi * 0.95,
@@ -429,6 +429,7 @@ class _DJBoothPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = math.max(1.2, headR * 0.20),
       );
+      canvas.drawCircle(headCenter, headR, Paint()..color = dark);
       if (p.hat) {
         canvas.drawOval(
           Rect.fromCenter(center: Offset(headCenter.dx, headY - headR * 0.55), width: headR * 2.4, height: headR * 0.55),
@@ -1041,11 +1042,11 @@ List<_CrowdPerson> _crowdFromCache(double w, double h, double quality, bool prev
 List<_CrowdPerson> _buildCrowdList(double w, double h, double quality, bool preview) {
   const seed = 1337;
   final rows = <_CrowdPerson>[];
-  const divis = [36.0, 41.0, 47.0, 53.0, 60.0, 67.0];
-  const baseRows = [0.48, 0.54, 0.60, 0.67, 0.75, 0.86];
-  const heightRows = [0.215, 0.235, 0.255, 0.275, 0.295, 0.315];
+  const divis = [44.0, 50.0, 57.0, 64.0, 74.0];
+  const baseRows = [0.50, 0.57, 0.64, 0.73, 0.86];
+  const heightRows = [0.215, 0.24, 0.265, 0.29, 0.315];
   const previewCap = 114;
-  for (var row = 0; row < 6; row++) {
+  for (var row = 0; row < divis.length; row++) {
     final divisor = math.max(20.0, divis[row] * math.max(math.min(w / 1512, h / 560), 0.55));
     final n = math.max(5, (w / divisor * quality * 0.95).round());
     for (var i = 0; i < n; i++) {
@@ -1061,9 +1062,9 @@ List<_CrowdPerson> _buildCrowdList(double w, double h, double quality, bool prev
         height: height,
         width: height * (0.42 + 0.10 * hashUnit(i, row, 7, seed)),
         phase: (hashUnit(i, row, 8, seed) - 0.5) * 0.68,
-        amp: height * (0.14 + 0.11 * hashUnit(i, row, 9, seed)),
-        lean: height * (0.04 + 0.075 * hashUnit(i, row, 15, seed)),
-        arms: hashUnit(i, row, 10, seed) < 0.86 ? (hashUnit(i, row, 11, seed) < 0.66 ? 2 : 1) : 0,
+        amp: height * (0.04 + 0.035 * hashUnit(i, row, 9, seed)),
+        lean: height * (0.02 + 0.025 * hashUnit(i, row, 15, seed)),
+        arms: hashUnit(i, row, 10, seed) < 0.30 ? (hashUnit(i, row, 11, seed) < 0.66 ? 2 : 1) : 0,
         armPhase: hashUnit(i, row, 12, seed) * math.pi * 2,
         armSway: 0.55 + 0.80 * hashUnit(i, row, 16, seed),
         row: row,

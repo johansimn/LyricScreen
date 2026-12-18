@@ -30,7 +30,7 @@ enum PreparedStage: Sendable {
     case djBooth(DJBoothStyle.Prepared)
     case darts(DartsStyle.Prepared)
     case slime(SlimeStyle.Prepared)
-    case kintsugi(KintsugiStyle.Prepared)
+    case cereal(CerealStyle.Prepared)
     case stainedGlass(StainedGlassStyle.Prepared)
     case liveCaptions(LiveCaptions)
     case empty
@@ -65,7 +65,7 @@ enum PreparedStage: Sendable {
         case .djBooth: return .djBooth(DJBoothStyle().prepare(tl, env: env))
         case .darts: return .darts(DartsStyle().prepare(tl, env: env))
         case .slime: return .slime(SlimeStyle().prepare(tl, env: env))
-        case .kintsugi: return .kintsugi(KintsugiStyle().prepare(tl, env: env))
+        case .cereal: return .cereal(CerealStyle().prepare(tl, env: env))
         case .stainedGlass: return .stainedGlass(StainedGlassStyle().prepare(tl, env: env))
         }
     }
@@ -108,7 +108,7 @@ enum PreparedStage: Sendable {
         case .djBooth(let p): return DJBoothStyle().demand(p, at: t, env: env)
         case .darts(let p): return DartsStyle().demand(p, at: t, env: env)
         case .slime(let p): return SlimeStyle().demand(p, at: t, env: env)
-        case .kintsugi(let p): return KintsugiStyle().demand(p, at: t, env: env)
+        case .cereal(let p): return CerealStyle().demand(p, at: t, env: env)
         case .stainedGlass(let p): return StainedGlassStyle().demand(p, at: t, env: env)
         case .liveCaptions: return .idle(until: nil)
         case .empty: return .idle(until: nil)
@@ -447,7 +447,7 @@ struct StageFrame: View {
         case .djBooth(let p): DJBoothStyle().view(p, at: t, env: env)
         case .darts(let p): DartsStyle().view(p, at: t, env: env)
         case .slime(let p): SlimeStyle().view(p, at: t, env: env)
-        case .kintsugi(let p): KintsugiStyle().view(p, at: t, env: env)
+        case .cereal(let p): CerealStyle().view(p, at: t, env: env)
         case .stainedGlass(let p): StainedGlassStyle().view(p, at: t, env: env)
         case .liveCaptions(let captions): LiveCaptionClockView(captions: captions, env: env)
         case .empty: Color.clear

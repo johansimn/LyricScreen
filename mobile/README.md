@@ -16,16 +16,15 @@ connection.
 - **All 40 styles** in the same order, families, titles, descriptions and signature backdrops as
   the Mac version: Kinetic Type, Motion Scenes, Phone Screens, Visualizers and Showpieces, with a
   filterable gallery and live previews. The eleven Showpieces are Construction, Cables, Hyperspace,
-  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass; Constellation, Web,
+  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Cereal and Stained Glass; Constellation, Web,
   Departures, Stardust, Ink, Aurora and Orbit also use dedicated upper-tier renderers.
-- **Cables, DJ Booth, Darts, Slime, Kintsugi and Stained Glass** match the Mac Showpieces: Cables
-  stacks dense industrial cable strata that bow and part into negative-space cutouts shaped directly
-  into the glowing words; DJ Booth puts the lyrics on a backlit booth screen above a live DJ, decks,
-  speakers, lasers and a big album-coloured jumping crowd; Darts throws word darts onto an angled
-  board with every line's final word hitting the bullseye; Slime spawns and melts gooey typography out
-  of organic slime splotches; Kintsugi welds vertically fractured serif porcelain shards inlaid with
-  molten gold fissures; Stained Glass shines focused cathedral sunbeams across faceted mosaic jewel
-  letters.
+- **Showpieces.** In Slime, each drop lands before the word rises from the puddle.
+  In Cereal, words float up through milk and a spoon clears the line.
+  Stained Glass assembles words from shards and breaks them apart at the end of each line.
+  The Flutter version clips pieces of text and paints a milk surface. The Mac version uses
+  glyph outlines and a full bowl. DJ Booth uses five rows of silhouettes with a gentle sway.
+- **Constellation and Departures.** Each word lights up at the tip of a star trail.
+  The split-flap board keeps SNA, LAX, NRT and COK visible, hiding columns as space runs out.
 - **Performance and updates.** Frame-rate presets from 30 fps to 480 fps or Infinite, resolution
   presets from 360p to 8K, and a built-in GitHub updater.
 - **LRCLIB search.** Search by song or artist, see word/line/text timing badges, and tap a result to
@@ -100,7 +99,7 @@ flutter build linux --release        # Linux (run on Linux with GTK 3 dev packag
 - `test/playback_clock_test.dart` — jitter, drift confirmation, slewing, seeks and frame guard.
 - `test/style_catalog_test.dart` — all 40 styles, five families, blurbs and backdrops.
 - `test/effects/` — dedicated widget tests for the effects: Construction, Cables, Hyperspace,
-  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi, Stained Glass, Constellation, Web,
+  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Cereal, Stained Glass, Constellation, Web,
   Departures, Stardust, Ink, Aurora and Orbit.
 - `test/widget_test.dart` — live stage, style gallery, settings, quality persistence, search flow,
   error/retry, all 40 styles render, and settings persistence.
