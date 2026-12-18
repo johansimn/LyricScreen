@@ -20,7 +20,9 @@ https://github.com/user-attachments/assets/1b16d001-c868-4e9b-9bf3-c13207ad13bb
 
 Every family has its own clip further down, in [The 40 styles](#the-40-styles). Here are all 40 at a glance:
 
-![All 40 LyricScreen styles, each a real capture from the app](docs/media/real/lyricscreen-40-styles-wall.jpg)
+[![All 40 LyricScreen styles, each a real capture from the app](docs/media/real/lyricscreen-40-styles-wall.jpg)](../../releases/download/v1.1.30/LyricScreen-App-40-Styles.mp4)
+
+▶ **[All 40 styles at full resolution](../../releases/download/v1.1.30/LyricScreen-App-40-Styles.mp4)** (MP4, 3600 × 2080, 60 fps, 2 min, 235 MB) · 🖼 **[Every style as a full-resolution still](../../releases/download/v1.1.30/LyricScreen-Real-Stills.zip)** (ZIP, 90 MB)
 
 ## Download
 
@@ -68,7 +70,7 @@ All four are on the [latest release](../../releases/latest). GitHub Actions buil
 
 ## The 40 styles
 
-Each clip and picture below is the style's live preview, recorded from the app window. The clips play each style for about two seconds.
+Each clip and picture below is the style's live preview, recorded from the app window. The clips play each style for about two seconds; the [full-resolution clip](../../releases/download/v1.1.30/LyricScreen-App-40-Styles.mp4) has all 40 at 3600 × 2080.
 
 ### Kinetic Type
 
