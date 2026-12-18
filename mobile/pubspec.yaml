@@ -70,6 +70,12 @@ flutter:
   shaders:
     - shaders/slime.frag
 
+  # Japan Map: OpenStreetMap data (ODbL) and GSI Japan elevation for the Osaka walk.
+  # District-data-NOTICE.txt carries the attribution and license terms.
+  assets:
+    - assets/district/District-osaka.json
+    - assets/district/District-data-NOTICE.txt
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

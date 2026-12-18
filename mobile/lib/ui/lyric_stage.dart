@@ -36,6 +36,7 @@ import 'styles/typeset_style.dart';
 import 'styles/visual_style.dart';
 import 'styles/flame_style.dart';
 import 'styles/hyperspace_style.dart';
+import 'styles/japan_map_style.dart';
 import 'styles/map_style.dart';
 import 'styles/messages_style.dart';
 import 'styles/money_style.dart';
@@ -175,14 +176,7 @@ class LyricStage extends StatelessWidget {
       StyleID.notifications => MacStyleStage<NotificationsPrepared>(style: const NotificationsStyle(), args: effectArgs),
       StyleID.money => MacStyleStage<MoneyPrepared>(style: const MoneyStyle(), args: effectArgs),
       StyleID.map => MacStyleStage<MapPrepared>(style: const MapStyle(), args: effectArgs),
-      StyleID.japanMap => _mapBody(
-          wordWidgets: wordWidgets,
-          line: line,
-          typography: typography,
-          colors: colors,
-          canvas: canvas,
-          japan: style == StyleID.japanMap,
-        ),
+      StyleID.japanMap => MacStyleStage<JapanMapPrepared>(style: const JapanMapStyle(), args: effectArgs),
       StyleID.aurora => MacStyleStage<EffectLayout>(style: const AuroraStyle(), args: effectArgs),
       StyleID.ink => MacStyleStage<EffectLayout>(style: const InkStyle(), args: effectArgs),
       StyleID.neon => MacStyleStage<EffectLayout>(style: const NeonStyle(), args: effectArgs),
@@ -264,16 +258,6 @@ class LyricStage extends StatelessWidget {
     );
   }
 
-  Widget _wordsWrap(List<Widget> words, {double spacing = 8, double runSpacing = 4, WrapAlignment wrapAlignment = WrapAlignment.center}) {
-    return Wrap(
-      spacing: spacing,
-      runSpacing: runSpacing,
-      alignment: wrapAlignment,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: words,
-    );
-  }
-
   // MARK: Kinetic Type
 
   // MARK: Motion Scenes
@@ -285,76 +269,6 @@ class LyricStage extends StatelessWidget {
     if (album == null) return inverted ? light : dark;
     if (inverted) return Color.lerp(light, album.light.color, 0.32)!;
     return Color.lerp(dark, album.surface.color, 0.71)!;
-  }
-
-  // MARK: Phone Screens
-
-  Widget _mapBody({
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required _Typography typography,
-    required LyricColors colors,
-    required Size canvas,
-    required bool japan,
-  }) {
-    final accent = japan ? const Color(0xFF235071) : colors.highlight.color;
-    return SizedBox(
-      width: math.min(canvas.width * 0.92, 700),
-      height: math.max(150, math.min(canvas.height * 0.7, 380)),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            CustomPaint(painter: _MapPainter(accent: accent, japan: japan, t: time)),
-            if (japan)
-              Center(
-                child: Transform(
-                  alignment: Alignment.center,
-                  transform: Matrix4.identity()
-                    ..setEntry(3, 2, 0.0012)
-                    ..rotateX(1.02)
-                    ..rotateZ(-0.22),
-                  child: SizedBox(
-                    width: 210,
-                    height: 210,
-                    child: CustomPaint(painter: _CityGridPainter(color: accent)),
-                  ),
-                ),
-              ),
-            Positioned(
-              left: 12,
-              right: 12,
-              bottom: 12,
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xE60B0F16),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: accent.withValues(alpha: 0.4)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.navigation, color: accent, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(child: _wordsWrap(wordWidgets, wrapAlignment: WrapAlignment.start, spacing: 4)),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              left: 12,
-              top: 12,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: BoxDecoration(color: const Color(0xAA0B0F16), borderRadius: BorderRadius.circular(20)),
-                child: Text(japan ? 'OSAKA · 3D' : 'NIGHT ROUTE', style: typography.textStyle(color: accent, size: 10, weight: FontWeight.w700).copyWith(letterSpacing: 1.2)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   // MARK: Visualizers
@@ -445,62 +359,3 @@ class _Typography {
         shadows: shadows,
       );
 }
-
-// MARK: Painters
-
-class _MapPainter extends CustomPainter {
-  _MapPainter({required this.accent, required this.japan, required this.t});
-  final Color accent;
-  final bool japan;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = japan ? const Color(0xFF0B1119) : const Color(0xFF0B0C10));
-    final grid = Paint()
-      ..color = accent.withValues(alpha: 0.16)
-      ..strokeWidth = 1;
-    for (double x = 0; x < size.width; x += 34) {
-      canvas.drawLine(Offset(x, 0), Offset(x + 18, size.height), grid);
-    }
-    for (double y = 0; y < size.height; y += 30) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y - 10), grid);
-    }
-    final route = Path()..moveTo(size.width * 0.14, size.height * 0.78);
-    route.cubicTo(size.width * 0.36, size.height * 0.2, size.width * 0.58, size.height * 0.75, size.width * 0.86, size.height * 0.24);
-    canvas.drawPath(
-      route,
-      Paint()
-        ..color = accent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round
-        ..maskFilter = const MaskFilter.blur(BlurStyle.solid, 1.2),
-    );
-    canvas.drawCircle(Offset(size.width * 0.86, size.height * 0.24), 5, Paint()..color = accent);
-  }
-
-  @override
-  bool shouldRepaint(_MapPainter oldDelegate) => oldDelegate.t != t;
-}
-
-class _CityGridPainter extends CustomPainter {
-  _CityGridPainter({required this.color});
-  final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color.withValues(alpha: 0.55)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    canvas.drawRect(Offset.zero & size, paint);
-    for (var i = 1; i < 7; i++) {
-      final d = size.width / 7 * i;
-      canvas.drawLine(Offset(d, 0), Offset(d, size.height), paint..color = color.withValues(alpha: 0.28));
-      canvas.drawLine(Offset(0, d), Offset(size.width, d), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_CityGridPainter oldDelegate) => oldDelegate.color != color;
-}
-
