@@ -348,7 +348,7 @@ class AuroraStyle extends FxStyle {
       double detail) {
     final W = p.W, u = p.unit;
     final y0 = top + sky * c.hem;
-    final H0 = sky * c.height;
+    final h0 = sky * c.height;
     final ds = math.max(c.spacing * u / math.max(detail, 0.5), 1.1);
     final seed = p.seed + c.salt * 0x9E3779B9;
     const modes = [(0.042, 0.62, 0.012), (0.0115, 0.24, -0.03), (0.0017, 0.09, 0.055)];
@@ -383,9 +383,9 @@ class AuroraStyle extends FxStyle {
       final env = 0.18 + 0.82 * patch;
       final bright = env * (0.45 + 0.85 * flick * flick) * (1 + 1.65 * swell + 0.78 * beatEnergy * (0.55 + 0.65 * beatWave));
       final persp = (1 + 1.6 * (y0 - yh) / sky).clamp(0.6, 1.5);
-      final h = H0 * (0.42 + 0.78 * r2) * persp * (0.75 + 0.25 * env) * (1 + 0.38 * swell + 0.42 * beatEnergy * (0.55 + 0.65 * beatWave));
+      final h = h0 * (0.42 + 0.78 * r2) * persp * (0.75 + 0.25 * env) * (1 + 0.38 * swell + 0.42 * beatEnergy * (0.55 + 0.65 * beatWave));
       final w = (1.6 + 5.5 * r3 * r3) * u * math.min(bright, 2.2) * (1 + 0.35 * math.min(beatEnergy, 1.5));
-      final hb = H0 * persp * (0.35 + 0.65 * env) * (1 + 0.3 * swell + 0.22 * beatEnergy);
+      final hb = h0 * persp * (0.35 + 0.65 * env) * (1 + 0.3 * swell + 0.22 * beatEnergy);
       base.add(Offset(x, yh + 0.5 * u));
       const fr = [0.12, 0.38, 0.8];
       for (var k = 0; k < 3; k++) {
