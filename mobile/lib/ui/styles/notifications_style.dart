@@ -48,6 +48,9 @@ class NotificationsStyle extends MacStyle<NotificationsPrepared> {
   String get id => 'notifications';
 
   static const lead = 0.15, restIn = 0.4, restOutA = 0.1, restOutB = 0.2;
+
+  /// Spring settle time of an arrival.
+  static const arrive = 0.55;
   static const _accentA = RGBA(0.55, 0.24, 0.95), _accentB = RGBA(0.95, 0.29, 0.56), _accentC = RGBA(0.98, 0.56, 0.23);
   static const _cardFill = RGBA(0.10, 0.08, 0.14, 0.84);
   static const _dim = Color.fromRGBO(255, 255, 255, 0.42);
@@ -111,6 +114,44 @@ class NotificationsStyle extends MacStyle<NotificationsPrepared> {
     final depth = math.min(rank - 1, 3).toDouble();
     final s = 1 - 0.05 * depth;
     return _Slot(second + h * (1 - s) + depth * 8 * p.unit, h, s, rank == 2 ? 0.6 : (rank == 3 ? 0.35 : 0), 0);
+  }
+
+  @override
+  FrameDemand demand(NotificationsPrepared p, double t, MacEnv env) {
+    final newest = _lastIndexWhere(p.starts, (s) => s <= t);
+    // A card dropping in and the stack sliding under it: full rate.
+    if (newest >= 0 && t - p.starts[newest] < arrive) return const FrameAnimating(120);
+    // A rest fading in or out.
+    for (final (from, to) in p.rests) {
+      if (from.isFinite && t >= from && t < from + restIn) return const FrameAnimating(60);
+      if (t >= to - restOutA && t < to + restOutB) return const FrameAnimating(60);
+    }
+    if (p.rests.any((r) => t >= r.$1 && t < r.$2)) return FrameAnimating(env.reduceMotion ? 10 : 24);
+    if (newest >= 0) {
+      final line = p.cards[newest].line;
+      // While words are being sung the karaoke wipe moves.
+      if (t < (line.words.isEmpty ? line.start : line.words.last.end) + 0.6) return const FrameAnimating(60);
+    }
+    double? next;
+    for (final s in p.starts) {
+      if (s > t) {
+        next = s;
+        break;
+      }
+    }
+    for (final (from, to) in p.rests) {
+      for (final x in [from, to - restOutA]) {
+        if (x > t && (next == null || x < next)) next = x;
+      }
+    }
+    return FrameIdle(next);
+  }
+
+  static int _lastIndexWhere(List<double> a, bool Function(double) test) {
+    for (var i = a.length - 1; i >= 0; i--) {
+      if (test(a[i])) return i;
+    }
+    return -1;
   }
 
   @override

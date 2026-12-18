@@ -272,3 +272,63 @@ class PhonePara {
     return Offset(w.x + w.w / 2, (w.row + 0.5) * lineHeight);
   }
 }
+
+/// `PhoneKit.Schedule`: busy windows of a song (from, to, fps), flattened once in prepare(): at
+/// any t the stage either animates at the highest rate any window asks for, or sleeps until the
+/// next window opens.
+class PhoneSchedule {
+  factory PhoneSchedule(List<(double, double, double)> windows) {
+    final events = <(double, int, double)>[];
+    for (final (a, b, f) in windows) {
+      if (b > a) {
+        events.add((a, 1, f));
+        events.add((b, -1, f));
+      }
+    }
+    events.sort((x, y) => x.$1.compareTo(y.$1));
+    final active = <double, int>{};
+    final s = <double>[], e = <double>[], r = <double>[];
+    var i = 0;
+    while (i < events.length) {
+      final time = events[i].$1;
+      while (i < events.length && events[i].$1 == time) {
+        active[events[i].$3] = (active[events[i].$3] ?? 0) + events[i].$2;
+        i++;
+      }
+      if (i >= events.length) break;
+      final next = events[i].$1;
+      double? rate;
+      for (final MapEntry(:key, :value) in active.entries) {
+        if (value > 0 && (rate == null || key > rate)) rate = key;
+      }
+      if (rate != null) {
+        if (e.isNotEmpty && e.last == time && r.last == rate) {
+          e[e.length - 1] = next;
+        } else {
+          s.add(time);
+          e.add(next);
+          r.add(rate);
+        }
+      }
+    }
+    return PhoneSchedule._(s, e, r);
+  }
+  PhoneSchedule._(this.starts, this.ends, this.fps);
+
+  final List<double> starts, ends, fps;
+
+  FrameDemand demand(double t) {
+    var lo = 0, hi = starts.length;
+    while (lo < hi) {
+      final m = (lo + hi) >> 1;
+      if (starts[m] <= t) {
+        lo = m + 1;
+      } else {
+        hi = m;
+      }
+    }
+    final i = lo - 1;
+    if (i >= 0 && t < ends[i]) return FrameAnimating(fps[i]);
+    return FrameIdle(lo < starts.length ? starts[lo] : null);
+  }
+}

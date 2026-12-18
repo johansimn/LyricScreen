@@ -202,8 +202,50 @@ class BranchesStyle extends MacStyle<BranchesPrepared> {
       fadeOut = math.max(math.min(fadeOut, tl.duration - fadeLength), lastEnd);
       fadeLength = math.min(fadeLength, math.max(tl.duration - fadeOut, 0.3));
     }
+    // When something moves (for demand()).
+    final spans = <BranchesSpan>[];
+    for (final b in branches) {
+      spans.add(BranchesSpan(b.born - 0.3, b.curlTo + 0.2, 60, false));
+      for (final nd in b.nodes) {
+        spans.add(BranchesSpan(nd.litUntil, nd.litUntil + 0.65, 60, false));
+      }
+    }
+    for (final r in rests) {
+      spans.add(BranchesSpan(r.from, r.to, 30, true));
+    }
+    for (final tm in camT) {
+      spans.add(BranchesSpan(tm, tm + camDur, 60, false));
+    }
+    spans.add(BranchesSpan(fadeOut, fadeOut + fadeLength, 60, false));
+    spans.add(BranchesSpan(0, introFade, 60, false));
+    spans.sort((a, b) => a.from.compareTo(b.from));
     final camera = SettledSteps(times: camT, values: camV, initial: camV.isEmpty ? 0 : camV.first, duration: camDur);
-    return BranchesPrepared(branches, rests, camera, font, fs, metrics.descent, fadeOut, fadeLength);
+    return BranchesPrepared(branches, rests, camera, font, fs, metrics.descent, spans, fadeOut, fadeLength);
+  }
+
+  @override
+  FrameDemand demand(BranchesPrepared p, double t, MacEnv env) {
+    var fps = 0.0;
+    double? next;
+    for (final s in p.spans) {
+      if (s.breathing && env.reduceMotion) {
+        // Without breathing only the fades move.
+        for (final (a, b) in [(s.from, s.from + 0.6), (s.to - 0.6, s.to)]) {
+          if (t >= a && t < b) {
+            fps = math.max(fps, 60);
+          } else if (a > t) {
+            next = math.min(next ?? a, a);
+          }
+        }
+        continue;
+      }
+      if (t >= s.from && t < s.to) {
+        fps = math.max(fps, s.fps);
+      } else if (s.from > t) {
+        next = math.min(next ?? s.from, s.from);
+      }
+    }
+    return fps > 0 ? FrameAnimating(fps) : FrameIdle(next);
   }
 
   static double segmentIntegral(double a, double b, double d, double u, bool first) {
@@ -441,11 +483,22 @@ class _Rest {
   final double from, to, x, y;
 }
 
+/// When something moves (`BranchesStyle.Span`): breathing spans are the rests' dots.
+class BranchesSpan {
+  const BranchesSpan(this.from, this.to, this.fps, this.breathing);
+  final double from, to, fps;
+  final bool breathing;
+}
+
 class BranchesPrepared {
-  BranchesPrepared(this.branches, this.rests, this.camera, this.font, this.fontSize, this.descent, this.fadeOut, this.fadeLength);
+  BranchesPrepared(this.branches, this.rests, this.camera, this.font, this.fontSize, this.descent, this.spans, this.fadeOut, this.fadeLength);
   final List<_Branch> branches;
   final List<_Rest> rests;
   final SettledSteps camera;
   final MacFont font;
-  final double fontSize, descent, fadeOut, fadeLength;
+  final double fontSize, descent;
+
+  /// Sorted by start.
+  final List<BranchesSpan> spans;
+  final double fadeOut, fadeLength;
 }

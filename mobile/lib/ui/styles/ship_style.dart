@@ -83,6 +83,22 @@ class ShipStyle extends MacStyle<ShipPrepared> {
       fadeOut = math.max(math.min(fadeOut, tl.duration - fadeLength), lastEnd);
       fadeLength = math.min(fadeLength, math.max(tl.duration - fadeOut, 0.3));
     }
+    // Reduce motion: everything that still changes without the drift, for demand().
+    final calm = <(double, double)>[];
+    for (final w in words) {
+      calm.add((w.start - 0.45, w.start + 0.6)); // focus pan, flight, fade-in, landing
+      calm.add((w.end, w.end + 0.9)); // afterglow
+      calm.add((w.recede, w.recede + 1.4)); // recede to secondary
+    }
+    for (final l in tl.lines) {
+      calm.add((l.start - 0.45, l.start + 0.75)); // dolly bump
+    }
+    for (final r in rests) {
+      calm.add((r.from, r.from + 0.5));
+      calm.add((r.to - 0.35, r.to));
+    }
+    calm.add((fadeOut, fadeOut + fadeLength));
+    calm.sort((a, b) => a.$1.compareTo(b.$1));
     return ShipPrepared(
       words: words,
       rowFirstWord: rowFirst,
@@ -97,7 +113,30 @@ class ShipStyle extends MacStyle<ShipPrepared> {
       rests: rests,
       fadeOut: fadeOut,
       fadeLength: fadeLength,
+      calm: calm,
     );
+  }
+
+  @override
+  FrameDemand demand(ShipPrepared p, double t, MacEnv env) {
+    if (p.words.isEmpty || t >= p.fadeOut + p.fadeLength) return const FrameIdle(null);
+    // Landing words move fast. flightStarts is sorted: the word in the air is the last launched.
+    final k = lowerBound(p.flightStarts, t + 1e-9) - 1;
+    if (k >= 0 && t < p.words[k].start + 0.6) return const FrameAnimating(120);
+    if (t >= p.fadeOut) return const FrameAnimating(60);
+    if (env.reduceMotion) {
+      // No drift and no breathing: sleep between changes.
+      double? next;
+      for (final (from, to) in p.calm) {
+        if (from > t) {
+          next = from;
+          break;
+        }
+        if (t < to) return const FrameAnimating(60);
+      }
+      return FrameIdle(next);
+    }
+    return const FrameAnimating(60); // drift is slow; 60 is plenty
   }
 
   static ShipCamera camera(ShipPrepared p, double t, MacEnv env, Size size) {
@@ -229,6 +268,7 @@ class ShipPrepared {
     required this.rests,
     required this.fadeOut,
     required this.fadeLength,
+    required this.calm,
   });
 
   final List<ShipWord> words;
@@ -244,6 +284,9 @@ class ShipPrepared {
   final List<ShipRest> rests;
   final double fadeOut;
   final double fadeLength;
+
+  /// Spans in which something changes without the drift (Reduce Motion's demand), sorted by start.
+  final List<(double, double)> calm;
 }
 
 class ShipWord {

@@ -49,10 +49,13 @@ class _Web {
 }
 
 class WebPrepared {
-  WebPrepared(this.webs, this.font, this.fontSize, this.silk, this.motes, this.hazeKey);
+  WebPrepared(this.webs, this.font, this.fontSize, this.eventTimes, this.silk, this.motes, this.hazeKey);
   final List<_Web> webs;
   final MacFont font;
   final double fontSize;
+
+  /// Every strand/rung/label start, sorted (for demand).
+  final List<double> eventTimes;
   late final List<double> starts = [for (final w in webs) w.enter];
   final List<Path> silk;
   final List<_Dot> motes;
@@ -107,6 +110,7 @@ class WebStyle extends MacStyle<WebPrepared> {
     final font = MacFont.lyric(env.font, size);
     final W = env.W, H = env.H;
     final webs = <_Web>[];
+    final events = <double>[];
     for (var li = 0; li < tl.lines.length; li++) {
       final line = tl.lines[li];
       final rng = SeededRandom(env.seed, li + 1);
@@ -130,7 +134,9 @@ class WebStyle extends MacStyle<WebPrepared> {
         final ringCount = math.max(5, ((immersive ? 13 : 8) * detail).floor());
         final rungs = [for (var m = 0; m < ringCount; m++) 0.26 + 0.66 * m / math.max(ringCount - 1, 1) + rng.range(-0.025, 0.025)];
         spokes.add(_Spoke(angle, length, appear, wordAt[j], rungs));
+        events.add(appear);
       }
+      events.addAll([for (final w in line.words) w.end]); // glow decay after each word
       var exit = li + 1 < tl.lines.length ? tl.lines[li + 1].start - 0.5 : line.end + 4;
       final lastEnd = line.words.isNotEmpty ? line.words.last.end : line.start;
       if (li + 1 == tl.lines.length && tl.duration > lastEnd) exit = math.max(math.min(exit, tl.duration - exitTime), lastEnd);
@@ -157,6 +163,7 @@ class WebStyle extends MacStyle<WebPrepared> {
         }
       }
       webs.add(_Web(center, radius, spokes, line.words, widths, dew, enter, exit, rng.range(0, 6.28)));
+      events.add(exit);
     }
     final silk = [Path(), Path(), Path()];
     final rng = SeededRandom(env.seed, 0x53494C4B);
@@ -174,7 +181,7 @@ class WebStyle extends MacStyle<WebPrepared> {
       for (var i = 0; i < math.max(12, ((immersive ? 92 : 34) * detail).floor()); i++)
         _Dot(Offset(moteRng.range(0, W), moteRng.range(0, H)), moteRng.range(0.45, 1.7) * math.max(unit, 0.5), moteRng.range(0, 6.28), moteRng.unit())
     ];
-    return WebPrepared(webs, font, size, silk, motes, '');
+    return WebPrepared(webs, font, size, events..sort(), silk, motes, '');
   }
 
   static int _lastIndex(List<double> a, double t) {
@@ -188,6 +195,17 @@ class WebStyle extends MacStyle<WebPrepared> {
       }
     }
     return lo - 1;
+  }
+
+  @override
+  FrameDemand demand(WebPrepared p, double t, MacEnv env) {
+    // Fast while a strand, rung or label is in motion; 30 fps for the wind sway; sleep otherwise.
+    final busyWindow = math.max(shoot + 0.2 + 8 * rungStagger + rungDraw, 0.95);
+    final i = lowerBound(p.eventTimes, t - busyWindow);
+    if (i < p.eventTimes.length && p.eventTimes[i] <= t) return const FrameAnimating(120);
+    final visible = p.webs.any((w) => t >= w.enter && t < w.exit + exitTime);
+    if (visible && !env.reduceMotion) return const FrameAnimating(30);
+    return FrameIdle(i < p.eventTimes.length ? p.eventTimes[i] : null);
   }
 
   static double onset(MacWord w, double t) {

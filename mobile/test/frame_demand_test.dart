@@ -1,0 +1,271 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lyricscreen_mobile/core/album_colors.dart';
+import 'package:lyricscreen_mobile/core/demo_content.dart';
+import 'package:lyricscreen_mobile/core/settings.dart';
+import 'package:lyricscreen_mobile/ui/styles/branches_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/codestyle_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/fisheye_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/mac_kit.dart';
+import 'package:lyricscreen_mobile/ui/styles/map_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/messages_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/money_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/notifications_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/ship_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/typeset_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/visual_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/web_style.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The Mac's frame driver sleeps while a style says nothing moves (`FrameDemand.idle`), so the
+/// idle ranges a port gives `macDemandDue` must be the Mac's: a skipped frame has to look like the
+/// one on screen. Each style walks the demo song in display-frame steps. Inside every idle stretch
+/// each skipped frame is rendered and compared with the frame before it, so any motion the stage
+/// would freeze is found with its time.
+///
+/// Some motion is frozen on the Mac as well, because the Mac style's own demand sleeps through it
+/// (for example Reduce Motion skipping colour fades). A port that matches the Mac keeps that, so
+/// each style lists such motion as a [_Quirk] with the Mac's reason; anything else fails.
+///
+/// With Reduce Motion an animating style also skips frames to hold its own rate (30, 24, 10 fps
+/// on the Mac). Those frames change by design, so only idle stretches are compared.
+
+const _size = Size(360, 240);
+const _step = 1 / 60;
+const _from = -1.0; // song time never runs earlier (the Mac's windows start at -1 too)
+const _to = StyleSample.length + 2;
+
+/// Motion seen at song time t, in an idle stretch whose frame on screen is [shown], that the
+/// Mac's demand also sleeps through: the reason, or null.
+typedef _Quirk = String? Function(double shown, double t);
+
+/// One style in one environment: its picture and its demand at song time t.
+class _Probe {
+  _Probe(this.paint, this.demand, [this.quirk]);
+  final void Function(Canvas canvas, Size size, double t) paint;
+  final FrameDemand Function(double t) demand;
+  final _Quirk? quirk;
+}
+
+typedef _ProbeFor = _Probe Function(MacEnv env);
+
+_Probe _mac<P>(MacStyle<P> style, MacEnv env, [String? Function(P p, double shown, double t)? quirk]) {
+  final p = style.prepare(MacTimeline.of(StyleSample.lyrics, StyleSample.length), env);
+  return _Probe(
+    (c, size, t) => style.paint(c, size, p, t, env),
+    (t) => style.demand(p, t, env),
+    quirk == null ? null : (shown, t) => quirk(p, shown, t),
+  );
+}
+
+MacEnv _env({required bool reduceMotion, bool lowPower = false, bool fullScreen = false}) => MacEnv(
+      canvas: _size,
+      font: AppSettings.memory().font,
+      sizeScale: 1,
+      colors: AlbumColors.fallback().vibrant.lyrics,
+      album: null,
+      fullScreen: fullScreen,
+      reduceMotion: reduceMotion,
+      lowPower: lowPower,
+      seed: macStableHash('style-preview'),
+    );
+
+/// The demo song's words, for quirks tied to word timing.
+final _words = [for (final l in MacTimeline.of(StyleSample.lyrics, StyleSample.length).lines) ...l.words];
+
+/// Motion seen at frame t happened in (t - step, t]: does that overlap a span?
+bool _inAny(Iterable<(double, double)> spans, double t) => spans.any((s) => t > s.$1 && t - _step < s.$2);
+
+ui.Picture _record(_Probe probe, double t) {
+  final rec = ui.PictureRecorder();
+  final canvas = Canvas(rec, Offset.zero & _size);
+  canvas.clipRect(Offset.zero & _size);
+  probe.paint(canvas, _size, t);
+  return rec.endRecording();
+}
+
+Future<Uint8List> _pixels(WidgetTester tester, _Probe probe, double t) async {
+  final picture = _record(probe, t);
+  final bytes = await tester.runAsync(() async {
+    final image = await picture.toImage(_size.width.toInt(), _size.height.toInt());
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    return data!.buffer.asUint8List();
+  });
+  picture.dispose();
+  return bytes!;
+}
+
+/// FRAME_DEMAND_DUMP=dir writes both pictures of the first unexplained motion as PNGs.
+Future<void> _dump(WidgetTester tester, String name, _Probe probe, double a, double b) async {
+  final dir = Platform.environment['FRAME_DEMAND_DUMP'];
+  if (dir == null) return;
+  for (final t in [a, b]) {
+    final picture = _record(probe, t);
+    await tester.runAsync(() async {
+      final image = await picture.toImage(_size.width.toInt(), _size.height.toInt());
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      File('$dir/${name.replaceAll(' ', '_')}_${t.toStringAsFixed(4)}.png').writeAsBytesSync(png!.buffer.asUint8List());
+    });
+  }
+}
+
+/// Paints the whole song once and lets asynchronous caches (glyph samples, plates) settle, so a
+/// later frame never differs only because a cache filled in between.
+Future<void> _warm(WidgetTester tester, _Probe probe) async {
+  for (var pass = 0; pass < 3; pass++) {
+    for (var t = _from; t <= _to; t += 0.1) {
+      _record(probe, t).dispose();
+    }
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+  }
+}
+
+/// Motion inside an idle stretch that the Mac's demand does not sleep through.
+class _Miss {
+  _Miss(this.shown, this.until, this.at);
+  final double shown;
+  final double? until;
+  final double at; // the first frame of the stretch that moved
+  @override
+  String toString() => 'idle at ${shown.toStringAsFixed(3)} until ${until?.toStringAsFixed(3)}, moves at ${at.toStringAsFixed(3)}';
+}
+
+class _Walk {
+  int compared = 0;
+  final misses = <_Miss>[];
+  final quirks = <String, int>{};
+}
+
+Future<_Walk> _walk(WidgetTester tester, String name, _Probe probe, bool reduceMotion) async {
+  final steps = ((_to - _from) / _step).round();
+  final out = _Walk();
+  var last = _from;
+  Uint8List? previous;
+  for (var i = 1; i <= steps; i++) {
+    // Every time is computed the same way, so the frame before t is exactly the time shown.
+    final before = _from + (i - 1) * _step, t = _from + i * _step;
+    if (macDemandDue(probe.demand, reduceMotion, last, t)) {
+      last = t;
+      previous = null;
+      continue;
+    }
+    final d = probe.demand(last);
+    if (d is! FrameIdle) {
+      previous = null; // Reduce Motion holding the style's own rate
+      continue;
+    }
+    if (out.misses.isNotEmpty && out.misses.last.shown == last) continue; // one report per stretch
+    previous ??= await _pixels(tester, probe, before);
+    final now = await _pixels(tester, probe, t);
+    out.compared++;
+    if (!listEquals(previous, now)) {
+      final reason = probe.quirk?.call(last, t);
+      if (reason != null) {
+        out.quirks[reason] = (out.quirks[reason] ?? 0) + 1;
+      } else {
+        if (out.misses.isEmpty) await _dump(tester, name, probe, before, t);
+        out.misses.add(_Miss(last, d.until, t));
+      }
+    }
+    previous = now;
+  }
+  return out;
+}
+
+void main() {
+  final styles = <String, _ProbeFor>{
+    'Ship': (env) => _mac(const ShipStyle(), env),
+    'Fisheye': (env) => _mac(const FisheyeStyle(), env),
+    'Fisheye Visual': (env) => _mac(const FisheyeStyle(showIcons: true), env),
+    'Visual': (env) => _mac(const VisualStyle(), env),
+    'Codestyle': (env) => _mac(const CodestyleStyle(), env, (p, shown, t) => _codestyleQuirk(p, shown, t, env)),
+    'Codestyle Visual': (env) => _mac(const CodestyleStyle(symbols: true), env, (p, shown, t) => _codestyleQuirk(p, shown, t, env)),
+    'Branches': (env) => _mac(const BranchesStyle(), env),
+    'Web': (env) => _mac(const WebStyle(), env, (p, shown, t) => _webQuirk(p, t, env)),
+    'Typeset': (env) => _mac(const TypesetStyle(), env),
+    'Typeset Inverted': (env) => _mac(const TypesetStyle(inverted: true), env),
+    'Messages': (env) => _mac(const MessagesStyle(), env, (p, shown, t) => _messagesQuirk(t)),
+    'Notifications': (env) => _mac(const NotificationsStyle(), env),
+    'Money': (env) => _mac(const MoneyStyle(), env),
+    'Map': (env) => _mac(const MapStyle(), env, (p, shown, t) => _mapQuirk(p, t, env)),
+  };
+
+  for (final MapEntry(key: name, value: probeFor) in styles.entries) {
+    for (final rm in [false, true]) {
+      testWidgets('$name${rm ? ' with Reduce Motion' : ''}: frames skipped while idle look like the frame shown', (tester) async {
+        final probe = probeFor(_env(reduceMotion: rm));
+        await _warm(tester, probe);
+        final walk = await _walk(tester, name, probe, rm);
+        debugPrint('$name rm=$rm: ${walk.compared} idle frames compared; Mac quirks: ${walk.quirks}');
+        expect(walk.misses, isEmpty, reason: '$name${rm ? ' (Reduce Motion)' : ''} froze a moving picture:\n${walk.misses.join('\n')}');
+      });
+    }
+  }
+}
+
+// MARK: - Motion the Mac's demand sleeps through as well
+
+/// MessagesStyle grows a bubble around a new word from `start - wordLead - 0.12` (its textW/textH
+/// steps), but the word's 120 fps window opens at `start - wordLead`.
+String? _messagesQuirk(double t) {
+  const lead = MessagesStyle.wordLead;
+  return _inAny([for (final w in _words) (w.start - lead - 0.12, w.start - lead)], t)
+      ? 'a bubble starts growing 0.12 s before its word window'
+      : null;
+}
+
+/// WebStyle: the silk ribbons and motes drift whenever motion is on, but the demand only covers
+/// them while a web is up. With Reduce Motion (no 30 fps sway window) a web starts growing in at
+/// `enter`, before its first strand event, and the silk tails at the word knots keep swaying
+/// (`sin(t * 1.3 + k)` is not gated on motion).
+String? _webQuirk(WebPrepared p, double t, MacEnv env) {
+  if (!env.reduceMotion) return 'the silk and motes drift with no web up';
+  if (_inAny([for (final w in p.webs) (w.enter, w.enter + 0.5)], t)) return 'a web grows in before its first strand';
+  if (_inAny([for (final w in p.webs) (w.enter, w.exit + WebStyle.exitTime)], t)) return 'the knot tails sway under Reduce Motion';
+  return null;
+}
+
+/// MapStyle: the river's dashes drift (`dashPhase: -t`) whenever motion is on, though no window
+/// covers them; the camera's first move starts 2.2 s before the first word but its window opens
+/// 0.95 s before; the last stop's callout fades and its pin settles into a marker at the line's
+/// end, after its windows close.
+String? _mapQuirk(MapPrepared p, double t, MacEnv env) {
+  if (!env.reduceMotion) return 'the river drifts while idle';
+  final first = _words.first.start;
+  if (_inAny([(first - 2.2, first - 0.95)], t)) return 'the first camera move starts before its window';
+  final last = p.stops.isEmpty ? null : p.stops.last;
+  if (last != null && _inAny([(last.next - 0.4, last.next)], t)) return 'the last stop settles after its windows';
+  return null;
+}
+
+/// CodestyleEngine.demand under Reduce Motion: it drops the calm spans (colour fades, ghost dots)
+/// although the view still fades them; the highlight's hand-over fade at a word's cut only gets a
+/// window when motion is on, though `lit` fades it either way; so does a symbol chip, which
+/// still fades in over 0.08 s (Codestyle Visual); and the scroll and caret move in
+/// 1 ms glides that get no window (`cD > 0.001`), so a frame drawn inside one sleeps with the move
+/// unfinished.
+String? _codestyleQuirk(CodePrepared p, double shown, double t, MacEnv env) {
+  if (!env.reduceMotion) return null;
+  if (_inAny([for (var i = 0; i < p.calmStart.length; i++) (p.calmStart[i], p.calmEnd[i])], t)) {
+    return 'Reduce Motion sleeps through colour fades and ghost dots';
+  }
+  final cuts = [
+    for (final line in p.lines)
+      for (var k = 0; k < line.words.length; k++)
+        if (line.wordCut[k].isFinite && CodestyleStyle.litBase(line.words[k], line.wordCut[k]) > 0.02)
+          (line.wordCut[k], line.wordCut[k] + CodestyleStyle.cutFade),
+  ];
+  if (_inAny(cuts, t)) return 'Reduce Motion sleeps through the highlight hand-over';
+  final chips = [
+    for (final line in p.lines)
+      for (final c in line.chips) (line.glyphs[c.glyph].reveal, line.glyphs[c.glyph].reveal + 0.08),
+  ];
+  if (_inAny(chips, t)) return 'Reduce Motion sleeps through a chip fading in';
+  final e = CodestyleStyle.lastEvent(p, shown);
+  if (shown - e < 0.001 && t - _step < e + 0.001) return 'a 1 ms Reduce Motion glide caught mid-way';
+  return null;
+}
