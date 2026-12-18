@@ -20,6 +20,7 @@ import 'styles/darts_style.dart';
 import 'styles/dj_booth_style.dart';
 import 'styles/effect_stage.dart';
 import 'styles/mac_kit.dart';
+import 'styles/codestyle_style.dart';
 import 'styles/fisheye_style.dart';
 import 'styles/ship_style.dart';
 import 'styles/typeset_style.dart';
@@ -150,14 +151,8 @@ class LyricStage extends StatelessWidget {
       StyleID.fisheye => MacStyleStage<FisheyePrepared>(style: const FisheyeStyle(), args: effectArgs),
       StyleID.fisheyeVisual => MacStyleStage<FisheyePrepared>(style: const FisheyeStyle(showIcons: true), args: effectArgs),
       StyleID.visual => MacStyleStage<VisualPrepared>(style: const VisualStyle(), args: effectArgs),
-      StyleID.codestyle || StyleID.codestyleVisual => _codeBody(
-          wordWidgets: wordWidgets,
-          line: line,
-          lineIndex: lineIndex,
-          typography: typography,
-          colors: colors,
-          canvas: canvas,
-        ),
+      StyleID.codestyle => MacStyleStage<CodePrepared>(style: const CodestyleStyle(), args: effectArgs),
+      StyleID.codestyleVisual => MacStyleStage<CodePrepared>(style: const CodestyleStyle(symbols: true), args: effectArgs),
       StyleID.typeset => MacStyleStage<TypesetPrepared>(style: const TypesetStyle(), args: effectArgs),
       StyleID.typesetInverted => MacStyleStage<TypesetPrepared>(style: const TypesetStyle(inverted: true), args: effectArgs),
       StyleID.branches => _branchBody(
@@ -313,70 +308,6 @@ class LyricStage extends StatelessWidget {
   }
 
   // MARK: Motion Scenes
-
-  Widget _codeBody({
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required int lineIndex,
-    required _Typography typography,
-    required LyricColors colors,
-    required Size canvas,
-  }) {
-    final cursorOn = ((time * 2.2).floor() % 2) == 0;
-    final mono = typography.copyWith(family: 'monospace');
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Container(
-      width: math.min(canvas.width * 0.92, 760),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xE607090F),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-        boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 24, offset: Offset(0, 8))],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Container(width: 8, height: 8, decoration: BoxDecoration(color: colors.highlight.color, shape: BoxShape.circle)),
-            const SizedBox(width: 7),
-            Text('lyrics.${style == StyleID.codestyleVisual ? 'visual' : 'tsx'}', style: mono.textStyle(color: colors.secondary.color, size: typography.size * 0.36, weight: FontWeight.w500)),
-            const Spacer(),
-            Icon(Icons.code, color: colors.secondary.color, size: typography.size * 0.45),
-          ]),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('${lineIndex + 1}\n${lineIndex + 2}', style: mono.textStyle(color: colors.secondary.color, size: typography.size * 0.42, weight: FontWeight.w400).copyWith(height: 1.8)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('const lyric = "', style: mono.textStyle(color: colors.text.color.withValues(alpha: 0.55), size: typography.size * 0.46, weight: FontWeight.w400)),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 14),
-                      child: _wordsWrap(
-                        [...wordWidgets, if (cursorOn) Text('▌', style: mono.textStyle(color: colors.highlight.color, size: typography.size * 0.7))],
-                        wrapAlignment: WrapAlignment.start,
-                        spacing: 4,
-                      ),
-                    ),
-                    Text('";', style: mono.textStyle(color: colors.text.color.withValues(alpha: 0.55), size: typography.size * 0.46, weight: FontWeight.w400)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-      ),
-    );
-  }
 
   Color _typesetInk(StyleID s, LyricColors colors, AlbumBackground? album, _Typography typography) {
     const dark = Color(0xFF0B0C0D);
