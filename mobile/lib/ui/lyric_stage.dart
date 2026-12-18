@@ -37,6 +37,7 @@ import 'styles/typeset_style.dart';
 import 'styles/visual_style.dart';
 import 'styles/flame_style.dart';
 import 'styles/hyperspace_style.dart';
+import 'styles/notifications_style.dart';
 import 'styles/ink_style.dart';
 import 'styles/matrix_style.dart';
 import 'styles/mosaic_style.dart';
@@ -176,14 +177,7 @@ class LyricStage extends StatelessWidget {
           colors: colors,
           canvas: canvas,
         ),
-      StyleID.notifications => _notificationsBody(
-          wordWidgets: wordWidgets,
-          line: line,
-          lineIndex: lineIndex,
-          typography: typography,
-          colors: colors,
-          canvas: canvas,
-        ),
+      StyleID.notifications => MacStyleStage<NotificationsPrepared>(style: const NotificationsStyle(), args: effectArgs),
       StyleID.money => _moneyBody(
           wordWidgets: wordWidgets,
           line: line,
@@ -383,125 +377,6 @@ class LyricStage extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _notificationsBody({
-    required List<Widget> wordWidgets,
-    required LyricLine line,
-    required int lineIndex,
-    required _Typography typography,
-    required LyricColors colors,
-    required Size canvas,
-  }) {
-    final cue = LyricContext.notificationCue(line.displayText, lineIndex);
-    final prevLineText = lineIndex > 0 ? lyrics.lines[lineIndex - 1].displayText : 'Now Playing';
-    final prevCue = lineIndex > 0 ? LyricContext.notificationCue(prevLineText, lineIndex - 1) : null;
-    Widget card({required Widget content, required bool foreground, required Color accent}) => Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: (foreground ? const Color(0xFF1C1C24) : const Color(0xFF15151C)).withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: foreground ? accent.withValues(alpha: 0.48) : Colors.white.withValues(alpha: 0.08)),
-            boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 18, offset: Offset(0, 6))],
-          ),
-          child: content,
-        );
-    final width = math.min(canvas.width * 0.92, 390.0);
-    return SizedBox(
-      width: width,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.topCenter,
-        child: SizedBox(
-          width: width,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Transform.translate(
-                offset: const Offset(0, 8),
-                child: Transform.scale(
-                  scale: 0.94,
-                  child: Opacity(
-                    opacity: 0.55,
-                    child: card(
-                      foreground: false,
-                      accent: prevCue?.accentColor ?? colors.secondary.color,
-                      content: Row(children: [
-                        Icon(prevCue?.icon ?? Icons.music_note, color: prevCue?.accentColor ?? colors.secondary.color, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            prevLineText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: typography.textStyle(color: colors.secondary.color, size: typography.size * 0.52, weight: FontWeight.w500),
-                          ),
-                        ),
-                        Text('1m', style: typography.textStyle(color: colors.secondary.color, size: 10, weight: FontWeight.w500)),
-                      ]),
-                    ),
-                  ),
-                ),
-              ),
-              card(
-                foreground: true,
-                accent: cue.accentColor,
-                content: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [cue.accentColor, cue.accentColor.withValues(alpha: 0.65)],
-                        ),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(cue.icon, color: Colors.white, size: 19),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                cue.app.toUpperCase(),
-                                style: typography.textStyle(color: cue.accentColor, size: typography.size * 0.36, weight: FontWeight.w800).copyWith(letterSpacing: 0.6),
-                              ),
-                              if (cue.subtitle != null) ...[
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    '· ${cue.subtitle!}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: typography.textStyle(color: Colors.white.withValues(alpha: 0.65), size: typography.size * 0.36, weight: FontWeight.w600),
-                                  ),
-                                ),
-                              ],
-                              const Spacer(),
-                              Text('now', style: typography.textStyle(color: colors.secondary.color, size: 10, weight: FontWeight.w500)),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          _wordsWrap(wordWidgets, wrapAlignment: WrapAlignment.start, spacing: 4),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
