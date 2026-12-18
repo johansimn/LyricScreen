@@ -26,6 +26,7 @@ import 'styles/fisheye_style.dart';
 import 'styles/fx_kit.dart';
 import 'styles/neon_style.dart';
 import 'styles/prism_style.dart';
+import 'styles/rain_style.dart';
 import 'styles/vinyl_style.dart';
 import 'styles/ship_style.dart';
 import 'styles/typeset_style.dart';
@@ -202,7 +203,7 @@ class LyricStage extends StatelessWidget {
       StyleID.vinyl => MacStyleStage<EffectLayout>(style: const VinylStyle(), args: effectArgs),
       StyleID.stardust => StardustStage(args: effectArgs),
       StyleID.prism => MacStyleStage<EffectLayout>(style: const PrismStyle(), args: effectArgs),
-      StyleID.rain => _rainBody(wordWidgets, typography, colors, canvas, time),
+      StyleID.rain => MacStyleStage<EffectLayout>(style: const RainStyle(), args: effectArgs),
       StyleID.orbit => OrbitStage(args: effectArgs),
       StyleID.scope => _scopeBody(wordWidgets, typography, colors, canvas, time),
       StyleID.liquidGlass => _liquidGlassBody(wordWidgets, typography, colors, canvas),
@@ -677,32 +678,6 @@ class LyricStage extends StatelessWidget {
 
   // MARK: Visualizers
 
-  Widget _rainBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas, double time) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: SizedBox(
-        width: canvas.width,
-        height: canvas.height,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Positioned.fill(child: CustomPaint(painter: _RainPainter(colors: colors, t: time))),
-            Container(
-              margin: const EdgeInsets.all(18),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              decoration: BoxDecoration(
-                color: const Color(0x44FFFFFF),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-              ),
-              child: _wordsWrap(wordWidgets, spacing: 8),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _scopeBody(List<Widget> wordWidgets, _Typography typography, LyricColors colors, Size canvas, double time) {
     return SizedBox(
       width: math.min(canvas.width * 0.92, 760),
@@ -986,42 +961,6 @@ class _CityGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CityGridPainter oldDelegate) => oldDelegate.color != color;
-}
-
-class _RainPainter extends CustomPainter {
-  _RainPainter({required this.colors, required this.t});
-  final LyricColors colors;
-  final double t;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [const Color(0xFF223646).withValues(alpha: 0.55), const Color(0xFF0B1218).withValues(alpha: 0.7)],
-        ).createShader(rect),
-    );
-    final streak = Paint()
-      ..color = const Color(0xFFC6E0F0).withValues(alpha: 0.18)
-      ..strokeWidth = 1.2;
-    for (var i = 0; i < 38; i++) {
-      final x = (i * 37.0) % size.width;
-      final speed = 90 + (i % 5) * 28.0;
-      final y = (i * 53.0 + t * speed) % (size.height + 40) - 20;
-      canvas.drawLine(Offset(x, y), Offset(x - 4, y + 18 + (i % 4) * 5), streak);
-    }
-    final mist = Paint()
-      ..shader = RadialGradient(
-        colors: [colors.lightAlpha, Colors.transparent],
-      ).createShader(Rect.fromCircle(center: size.center(Offset.zero), radius: size.shortestSide * 0.62));
-    canvas.drawRect(rect, mist);
-  }
-
-  @override
-  bool shouldRepaint(_RainPainter oldDelegate) => oldDelegate.t != t;
 }
 
 extension on LyricColors {
