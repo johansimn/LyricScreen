@@ -88,11 +88,10 @@ struct CablesStyle: LyricStyle {
         let low = env.lowPower
         let reduce = env.reduceMotion
 
-        let baseSize: Double = (full ? 98 : 82) * (env.maxContentScale > 1.2 ? 0.94 : 1.0)
+        let baseSize: Double = (full ? 84 : 76) * (env.maxContentScale > 1.2 ? 0.94 : 1.0)
         let layout = EffectBuilder.build(
             .aurora, tl, env: env,
-            options: .init(baseSize: baseSize, wrap: full ? 0.80 : 0.78, lineSpacing: 1.22,
-                           weight: .heavy, postScriptFont: "AvenirNextCondensed-Heavy"),
+            options: .init(baseSize: baseSize, wrap: full ? 0.80 : 0.78, lineSpacing: 1.26),
             spans: { _ in [] }
         )
 

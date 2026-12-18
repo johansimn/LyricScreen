@@ -78,7 +78,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .codestyleVisual: return "Codestyle, with icons."
         case .branches: return "A line grows, and each word lights a node on it."
         case .web: return "Each line spun into a web, one strand per word."
-        case .constellation: return "Each sung word lights a star at the tip of a growing constellation."
+        case .constellation: return "Each new word grows as the last one shrinks along the stars of a real constellation."
         case .messages: return "The song as a message thread, a bubble per line."
         case .typeset: return "Lyrics build one word at a time in a centered block of type."
         case .typesetInverted: return "Light album-colored type on a dark canvas."
@@ -104,11 +104,11 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .hyperspace: return "Turns through a wormhole bring every new word to the front."
         case .flame: return "White-hot flame letters burn bright and surge with the beat."
         case .origami: return "Folded paper facets unfold into sculptural words."
-        case .mosaic: return "Glass tiles swirl together into bright mosaic words."
+        case .mosaic: return "Glass tiles fan out from the center and fit together into each word."
         case .djBooth: return "A live DJ booth, club lights and a jumping crowd while the lyrics roll past."
         case .darts: return "A dart lands on the angled board for each word."
-        case .slime: return "Slime drips from the ceiling, splats and rises into glossy gel words, then the line melts down into the vat."
-        case .cereal: return "Cereal letters pop up out of a bowl of milk with a splash, get frosted as they're sung, then a spoon scoops the line away."
+        case .slime: return "A pool of liquid at the center flows into the lyrics and draws them back in."
+        case .cereal: return "Letters rise through the milk, float as they’re sung and sink beneath the surface."
         case .stainedGlass: return "Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters."
         }
     }
