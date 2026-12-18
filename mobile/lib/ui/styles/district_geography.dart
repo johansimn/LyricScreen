@@ -50,7 +50,7 @@ class DistrictVolumes {
 }
 
 class DistrictVolumeBuilder {
-  static const piece = 24.0;
+  static const piece = 12.0;
   final _pts = <double>[], _counts = <int>[], _colors = <int>[], _normals = <double>[], _keys = <double>[];
   final _bounds = <double>[], _ranges = <int>[];
   int _start = 0;
@@ -854,30 +854,51 @@ class DistrictBasemap {
 
   final LinkedHashMap<int, ui.Image> _cache = LinkedHashMap();
   final Set<int> _pending = {};
-  int _bytes = 0;
-  /// Tile memory: about 13 full-resolution tiles on phones, 20 on desktops.
+  int _used = 0;
+  /// Tile memory: about 26 full-resolution tiles on phones, 40 on desktops (the Mac keeps all 64).
   static final _budget = switch (defaultTargetPlatform) {
-    TargetPlatform.android || TargetPlatform.iOS => 32 * 1024 * 1024,
-    _ => 48 * 1024 * 1024,
+    TargetPlatform.android || TargetPlatform.iOS => 64 * 1024 * 1024,
+    _ => 96 * 1024 * 1024,
   };
   ui.Image? _overview;
   bool _overviewPending = false;
+
+  /// Tile sizes: the Mac's own 2.23 px per metre, and two lighter ones for zoomed-out views.
+  static const levels = [768, 576, 384];
+  static int _bytes(int px) => (px + 2 * pad) * (px + 2 * pad) * 4;
+
+  /// Tiles the last frame showed, and their size, for tests.
+  int lastVisible = 0, lastLevel = 0;
 
   static int _key(int lod, int i, int j) => (lod << 16) | (i << 8) | j;
 
   Rect tileRect(int i, int j) => Rect.fromLTWH(-DistrictGeography.basemapExtent + i * tileSpan, -DistrictGeography.basemapExtent + j * tileSpan, tileSpan, tileSpan);
 
-  /// Draws the basemap under [camera]; [pixelsPerMeter] picks the tile resolution.
+  /// Draws the basemap under [camera], sampled bilinearly as the Mac draws its one 6144 px image.
+  /// Tiles keep the Mac's resolution wherever the screen ([pixelsPerMeter] device pixels a metre)
+  /// can show it; a lighter level stands in only when the screen cannot, or when the visible tiles
+  /// would not fit in memory.
   void draw(Canvas canvas, DistrictCamera camera, double pixelsPerMeter) {
     const e = DistrictGeography.basemapExtent;
     canvas.save();
     canvas.transform(camera.matrix);
-    final lod = pixelsPerMeter >= 1.5 ? 0 : 1;
-    final px = lod == 0 ? 768 : 384;
     final v = camera.visible;
     final i0 = ((v.left + e) / tileSpan).floor().clamp(0, tiles - 1), i1 = ((v.right + e) / tileSpan).floor().clamp(0, tiles - 1);
     final j0 = ((v.top + e) / tileSpan).floor().clamp(0, tiles - 1), j1 = ((v.bottom + e) / tileSpan).floor().clamp(0, tiles - 1);
-    final paint = Paint()..filterQuality = FilterQuality.medium;
+    var visible = 0;
+    for (var i = i0; i <= i1; i++) {
+      for (var j = j0; j <= j1; j++) {
+        if (tileRect(i, j).overlaps(v)) visible++;
+      }
+    }
+    var lod = 0;
+    while (lod < levels.length - 1 && (levels[lod + 1] >= pixelsPerMeter * tileSpan || visible * _bytes(levels[lod]) > _budget * 0.8)) {
+      lod++;
+    }
+    lastVisible = visible;
+    lastLevel = levels[lod];
+    final px = levels[lod];
+    final paint = Paint()..filterQuality = FilterQuality.low;
     final wanted = <int>{};
     final ready = <(ui.Image, Rect)>[];
     var missing = false;
@@ -891,7 +912,9 @@ class DistrictBasemap {
         if (image != null) {
           _cache[key] = image; // most recent last
         } else {
-          image = _cache[_key(1 - lod, i, j)];
+          for (var other = 0; image == null && other < levels.length; other++) {
+            image = _cache[_key(other, i, j)];
+          }
           _request(lod, i, j, px);
         }
         if (image == null) {
@@ -917,11 +940,11 @@ class DistrictBasemap {
   }
 
   void _evict(Set<int> keep) {
-    while (_bytes > _budget && _cache.isNotEmpty) {
+    while (_used > _budget && _cache.isNotEmpty) {
       final victim = _cache.keys.firstWhere((k) => !keep.contains(k), orElse: () => -1);
       if (victim < 0) break;
       final image = _cache.remove(victim)!;
-      _bytes -= image.width * image.height * 4;
+      _used -= image.width * image.height * 4;
       image.dispose();
     }
   }
@@ -938,7 +961,7 @@ class DistrictBasemap {
       picture.dispose();
       _pending.remove(key);
       _cache[key] = image;
-      _bytes += image.width * image.height * 4;
+      _used += image.width * image.height * 4;
       GlyphSampler.revision.value++;
     }, onError: (Object _) {
       picture.dispose();

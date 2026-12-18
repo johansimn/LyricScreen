@@ -42,6 +42,25 @@ void main() {
     expect(ids.length, 12);
   });
 
+  test('continuous corners follow the curve SwiftUI draws', () {
+    // Points SwiftUI's Path(roundedRect:cornerRadius:style: .continuous) passes through, with the
+    // outward normal there: an unclamped corner, one squeezed by a short side, and one whose
+    // radius shrinks to half the side.
+    final cases = <(Rect, double, Offset, Offset)>[
+      (const Rect.fromLTWH(0, 0, 1000, 1000), 100, const Offset(992.508860, 936.850601), const Offset(0.95, 0.31)),
+      (const Rect.fromLTWH(0, 0, 100, 60), 20, const Offset(98.501772, 47.370120), const Offset(0.95, 0.31)),
+      (const Rect.fromLTWH(0, 0, 100, 60), 20, const Offset(30.573299, 60), const Offset(0, 1)),
+      (const Rect.fromLTWH(0, 0, 30, 30), 20, const Offset(20.527590, 28.876329), const Offset(0.31, 0.95)),
+      (const Rect.fromLTWH(0, 0, 60, 18), 6, const Offset(56.211036, 17.550532), const Offset(0.31, 0.95)),
+    ];
+    for (final (rect, r, on, normal) in cases) {
+      final path = macContinuousRect(rect, r);
+      expect(path.getBounds(), rect);
+      expect(path.contains(on - normal * 0.25), isTrue, reason: '$rect r=$r inside $on');
+      expect(path.contains(on + normal * 0.25), isFalse, reason: '$rect r=$r outside $on');
+    }
+  });
+
   test('the camera inverts its own projection', () {
     final cam = DistrictCamera(0.2, geo, const Size(1440, 900), const DistrictFraming(Offset(40, -20), 1.7, 0.9, 0.82));
     const q = Offset(123, -45);

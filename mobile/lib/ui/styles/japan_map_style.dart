@@ -39,9 +39,9 @@ class _Walk {
 }
 
 class JapanMapPrepared {
-  JapanMapPrepared(this.tl, this.scale, this.u, this.immersive, this.reduceMotion, this.canvas);
+  JapanMapPrepared(this.tl, this.scale, this.u, this.immersive, this.reduceMotion, this.canvas, this.topInset);
   final MacTimeline tl;
-  final double scale, u;
+  final double scale, u, topInset;
   final bool immersive, reduceMotion;
   final Size canvas;
 
@@ -71,7 +71,7 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
   JapanMapPrepared prepare(MacTimeline tl, MacEnv env) {
     final immersive = env.fullScreen;
     final u = PhoneKit.unit(env);
-    final p = JapanMapPrepared(tl, u * env.sizeScale * (immersive ? 0.85 : 1), u, immersive, env.reduceMotion, env.canvas);
+    final p = JapanMapPrepared(tl, u * env.sizeScale * (immersive ? 0.85 : 1), u, immersive, env.reduceMotion, env.canvas, env.topInset);
     final geo = DistrictGeography.osaka;
     if (geo != null) _build(p, geo);
     return p;
@@ -90,7 +90,7 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
     }
     final zBase = (p.immersive ? 0.57 : 0.66) * u / MapStyle.metersPerUnit;
     final zMin = 0.24 * u / MapStyle.metersPerUnit;
-    final fit = Size(p.canvas.width - 36 * scale, p.canvas.height - 36 * scale);
+    final fit = Size(p.canvas.width - 36 * scale, p.canvas.height - 36 * scale - p.topInset);
     final lyricMax = math.min(440 * scale, p.canvas.width * 0.62);
     final initial = geo.position(0);
     final lines = <_JLine>[];
@@ -178,7 +178,7 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
   void paint(Canvas canvas, Size size, JapanMapPrepared p, double t, MacEnv env) {
     final immersive = env.fullScreen;
     canvas.save();
-    if (!immersive) canvas.clipRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(20)));
+    if (!immersive) canvas.clipPath(macContinuousRect(Offset.zero & size, 20));
     canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF121721));
     final geo = p.geo ?? DistrictGeography.osaka;
     if (geo != null) {
@@ -212,7 +212,7 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
     final scale = math.max(0.52, math.min(1.0, math.min(size.width / 1350, size.height / 760)));
     final position = camera.apply(geo.position(walk.progress));
     final dot = Rect.fromCenter(center: position, width: 24 * scale, height: 24 * scale);
-    final bubble = _drawLyrics(canvas, walk, geo, camera, size, p.scale, !env.reduceMotion);
+    final bubble = _drawLyrics(canvas, walk, geo, camera, size, env.topInset, p.scale, !env.reduceMotion);
     final bounds = Rect.fromLTWH(25 * scale, 62 * scale, size.width - 50 * scale, size.height * 0.64);
     final reserved = <Rect>[Rect.fromLTRB(dot.left - 45 * scale, dot.top - 18 * scale, dot.right + 45 * scale, dot.bottom + 18 * scale)];
     if (bubble != null) reserved.add(bubble.inflate(13 * scale));
@@ -245,15 +245,12 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
     final flow = walk.time;
     final route = MapStyle.route;
     // The active route sits in the navigation overlay so rooftops cannot cover it: a wide glow,
-    // dark casing, bright core and animated flow markings. The glow is blurred in screen space,
-    // where the Mac's layer blur works.
-    canvas.drawPath(
-        extended.transform(camera.matrix),
-        _line(route.alpha(0.35).color, 14 * lyricScale)
-          ..blendMode = BlendMode.plus
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, _glowSigma * lyricScale));
+    // dark casing, bright core and animated flow markings. The glow is stroked on the ground, so
+    // it narrows with the pitch like the Mac's; its blur is set in screen pixels. (The Mac's
+    // plusLighter acts inside the glow's own empty layer, so the layer lands as a plain fill.)
     canvas.save();
     canvas.transform(camera.matrix);
+    canvas.drawPath(extended, _line(route.alpha(0.35).color, 14 * s)..maskFilter = MaskFilter.blur(BlurStyle.normal, _glowSigma * s));
     canvas.drawPath(extended, _line(PhoneKit.color(0x0B151F, 0.92), 11.5 * s));
     canvas.drawPath(extended, _line(PhoneKit.color(0x2A536C, 0.90), 7.4 * s));
     // Upcoming leg: dotted light over a darker casing, moving toward the next stop.
@@ -275,7 +272,7 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
 
   static double _cl(double x, double lo, double hi) => math.min(math.max(x, lo), hi);
 
-  static Rect? _drawLyrics(Canvas canvas, _Walk walk, DistrictGeography geo, DistrictCamera camera, Size size, double s, bool motion) {
+  static Rect? _drawLyrics(Canvas canvas, _Walk walk, DistrictGeography geo, DistrictCamera camera, Size size, double topInset, double s, bool motion) {
     if (geo.route.isEmpty) return null;
     Offset point(double d) => camera.apply(geo.position(d));
     final player = point(walk.progress);
@@ -328,10 +325,10 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
     if (alpha <= 0.01) return null;
     final box = line.para;
     final margin = math.max(13.0, 14 * s);
-    final bounds = Rect.fromLTWH(margin, 18, size.width - 2 * margin, math.max(1, size.height - 72 * s - 18));
+    final bounds = Rect.fromLTWH(margin, topInset + 18, size.width - 2 * margin, math.max(1, size.height - topInset - 72 * s - 18));
     final calloutSize = Size(math.max(box.width + 32 * s, 170 * s), box.height + 46 * s);
     final (rect, tip, edge) = _placement(calloutSize, pin, bounds, line.above, s);
-    final bubble = Path()..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(18 * s)));
+    final bubble = macContinuousRect(rect, 18 * s);
     if ((tip.dy - edge.dy).abs() > 1) {
       bubble
         ..moveTo(edge.dx - 9 * s, edge.dy)
@@ -394,7 +391,7 @@ class JapanMapStyle extends MacStyle<JapanMapPrepared> {
       final rect = Rect.fromCenter(center: at, width: width, height: height);
       final inside = bounds.contains(rect.topLeft) && bounds.contains(rect.bottomRight);
       if (!inside || reserved.any((r) => r.overlaps(rect))) continue;
-      canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(6)), Paint()..color = PhoneKit.color(0x132232, 0.86));
+      canvas.drawPath(macContinuousRect(rect, 6), Paint()..color = PhoneKit.color(0x132232, 0.86));
       MacText.draw(canvas, name, font, PhoneKit.color(0xC9D8EA), at, anchor: MacAnchor.center);
       reserved.add(Rect.fromLTRB(rect.left - 6 * scale, rect.top - 4 * scale, rect.right + 6 * scale, rect.bottom + 4 * scale));
       break;

@@ -869,9 +869,11 @@ class MapStyle extends MacStyle<MapPrepared> {
 
   static void drawPin(Canvas canvas, Offset q, double lift, double scale, double alpha, double s) {
     if (alpha <= 0.01) return;
-    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, alpha.clamp(0.0, 1.0)));
+    // `g.opacity` fades each drawing on its own (CoreGraphics alpha), not the pin as one layer.
+    final a = alpha.clamp(0.0, 1.0);
+    canvas.save();
     final sh = 11 * s * (1 - math.min(lift / (90 * s), 0.6));
-    canvas.drawOval(Rect.fromCenter(center: q, width: 2 * sh, height: sh * 0.64), Paint()..color = const Color.fromRGBO(0, 0, 0, 0.35));
+    canvas.drawOval(Rect.fromCenter(center: q, width: 2 * sh, height: sh * 0.64), Paint()..color = Color.fromRGBO(0, 0, 0, 0.35 * a));
     canvas.translate(q.dx, q.dy - lift);
     canvas.scale(scale);
     final r = 13 * s, cy = -31 * s;
@@ -880,9 +882,13 @@ class MapStyle extends MacStyle<MapPrepared> {
       ..lineTo(-r * 0.62, cy + r * 0.62)
       ..arcTo(Rect.fromCircle(center: Offset(0, cy), radius: r), 135 * math.pi / 180, 270 * math.pi / 180, false)
       ..close();
-    canvas.drawPath(pin, Paint()..shader = ui.Gradient.linear(Offset(0, cy - r), Offset.zero, [PhoneKit.color(0xFF8A7A), pinInk.color]));
-    canvas.drawPath(pin, _stroke(const Color.fromRGBO(255, 255, 255, 0.9), 1.6 * s));
-    canvas.drawCircle(Offset(0, cy), r * 0.38, Paint()..color = const Color(0xFFFFFFFF));
+    canvas.drawPath(
+        pin,
+        Paint()
+          ..color = Color.fromRGBO(0, 0, 0, a)
+          ..shader = ui.Gradient.linear(Offset(0, cy - r), Offset.zero, [PhoneKit.color(0xFF8A7A), pinInk.color]));
+    canvas.drawPath(pin, _stroke(Color.fromRGBO(255, 255, 255, 0.9 * a), 1.6 * s));
+    canvas.drawCircle(Offset(0, cy), r * 0.38, Paint()..color = Color.fromRGBO(255, 255, 255, a));
     canvas.restore();
   }
 

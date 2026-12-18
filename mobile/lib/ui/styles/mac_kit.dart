@@ -34,6 +34,7 @@ class MacEnv {
     required this.reduceMotion,
     required this.lowPower,
     required this.seed,
+    this.topInset = 0,
   });
 
   final Size canvas;
@@ -50,6 +51,9 @@ class MacEnv {
   final bool lowPower;
   final int seed;
 
+  /// The full-screen safe area's top inset (a notch or status bar), as the Mac's `topInset`.
+  final double topInset;
+
   double get W => canvas.width;
   double get H => canvas.height;
 
@@ -57,7 +61,7 @@ class MacEnv {
   double get maxContentScale =>
       fullScreen ? math.max(0.3, math.min(math.min(W / 1100, H / 760), 1.35)) : double.infinity;
 
-  static MacEnv of(EffectStageArgs a) => MacEnv(
+  static MacEnv of(EffectStageArgs a, {double topInset = 0}) => MacEnv(
         canvas: a.canvas,
         font: a.settings.font,
         sizeScale: a.settings.textScale,
@@ -68,11 +72,12 @@ class MacEnv {
         lowPower: a.preview,
         // The demo song's ID is "style-preview" on the Mac, so layouts match it exactly.
         seed: identical(a.lyrics, StyleSample.lyrics) ? macStableHash('style-preview') : fxSongSeed(a.lyrics),
+        topInset: a.fullScreen ? topInset : 0,
       );
 
   /// Everything prepare() may depend on.
   String get key =>
-      '${canvas.width.toStringAsFixed(1)}x${canvas.height.toStringAsFixed(1)}|${font.name}|${sizeScale.toStringAsFixed(3)}|$fullScreen|$reduceMotion|$lowPower|$seed|'
+      '${canvas.width.toStringAsFixed(1)}x${canvas.height.toStringAsFixed(1)}|${font.name}|${sizeScale.toStringAsFixed(3)}|$fullScreen|$reduceMotion|$lowPower|$seed|${topInset.toStringAsFixed(1)}|'
       '${colors.text.color.toARGB32()}|${colors.highlight.color.toARGB32()}|${colors.secondary.color.toARGB32()}|'
       '${album?.surface.color.toARGB32()}|${album?.light.color.toARGB32()}|${album?.shadow.color.toARGB32()}';
 }
@@ -468,6 +473,44 @@ Shader macRadial(Offset c, double startR, double endR, List<Color> colors, [List
   return ui.Gradient.radial(c, math.max(endR, 0.001), colors, [for (final x in base) s0 + (1 - s0) * x]);
 }
 
+/// `Path(roundedRect:cornerRadius:style: .continuous)`: Apple's smooth corners, with the control
+/// points SwiftUI produces. A corner runs 1.52866 r along each side in three cubics; on a side too
+/// short for that the outer cubics tighten toward a circular corner, and below 2 r the radius
+/// shrinks to half the side, exactly as SwiftUI does.
+Path macContinuousRect(Rect rect, double radius) {
+  final w = rect.width, h = rect.height;
+  final r = math.max(0.0, math.min(radius, math.min(w, h) / 2));
+  if (r <= 0) return Path()..addRect(rect);
+  const ext = 1.52866495, d = 0.0749114, e = 0.631494, f = 0.16906001, g = 0.372824;
+  double tight(double half) => ((math.min(ext * r, half) - r) / ((ext - 1) * r)).clamp(0.0, 1.0);
+  final tx = tight(w / 2), ty = tight(h / 2);
+  // Per side: how far the corner reaches, and its two outer control points.
+  final x = (r + tx * (ext - 1) * r, (0.96 + 0.12849001 * tx) * r, (0.82 + 0.04840701 * tx) * r);
+  final y = (r + ty * (ext - 1) * r, (0.96 + 0.12849001 * ty) * r, (0.82 + 0.04840701 * ty) * r);
+  final path = Path();
+  var first = true;
+  void corner(Offset c, Offset inward, Offset outward, (double, double, double) sideIn, (double, double, double) sideOut) {
+    Offset pt(double a, double b) => c + inward * a + outward * b;
+    final start = pt(sideIn.$1, 0);
+    if (first) {
+      path.moveTo(start.dx, start.dy);
+      first = false;
+    } else {
+      path.lineTo(start.dx, start.dy);
+    }
+    void cubic(Offset p1, Offset p2, Offset p3) => path.cubicTo(p1.dx, p1.dy, p2.dx, p2.dy, p3.dx, p3.dy);
+    cubic(pt(sideIn.$2, 0), pt(sideIn.$3, 0), pt(e * r, d * r));
+    cubic(pt(g * r, f * r), pt(f * r, g * r), pt(d * r, e * r));
+    cubic(pt(0, sideOut.$3), pt(0, sideOut.$2), pt(0, sideOut.$1));
+  }
+
+  corner(rect.bottomRight, const Offset(0, -1), const Offset(-1, 0), y, x);
+  corner(rect.bottomLeft, const Offset(1, 0), const Offset(0, -1), x, y);
+  corner(rect.topLeft, const Offset(0, 1), const Offset(1, 0), y, x);
+  corner(rect.topRight, const Offset(-1, 0), const Offset(0, 1), x, y);
+  return path..close();
+}
+
 Path macCircle(Offset c, double r) => Path()..addOval(Rect.fromCircle(center: c, radius: r));
 
 Paint macFill(Color c) => Paint()..color = c;
@@ -511,7 +554,7 @@ class MacStyleStage<P> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final env = MacEnv.of(args);
+    final env = MacEnv.of(args, topInset: MediaQuery.maybePaddingOf(context)?.top ?? 0);
     final lyrics = args.lyrics;
     final duration = args.duration ?? (lyrics.lines.isEmpty ? 0.0 : lyrics.lines.last.end + 4);
     final key = '${style.id}|${identityHashCode(lyrics)}|$duration|${env.key}';
