@@ -6,9 +6,11 @@ import 'core/settings.dart';
 import 'core/window_control.dart';
 import 'state/lyric_controller.dart';
 import 'ui/main_window.dart';
+import 'ui/styles/district_geography.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  DistrictGeography.registerLicense();
   final support = await getApplicationSupportDirectory();
   final settingsPath = '${support.path}/settings.json';
   runApp(LyricScreenApp(settings: AppSettings(settingsPath: settingsPath), followPlayers: true));
