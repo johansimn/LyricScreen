@@ -49,9 +49,9 @@ enum StyleID {
   mosaic('Mosaic', StyleFamily.showpieces, "Glass tiles swirl together into bright mosaic words.", ['#08070D', '#1B1730', '#FF8AD8']),
   djBooth('DJ Booth', StyleFamily.showpieces, "A live DJ booth, club lights and a jumping crowd while the lyrics roll past.", ['#080512', '#1B1030', '#FF4FD8']),
   darts('Darts', StyleFamily.showpieces, "A dart lands on the angled board for each word.", ['#0B0A08', '#241A12', '#E04B3C']),
-  slime('Slime', StyleFamily.showpieces, "Glossy album-colored slime oozes across the screen as words rise out of splotches and melt back in.", ['#06140D', '#123328', '#7CFF9B']),
-  kintsugi('Kintsugi', StyleFamily.showpieces, "Molten gold cracks race through dark ceramic and weld fractured porcelain letters back together.", ['#120D10', '#2A1F1B', '#F2B84B']),
-  stainedGlass('Stained Glass', StyleFamily.showpieces, "Cathedral sunbeams ignite mosaic leaded-glass words across a backlit rose window.", ['#0A0D1A', '#1C2448', '#FFB35C']);
+  slime('Slime', StyleFamily.showpieces, "Slime drips from the ceiling, splats and rises into glossy gel words, then the line melts down into the vat.", ['#06140D', '#123328', '#7CFF9B']),
+  cereal('Cereal', StyleFamily.showpieces, "Cereal letters pop up out of a bowl of milk with a splash, get frosted as they're sung, then a spoon scoops the line away.", ['#2A1A10', '#F3E9D8', '#F2A33A']),
+  stainedGlass('Stained Glass', StyleFamily.showpieces, "Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters.", ['#0A0D1A', '#1C2448', '#FFB35C']);
 
   const StyleID(this.title, this.family, this.blurb, this.backdropHex);
   final String title;
@@ -62,8 +62,10 @@ enum StyleID {
   bool get isMap => this == StyleID.map || this == StyleID.japanMap;
   bool get drawsWithoutLyrics => this == StyleID.japanMap;
 
-  static StyleID fromName(String name) =>
-      StyleID.values.firstWhere((s) => s.name == name, orElse: () => StyleID.visual);
+  /// Kintsugi was replaced by Cereal: a saved choice carries over instead of resetting.
+  static StyleID fromName(String name) => name == 'kintsugi'
+      ? StyleID.cereal
+      : StyleID.values.firstWhere((s) => s.name == name, orElse: () => StyleID.visual);
 }
 
 enum LyricFontChoice {

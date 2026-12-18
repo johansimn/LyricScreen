@@ -82,4 +82,28 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull, reason: 'reduce motion');
   });
+
+  test('Slime words land before they are sung and each line melts after it lands', () {
+    final settings = AppSettings.memory();
+    addTearDown(settings.dispose);
+    final palette = AlbumColors.fallback().vibrant;
+    final lines = debugSlimeSchedule(EffectStageArgs(
+      lyrics: StyleSample.lyrics,
+      lineIndex: 0,
+      time: 0,
+      colors: palette.lyrics,
+      albumBackground: palette.background,
+      canvas: const Size(412, 420),
+      settings: settings,
+      preview: false,
+    ));
+    expect(lines, isNotEmpty);
+    for (var i = 0; i < lines.length; i++) {
+      final l = lines[i];
+      expect(l.begin, lessThan(l.firstLand));
+      expect(l.meltStart, greaterThanOrEqualTo(l.firstLand + 0.6 - 1e-9));
+      expect(l.gone, greaterThan(l.meltStart));
+      if (i > 0) expect(l.begin, greaterThanOrEqualTo(lines[i - 1].begin));
+    }
+  });
 }

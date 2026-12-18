@@ -111,4 +111,27 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  test('Stained Glass assembles each line from shards and holds it before it breaks', () {
+    final settings = AppSettings.memory();
+    addTearDown(settings.dispose);
+    final palette = AlbumColors.fallback().vibrant;
+    final lines = debugStainedGlassSchedule(EffectStageArgs(
+      lyrics: _lyrics,
+      lineIndex: 0,
+      time: 0,
+      colors: palette.lyrics,
+      albumBackground: palette.background,
+      canvas: const Size(380, 560),
+      settings: settings,
+      preview: false,
+    ));
+    expect(lines, isNotEmpty);
+    for (final l in lines) {
+      expect(l.shards, greaterThan(0));
+      expect(l.assembled, greaterThan(l.enter));
+      expect(l.exit, greaterThanOrEqualTo(l.enter + 1.3 - 1e-9));
+      expect(l.gone, greaterThan(l.exit));
+    }
+  });
 }

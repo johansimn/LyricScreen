@@ -12,6 +12,7 @@ import 'color_utils.dart';
 import 'lyric_backdrop.dart';
 import 'styles/aurora_style.dart';
 import 'styles/cables_style.dart';
+import 'styles/cereal_style.dart';
 import 'styles/constellation_style.dart';
 import 'styles/construction_style.dart';
 import 'styles/slime_style.dart';
@@ -23,7 +24,6 @@ import 'styles/hyperspace_style.dart';
 import 'styles/ink_style.dart';
 import 'styles/matrix_style.dart';
 import 'styles/mosaic_style.dart';
-import 'styles/kintsugi_style.dart';
 import 'styles/stained_glass_style.dart';
 import 'styles/orbit_style.dart';
 import 'styles/origami_style.dart';
@@ -234,7 +234,7 @@ class LyricStage extends StatelessWidget {
       StyleID.djBooth => DJBoothStage(args: effectArgs),
       StyleID.darts => DartsStage(args: effectArgs),
       StyleID.slime => SlimeStage(args: effectArgs),
-      StyleID.kintsugi => KintsugiStage(args: effectArgs),
+      StyleID.cereal => CerealStage(args: effectArgs),
       StyleID.stainedGlass => StainedGlassStage(args: effectArgs),
     };
     final fullBleed = switch (style) {
@@ -242,7 +242,7 @@ class LyricStage extends StatelessWidget {
       StyleID.matrix || StyleID.stardust || StyleID.orbit ||
       StyleID.construction || StyleID.cables || StyleID.hyperspace ||
       StyleID.flame || StyleID.origami || StyleID.mosaic ||
-      StyleID.djBooth || StyleID.darts || StyleID.slime || StyleID.kintsugi || StyleID.stainedGlass => true,
+      StyleID.djBooth || StyleID.darts || StyleID.slime || StyleID.cereal || StyleID.stainedGlass => true,
       _ => false,
     };
     if (fullBleed) return body;

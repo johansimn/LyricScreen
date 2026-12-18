@@ -16,16 +16,18 @@ connection.
 - **All 40 styles** in the same order, families, titles, descriptions and signature backdrops as
   the Mac version: Kinetic Type, Motion Scenes, Phone Screens, Visualizers and Showpieces, with a
   filterable gallery and live previews. The eleven Showpieces are Construction, Cables, Hyperspace,
-  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi and Stained Glass; Constellation, Web,
+  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Cereal and Stained Glass; Constellation, Web,
   Departures, Stardust, Ink, Aurora and Orbit also use dedicated upper-tier renderers.
-- **Cables, DJ Booth, Darts, Slime, Kintsugi and Stained Glass** match the Mac Showpieces: Cables
+- **Cables, DJ Booth, Darts, Slime, Cereal and Stained Glass** match the Mac Showpieces: Cables
   stacks dense industrial cable strata that bow and part into negative-space cutouts shaped directly
   into the glowing words; DJ Booth puts the lyrics on a backlit booth screen above a live DJ, decks,
-  speakers, lasers and a big album-coloured jumping crowd; Darts throws word darts onto an angled
-  board with every line's final word hitting the bullseye; Slime spawns and melts gooey typography out
-  of organic slime splotches; Kintsugi welds vertically fractured serif porcelain shards inlaid with
-  molten gold fissures; Stained Glass shines focused cathedral sunbeams across faceted mosaic jewel
-  letters.
+  speakers, lasers and a rim-lit crowd of jumping silhouettes; Darts throws word darts onto an angled
+  board with every line's final word hitting the bullseye; Slime drips from the ceiling, splats and
+  rises into glossy gel words, then the line melts down into the vat; Cereal letters pop up out of a
+  bowl of milk with a splash, get frosted as they're sung, then a spoon scoops the line away; Stained
+  Glass flies jewel-glass shards in and solders them into each word, lets light pour through as it's
+  sung, then cracks and shatters the line. Constellation lights each sung word's star at the tip of a
+  growing constellation, with the word written beside it like a star-chart label.
 - **Performance and updates.** Frame-rate presets from 30 fps to 480 fps or Infinite, resolution
   presets from 360p to 8K, and a built-in GitHub updater.
 - **LRCLIB search.** Search by song or artist, see word/line/text timing badges, and tap a result to
@@ -100,7 +102,7 @@ flutter build linux --release        # Linux (run on Linux with GTK 3 dev packag
 - `test/playback_clock_test.dart` — jitter, drift confirmation, slewing, seeks and frame guard.
 - `test/style_catalog_test.dart` — all 40 styles, five families, blurbs and backdrops.
 - `test/effects/` — dedicated widget tests for the effects: Construction, Cables, Hyperspace,
-  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Kintsugi, Stained Glass, Constellation, Web,
+  Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Cereal, Stained Glass, Constellation, Web,
   Departures, Stardust, Ink, Aurora and Orbit.
 - `test/widget_test.dart` — live stage, style gallery, settings, quality persistence, search flow,
   error/retry, all 40 styles render, and settings persistence.
