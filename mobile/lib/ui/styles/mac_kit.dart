@@ -1,0 +1,474 @@
+import 'dart:collection';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/demo_content.dart';
+
+import '../../core/album_colors.dart';
+import '../../core/models.dart';
+import '../color_utils.dart';
+import '../../core/style_catalog.dart';
+import 'effect_stage.dart';
+import 'glyph_fx.dart';
+
+/// The Mac's style contract, in Dart, so Swift styles port line by line:
+///   prepare(timeline, env) -> P     (layout and measuring; once per song + environment)
+///   paint(canvas, P, t, env)        (a picture of song time t; pure)
+/// plus Dart twins of StyleKit's helpers (smoothstep, Ease, SettledSteps, RGBA mixing) and a
+/// text drawer that matches SwiftUI's `GraphicsContext.draw(Text, at:anchor:)`.
+
+// MARK: - Environment and timeline
+
+/// `StyleEnvironment`.
+class MacEnv {
+  MacEnv({
+    required this.canvas,
+    required this.font,
+    required this.sizeScale,
+    required this.colors,
+    required this.album,
+    required this.fullScreen,
+    required this.reduceMotion,
+    required this.lowPower,
+    required this.seed,
+  });
+
+  final Size canvas;
+  final LyricFontChoice font;
+  final double sizeScale;
+  final LyricColors colors;
+  final AlbumBackground? album;
+
+  /// Surface: fullScreen, else the preview surface (window stage and tiles).
+  final bool fullScreen;
+  final bool reduceMotion;
+
+  /// Gallery tiles: the lighter paths (the Mac's lowPower).
+  final bool lowPower;
+  final int seed;
+
+  double get W => canvas.width;
+  double get H => canvas.height;
+
+  /// A full-screen scene fills the display while keeping its typography comfortably sized.
+  double get maxContentScale =>
+      fullScreen ? math.max(0.3, math.min(math.min(W / 1100, H / 760), 1.35)) : double.infinity;
+
+  static MacEnv of(EffectStageArgs a) => MacEnv(
+        canvas: a.canvas,
+        font: a.settings.font,
+        sizeScale: a.settings.textScale,
+        colors: a.colors,
+        album: a.albumBackground,
+        fullScreen: a.fullScreen,
+        reduceMotion: a.settings.reduceMotion,
+        lowPower: a.preview,
+        // The demo song's ID is "style-preview" on the Mac, so layouts match it exactly.
+        seed: identical(a.lyrics, StyleSample.lyrics) ? macStableHash('style-preview') : fxSongSeed(a.lyrics),
+      );
+
+  /// Everything prepare() may depend on.
+  String get key =>
+      '${canvas.width.toStringAsFixed(1)}x${canvas.height.toStringAsFixed(1)}|${font.name}|${sizeScale.toStringAsFixed(3)}|$fullScreen|$reduceMotion|$lowPower|$seed|'
+      '${colors.text.color.toARGB32()}|${colors.highlight.color.toARGB32()}|${colors.secondary.color.toARGB32()}|'
+      '${album?.surface.color.toARGB32()}|${album?.light.color.toARGB32()}|${album?.shadow.color.toARGB32()}';
+}
+
+class MacWord {
+  const MacWord(this.text, this.start, this.end);
+  final String text;
+  final double start;
+  final double end;
+}
+
+class MacLine {
+  const MacLine(this.start, this.end, this.words, this.text);
+  final double start;
+  final double end;
+  final List<MacWord> words;
+  final String text;
+}
+
+/// `LyricsTimeline`.
+class MacTimeline {
+  MacTimeline(this.lines, this.duration);
+  final List<MacLine> lines;
+  final double duration;
+
+  /// `LyricsTimeline.init`: trimmed words, repaired starts and ends, sorted lines.
+  factory MacTimeline.of(Lyrics lyrics, double duration) {
+    final raw = <(double, double, List<MacWord>, String)>[];
+    for (final l in lyrics.lines) {
+      final ls = l.start.isFinite ? math.max(0.0, l.start) : 0.0;
+      final words = <MacWord>[];
+      for (final w in l.words) {
+        final text = w.text.trim();
+        if (text.isEmpty) continue;
+        words.add(MacWord(text, w.start.isFinite ? math.max(0.0, w.start) : ls, w.end));
+      }
+      if (words.isEmpty) continue;
+      var le = l.end;
+      if (!le.isFinite || le < ls) le = math.max(words.last.start, ls) + 0.25;
+      raw.add((ls, le, words, l.displayText));
+    }
+    raw.sort((a, b) => a.$1.compareTo(b.$1));
+    var floor = 0.0;
+    final lines = <MacLine>[];
+    for (var li = 0; li < raw.length; li++) {
+      final nextLineStart = li + 1 < raw.length ? raw[li + 1].$1 : duration;
+      final ws = raw[li].$3;
+      final fixed = <MacWord>[];
+      for (var wi = 0; wi < ws.length; wi++) {
+        final w = ws[wi];
+        final start = math.max(w.start, floor);
+        final nextStart = wi + 1 < ws.length ? ws[wi + 1].start : nextLineStart;
+        final end = w.end.isFinite ? w.end : math.min(start + 0.35, nextStart);
+        final limit = nextStart > start ? nextStart : start + 0.025;
+        fixed.add(MacWord(w.text, start, math.min(math.max(end, start + 0.025), limit)));
+        floor = start;
+      }
+      lines.add(MacLine(raw[li].$1, raw[li].$2, fixed, raw[li].$4));
+    }
+    return MacTimeline(lines, duration);
+  }
+
+}
+
+/// FNV-1a over UTF-8, as `stableHash` in StyleKit.swift.
+int macStableHash(String s) {
+  var h = 0xcbf29ce484222325;
+  for (final b in s.codeUnits) {
+    if (b < 0x80) {
+      h = (h ^ b) * 0x100000001b3;
+    } else {
+      for (final u in String.fromCharCode(b).runes) {
+        h = (h ^ (u & 0xFF)) * 0x100000001b3;
+      }
+    }
+  }
+  return h;
+}
+
+// MARK: - Animation primitives
+
+double clamp01(double x) => x < 0 ? 0 : (x > 1 ? 1 : x);
+double lerpD(double a, double b, double t) => a + (b - a) * t;
+double smoothstep(double e0, double e1, double x) {
+  if (e1 == e0) return x < e0 ? 0 : 1;
+  final t = clamp01((x - e0) / (e1 - e0));
+  return t * t * (3 - 2 * t);
+}
+
+abstract final class Ease {
+  static double outCubic(double t) {
+    final u = 1 - clamp01(t);
+    return 1 - u * u * u;
+  }
+
+  static double inOutCubic(double t) {
+    final x = clamp01(t);
+    return x < 0.5 ? 4 * x * x * x : 1 - math.pow(-2 * x + 2, 3) / 2;
+  }
+
+  static double outBack(double t, [double s = 1.70158]) {
+    final u = clamp01(t);
+    final x = u * u * (2 - u) - 1;
+    return 1 + x * x * ((s + 1) * x + s);
+  }
+
+  /// Closed-form damped spring from 0 to 1, `age` seconds after release.
+  static double spring(double age, {double response = 0.42, double damping = 0.72}) {
+    if (age <= 0) return 0;
+    final w0 = 2 * math.pi / response;
+    final wd = w0 * math.sqrt(math.max(1 - damping * damping, 1e-6));
+    return 1 - math.exp(-damping * w0 * age) * (math.cos(wd * age) + damping * w0 / wd * math.sin(wd * age));
+  }
+}
+
+/// A value that steps to `values[k]` at `times[k]`, each step eased over `duration`.
+class SettledSteps {
+  SettledSteps({required this.times, required this.values, required this.initial, required this.duration, this.ease = Ease.inOutCubic});
+  final List<double> times;
+  final List<double> values;
+  final double initial;
+  final double duration;
+  final double Function(double) ease;
+
+  double valueAt(double t) {
+    var lo = 0, hi = times.length;
+    while (lo < hi) {
+      final m = (lo + hi) >> 1;
+      if (times[m] + duration <= t) {
+        lo = m + 1;
+      } else {
+        hi = m;
+      }
+    }
+    var v = lo > 0 ? values[lo - 1] : initial;
+    var k = lo;
+    while (k < times.length && times[k] <= t) {
+      final prev = k > 0 ? values[k - 1] : initial;
+      v += (values[k] - prev) * ease((t - times[k]) / duration);
+      k++;
+    }
+    return v;
+  }
+}
+
+/// First index whose value is >= x.
+int lowerBound(List<double> a, double x) {
+  var lo = 0, hi = a.length;
+  while (lo < hi) {
+    final m = (lo + hi) >> 1;
+    if (a[m] < x) {
+      lo = m + 1;
+    } else {
+      hi = m;
+    }
+  }
+  return lo;
+}
+
+/// `SeededRandom`.
+typedef SeededRandom = FxRandom;
+
+extension RGBAMac on RGBA {
+  RGBA alpha(double x) => RGBA(r, g, b, a * x);
+}
+
+// MARK: - Fonts and text
+
+/// `FontChoice.nsFont(size:bold:)`: the user's lyric font at a size, bold (or medium).
+class MacFont {
+  const MacFont(this.size, {this.family, this.weight = FontWeight.w700, this.letterSpacing, this.fontFeatures});
+
+  final double size;
+  final String? family;
+  final FontWeight weight;
+  final double? letterSpacing;
+  final List<FontFeature>? fontFeatures;
+
+  factory MacFont.lyric(LyricFontChoice choice, double size, {bool bold = true}) {
+    final weight = bold ? FontWeight.w700 : FontWeight.w500;
+    return MacFont(size, family: choice.family, weight: weight);
+  }
+
+  /// The system font (Phone Screen styles, labels).
+  factory MacFont.system(double size, {FontWeight weight = FontWeight.w400, bool mono = false, bool rounded = false}) {
+    final family = mono
+        ? macMonoFamily
+        : rounded
+            ? LyricFontChoice.sfRounded.family
+            : LyricFontChoice.sfPro.family;
+    return MacFont(size, family: family, weight: weight, fontFeatures: mono ? const [FontFeature.tabularFigures()] : null);
+  }
+
+  MacFont withSize(double s) => MacFont(s, family: family, weight: weight, letterSpacing: letterSpacing, fontFeatures: fontFeatures);
+  MacFont withWeight(FontWeight w) => MacFont(size, family: family, weight: w, letterSpacing: letterSpacing, fontFeatures: fontFeatures);
+  MacFont tracking(double t) => MacFont(size, family: family, weight: weight, letterSpacing: t, fontFeatures: fontFeatures);
+
+  String get key => '${size.toStringAsFixed(2)}|$family|${weight.value}|$letterSpacing|${fontFeatures?.length}';
+
+  TextStyle style(Color color, {List<Shadow>? shadows}) => TextStyle(
+        color: color,
+        fontSize: size,
+        fontFamily: family,
+        fontWeight: weight,
+        letterSpacing: letterSpacing,
+        fontFeatures: fontFeatures,
+        height: null,
+        shadows: shadows,
+      );
+}
+
+/// SF Mono's stand-in on each platform.
+String get macMonoFamily => switch (defaultTargetPlatform) {
+      TargetPlatform.windows => 'Cascadia Mono',
+      TargetPlatform.linux => 'DejaVu Sans Mono',
+      TargetPlatform.android => 'monospace',
+      _ => 'Menlo',
+    };
+
+class TextMetrics {
+  const TextMetrics(this.width, this.ascent, this.descent, this.height);
+  final double width;
+  final double ascent;
+  final double descent;
+
+  /// The line box SwiftUI frames a Text with.
+  final double height;
+}
+
+/// Where a drawn text sits relative to its point (SwiftUI `UnitPoint`).
+class MacAnchor {
+  const MacAnchor(this.x, this.y);
+  final double x;
+  final double y;
+  static const center = MacAnchor(0.5, 0.5);
+  static const leading = MacAnchor(0, 0.5);
+  static const trailing = MacAnchor(1, 0.5);
+  static const topLeading = MacAnchor(0, 0);
+  static const top = MacAnchor(0.5, 0);
+  static const bottom = MacAnchor(0.5, 1);
+  static const bottomLeading = MacAnchor(0, 1);
+  static const topTrailing = MacAnchor(1, 0);
+}
+
+abstract final class MacText {
+  static final LinkedHashMap<String, TextPainter> _cache = LinkedHashMap();
+  static final Map<String, TextMetrics> _metrics = {};
+
+  static TextPainter _painter(String text, MacFont font, Color color, List<Shadow>? shadows) {
+    final sh = shadows == null
+        ? ''
+        : shadows.map((s) => '${s.color.toARGB32()}/${s.blurRadius.toStringAsFixed(1)}/${s.offset.dx.toStringAsFixed(1)},${s.offset.dy.toStringAsFixed(1)}').join(';');
+    final key = '$text|${font.key}|${color.toARGB32()}|$sh';
+    final hit = _cache.remove(key);
+    if (hit != null) {
+      _cache[key] = hit;
+      return hit;
+    }
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: font.style(color, shadows: shadows)),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    _cache[key] = tp;
+    if (_cache.length > 900) _cache.remove(_cache.keys.first)?.dispose();
+    return tp;
+  }
+
+  /// `measure(_:_:)`: typographic width, ascent and descent.
+  static TextMetrics measure(String text, MacFont font) {
+    final key = '$text|${font.key}';
+    final hit = _metrics[key];
+    if (hit != null) return hit;
+    final tp = TextPainter(
+      text: TextSpan(text: text.isEmpty ? ' ' : text, style: font.style(const Color(0xFFFFFFFF))),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final lm = tp.computeLineMetrics();
+    final m = TextMetrics(
+      text.isEmpty ? 0 : tp.width,
+      lm.isEmpty ? font.size * 0.95 : lm.first.ascent,
+      lm.isEmpty ? font.size * 0.25 : lm.first.descent,
+      tp.height,
+    );
+    tp.dispose();
+    if (_metrics.length > 4000) _metrics.clear();
+    return _metrics[key] = m;
+  }
+
+  /// `GraphicsContext.draw(Text(...), at:, anchor:)`, with an optional `.shadow` filter
+  /// (SwiftUI's shadow radius is the blur radius).
+  static void draw(
+    Canvas canvas,
+    String text,
+    MacFont font,
+    Color color,
+    Offset at, {
+    MacAnchor anchor = MacAnchor.center,
+    Color? shadow,
+    double shadowRadius = 0,
+    Offset shadowOffset = Offset.zero,
+  }) {
+    if (text.isEmpty || color.a <= 0.002) return;
+    final shadows = shadow != null && shadow.a > 0.004 && shadowRadius > 0
+        ? [Shadow(color: shadow, blurRadius: shadowRadius, offset: shadowOffset)]
+        : null;
+    final tp = _painter(text, font, color, shadows);
+    tp.paint(canvas, Offset(at.dx - tp.width * anchor.x, at.dy - tp.height * anchor.y));
+  }
+
+  /// Draws text so its alphabetic baseline sits at y and its left edge at x.
+  static void drawOnBaseline(Canvas canvas, String text, MacFont font, Color color, Offset leftBaseline,
+      {Color? shadow, double shadowRadius = 0}) {
+    if (text.isEmpty || color.a <= 0.002) return;
+    final shadows = shadow != null && shadow.a > 0.004 && shadowRadius > 0 ? [Shadow(color: shadow, blurRadius: shadowRadius)] : null;
+    final tp = _painter(text, font, color, shadows);
+    final base = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    tp.paint(canvas, Offset(leftBaseline.dx, leftBaseline.dy - base));
+  }
+}
+
+// MARK: - Shapes
+
+Path macCircle(Offset c, double r) => Path()..addOval(Rect.fromCircle(center: c, radius: r));
+
+Paint macFill(Color c) => Paint()..color = c;
+
+Paint macStroke(Color c, double width, {StrokeCap cap = StrokeCap.butt, StrokeJoin join = StrokeJoin.miter}) => Paint()
+  ..color = c
+  ..style = PaintingStyle.stroke
+  ..strokeWidth = width
+  ..strokeCap = cap
+  ..strokeJoin = join;
+
+/// A soft glow like `.shadow(color:radius:)` for a shape: drawn under it with a blur.
+Paint macGlow(Color c, double radius) => Paint()
+  ..color = c
+  ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius * 0.5);
+
+// MARK: - The stage
+
+/// A ported style: `prepare` once per song and environment, `paint` per frame.
+abstract class MacStyle<P> {
+  const MacStyle();
+  String get id;
+  P prepare(MacTimeline tl, MacEnv env);
+  void paint(Canvas canvas, Size size, P p, double t, MacEnv env);
+}
+
+class _Prepared {
+  _Prepared(this.key, this.value);
+  final String key;
+  final Object? value;
+}
+
+final LinkedHashMap<String, _Prepared> _preparedCache = LinkedHashMap();
+
+/// Draws a [MacStyle] for the stage arguments, keeping its prepared layout across frames.
+class MacStyleStage<P> extends StatelessWidget {
+  const MacStyleStage({super.key, required this.style, required this.args});
+
+  final MacStyle<P> style;
+  final EffectStageArgs args;
+
+  @override
+  Widget build(BuildContext context) {
+    final env = MacEnv.of(args);
+    final lyrics = args.lyrics;
+    final duration = args.duration ?? (lyrics.lines.isEmpty ? 0.0 : lyrics.lines.last.end + 4);
+    final key = '${style.id}|${identityHashCode(lyrics)}|$duration|${env.key}';
+    var hit = _preparedCache.remove(key);
+    hit ??= _Prepared(key, style.prepare(MacTimeline.of(lyrics, duration), env));
+    _preparedCache[key] = hit;
+    if (_preparedCache.length > 90) _preparedCache.remove(_preparedCache.keys.first);
+    return CustomPaint(
+      size: args.canvas,
+      painter: _MacPainter<P>(style, hit.value as P, args.time, env),
+    );
+  }
+}
+
+class _MacPainter<P> extends CustomPainter {
+  _MacPainter(this.style, this.prepared, this.t, this.env);
+  final MacStyle<P> style;
+  final P prepared;
+  final double t;
+  final MacEnv env;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    style.paint(canvas, size, prepared, t, env);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_MacPainter<P> old) => old.t != t || !identical(old.prepared, prepared) || old.env.key != env.key;
+}

@@ -19,6 +19,7 @@ class EffectStageArgs {
     required this.settings,
     required this.preview,
     this.fullScreen = false,
+    this.duration,
   });
 
   final Lyrics lyrics;
@@ -34,6 +35,9 @@ class EffectStageArgs {
   /// The Mac's full-screen surface (content scale capped); false is its preview surface (window
   /// stage and tiles).
   final bool fullScreen;
+
+  /// The song's length (the demo loops at 32 s), when known.
+  final double? duration;
 
   LyricLine get line => lyrics.lines[lineIndex];
 }
