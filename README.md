@@ -1,159 +1,224 @@
 # LyricScreen
 
-Word-by-word lyrics for Spotify and Apple Music on your Mac. Show them on your lock screen or let a style take over the whole display. There are 40 styles and each word lights up as it's sung.
+Word-by-word lyrics for Spotify and Apple Music on your Mac. Put them on your lock screen or let one of 40 styles take over the whole display. Each word lights up as it's sung.
 
-I made LyricScreen because I wanted lyrics that feel like part of the song. It sits in your menu bar and stays out of the way until you hit play.
+I made LyricScreen because I wanted lyrics that feel like part of the song. It sits in the menu bar and stays out of the way until you hit play.
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![40 styles](https://img.shields.io/badge/styles-40-7c3aed?style=flat-square)](#the-40-styles) [![4K 60 fps](https://img.shields.io/badge/4K-60%20fps-0284c7?style=flat-square)](#4k-clips) [![Android app](https://img.shields.io/badge/Android-app-16a34a?style=flat-square)](#android-and-desktop)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![40 styles](https://img.shields.io/badge/styles-40-7c3aed?style=flat-square)](#the-40-styles) [![Windows · Linux · iOS · Android](https://img.shields.io/badge/also-Windows%20·%20Linux%20·%20iOS%20·%20Android-2563eb?style=flat-square)](#windows-linux-ios-and-android) [![Latest release](https://img.shields.io/github/v/release/johansimn/LyricScreen?style=flat-square&label=release)](../../releases/latest)
 
-[![LyricScreen 40 styles wall in 4K](docs/media/4k/lyricscreen-40-styles-wall-4k.jpg)](../../releases/download/v1.1.25/LyricScreen-40-Styles-4K.mp4)
+![The LyricScreen window, recorded on a Mac, with the DJ Booth style playing](docs/media/real/lyricscreen-app-dj-booth.jpg)
 
-Jump to: [4K clips](#4k-clips) · [4K stills](#4k-stills) · [Download](#download) · [Android and desktop](#android-and-desktop) · [Using it](#using-it) · [Styles](#the-40-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
+> **Every picture and clip on this page is a real screen recording of LyricScreen running on a MacBook Pro.** Nothing is rendered, mocked up or edited in. The words are LyricScreen's own sample lines, which every style plays while you browse. The colours come from the album art of what Spotify was playing at the time.
 
-## 4K clips
+**[Download for Mac](../../releases/latest)** · [Watch it](#watch-it) · [Windows, Linux, iOS, Android](#windows-linux-ios-and-android) · [Using it](#using-it) · [The 40 styles](#the-40-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
 
-The clips and stills show v1.1.25. Version 1.1.26 replaced Kintsugi with Cereal. The Mac app in v1.1.27 restores the real star patterns in Constellation and updates Slime, Mosaic, Cereal and Cables. Saved Kintsugi selections and pins carry over to Cereal.
+## Watch it
 
-I rendered both clips from the real style engine at 3840 × 2160 and 60 fps. They're silent and made from the v1.1.25 styles.
+Ten of the styles, recorded straight from the app window (22 s, silent):
 
-### All 40 styles — 4K 60 fps (60 s)
+https://github.com/user-attachments/assets/1b16d001-c868-4e9b-9bf3-c13207ad13bb
 
-Every style full screen with its name and a short note.
+Every family has its own clip further down, in [The 40 styles](#the-40-styles). Here are all 40 at a glance:
 
-[![LyricScreen 40 styles wall in 4K](docs/media/4k/lyricscreen-40-styles-wall-4k.jpg)](../../releases/download/v1.1.25/LyricScreen-40-Styles-4K.mp4)
-
-[Download the 4K 60 fps MP4](../../releases/download/v1.1.25/LyricScreen-40-Styles-4K.mp4)
-
-### 11 Showpieces — 4K 60 fps (37 s)
-
-All eleven Showpieces one after another.
-
-[![LyricScreen Showpieces in 4K](docs/media/4k/lyricscreen-family-showpieces-4k.jpg)](../../releases/download/v1.1.25/LyricScreen-Showpieces-4K.mp4)
-
-[Download the 4K 60 fps MP4](../../releases/download/v1.1.25/LyricScreen-Showpieces-4K.mp4)
-
-## 4K stills
-
-I rendered these from the real style engine at 3840 × 2160. They're silent. Click any still to open the lossless PNG pack. Every still here is 3840 × 2160. The older v1.1.24 clips are still on the [v1.1.24 release](../../releases/tag/v1.1.24).
-
-<table>
-<tr>
-<th width="50%">DJ Booth</th>
-<th width="50%">Darts</th>
-</tr>
-<tr>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.25/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-dj-booth-4k.jpg" alt="DJ Booth in 4K" width="380" height="214"></a></td>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.25/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-darts-4k.jpg" alt="Darts in 4K" width="380" height="214"></a></td>
-</tr>
-<tr>
-<td width="50%"><strong>Slime</strong></td>
-<td width="50%"><strong>Cereal</strong></td>
-</tr>
-<tr>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.25/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-slime-4k.jpg" alt="Slime in 4K" width="380" height="214"></a></td>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.25/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-cereal-4k.jpg" alt="Cereal in 4K" width="380" height="214"></a></td>
-</tr>
-<tr>
-<td width="50%"><strong>Stained Glass</strong></td>
-<td width="50%"><strong>Flame</strong></td>
-</tr>
-<tr>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.25/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-stained-glass-4k.jpg" alt="Stained Glass in 4K" width="380" height="214"></a></td>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.25/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-flame-4k.jpg" alt="Flame in 4K" width="380" height="214"></a></td>
-</tr>
-<tr>
-<td width="50%"><strong>Mosaic</strong></td>
-<td width="50%"><strong>Constellation</strong></td>
-</tr>
-<tr>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.25/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-mosaic-4k.jpg" alt="Mosaic in 4K" width="380" height="214"></a></td>
-<td align="center" width="50%"><a href="../../releases/download/v1.1.25/LyricScreen-4K-Screenshots.zip"><img src="docs/media/4k/lyricscreen-constellation-4k.jpg" alt="Constellation in 4K" width="380" height="214"></a></td>
-</tr>
-</table>
-
-[Download the lossless PNG pack](../../releases/download/v1.1.25/LyricScreen-4K-Screenshots.zip)
+![All 40 LyricScreen styles, each a real capture from the app](docs/media/real/lyricscreen-40-styles-wall.jpg)
 
 ## Download
 
-Get **LyricScreen.zip** from the [latest release](../../releases/latest). It's for macOS 26 (Tahoe) or newer. You'll need Spotify or Apple Music too.
+Get **LyricScreen.zip** from the [latest release](../../releases/latest). You need **macOS 26 (Tahoe) or newer** and **Spotify** or **Apple Music**.
 
 1. Unzip it and drag **LyricScreen.app** into Applications.
-2. Open it. macOS will say it can't check the app for malware because I don't pay for an Apple developer account. Click Done. Then go to **System Settings → Privacy & Security** and click **Open Anyway** next to LyricScreen. You only do that once.
+2. Open it. macOS will say it can't check the app for malware, because I don't pay for an Apple developer account. Click **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway** next to LyricScreen. You only do this once.
+3. Play a song. LyricScreen asks once for permission to read what's playing.
 
-## Android and desktop
+It updates itself: **Check for Updates…** in the menu bar pulls the newest version from GitHub.
 
-I also made a Flutter version in [`mobile/`](mobile/README.md) for Windows, iOS, Linux and Android. It has the same 40 styles in the same order. It follows the song your player reports, the way the Mac app follows Spotify and Apple Music: lyrics load from LRCLIB, the words light up in time, the colours come from the album cover, and play/pause, skip and seek go back to the player. It has Full Screen Lyrics too (F11 or the full-screen button; Esc leaves, ← → change style, Space plays or pauses). The Mac app is still the only one with the lock screen overlay and the audio tap.
+## Windows, Linux, iOS and Android
 
-Every build is on the [latest release](../../releases/latest):
+There's also a Flutter version in [`mobile/`](mobile/README.md), with the same 40 styles in the same order. It follows the song your player reports, loads lyrics from LRCLIB, lights the words in time, takes its colours from the album cover, and sends play/pause, skip and seek back to the player. It has Full Screen Lyrics and checks GitHub for updates too.
 
-- **Windows:** **LyricScreen-Windows.zip**. Unzip it anywhere and run `LyricScreen.exe`. It follows anything in the Windows media controls: Spotify, Apple Music, Media Player, browsers.
-- **iOS:** **LyricScreen-iOS-unsigned.ipa**. It isn't signed, so you sign it with your own Apple ID (AltStore, Sideloadly or Xcode) to install it. iOS only shares the Music app's player.
-- **Linux:** **LyricScreen-Linux.tar.gz**. Unpack it and run `./lyricscreen`. It follows any MPRIS player (Spotify, Rhythmbox, browsers).
-- **Android:** **LyricScreen-Android.apk**. Android asks you once to allow notification access, which is how it shares what's playing in Spotify, YouTube Music and the rest.
+| Platform | Download | Follows |
+| --- | --- | --- |
+| **Windows** | **LyricScreen-Windows.zip**. Unzip anywhere, run `LyricScreen.exe`. | Anything in the Windows media controls: Spotify, Apple Music, Media Player, browsers |
+| **Linux** | **LyricScreen-Linux.tar.gz**. Unpack, run `./lyricscreen`. | Any MPRIS player: Spotify, Rhythmbox, browsers |
+| **Android** | **LyricScreen-Android.apk**. Allow notification access once. | Spotify, YouTube Music and the rest |
+| **iOS** | **LyricScreen-iOS-unsigned.ipa**. Sign it with your own Apple ID (AltStore, Sideloadly or Xcode). | The Music app (iOS only shares that one) |
 
-GitHub Actions builds all four on every push, and a version tag publishes them. You can build them yourself with `flutter build windows`, `flutter build ios --no-codesign`, `flutter build linux` or `flutter build apk` in `mobile/`.
-
-See [`mobile/README.md`](mobile/README.md) for the rest.
+All four are on the [latest release](../../releases/latest). GitHub Actions builds them on every push, and a version tag publishes them. See [`mobile/README.md`](mobile/README.md) for more.
 
 ## Using it
 
-![LyricScreen word-by-word lyrics on the macOS lock screen in Visual style in 4K](docs/media/4k/lyricscreen-lockscreen-4k.jpg)
+<table>
+<tr>
+<td width="50%"><img src="docs/media/real/lyricscreen-app-constellation.jpg" alt="The LyricScreen window showing the Constellation style" width="100%"></td>
+<td width="50%"><img src="docs/media/real/lyricscreen-app-japan-3d.jpg" alt="The LyricScreen window showing the Japan 3D style" width="100%"></td>
+</tr>
+<tr>
+<td><sub>The window: pick a style at the top, or from the grid below. Size, Font, Lock Screen, Colors, Live Lyrics and Performance are along the top.</sub></td>
+<td><sub>Every style previews live with sample lines, so you can choose one before a song starts.</sub></td>
+</tr>
+</table>
 
-- Open LyricScreen and connect Spotify or Apple Music. macOS asks once for permission to read what's playing.
-- Pick a style in the window. Then start a song and hit **Full Screen (⌃⌘F)** or lock your Mac (⌃⌘Q).
-- The menu bar icon has the switches I use most (open the window / pinned styles / lyrics on or off / keep the screen awake / show lyrics while unlocked / use the whole lock screen / text size / displays).
-- **Full Screen Lyrics:** hit the ⤢ button under the style or **Control-Command-F** in the window. The style takes over the display in its own Space and scales to fit. Move the mouse for the controls. Use ← and → to change style. Space plays or pauses. Esc leaves. When nothing's playing it waits for Spotify or Apple Music.
-- **Use the whole screen:** turn this on in the Lock Screen panel if you want lyrics edge to edge instead of the strip between the clock and the password box.
-- **Missing or unsynced lyrics:** when LRCLIB has no timed lyrics LyricScreen can listen locally on your Mac and line the words up for you. Nothing gets uploaded. With plain lyrics and a known track length effects start with estimated timing. Local alignment can refine those cues for replay. Live transcription without a reference also uses the selected style.
+- **Pick a style** in the window with the arrows or from the grid, then click **Select**. The pin keeps it in the menu bar's quick list.
+- **Full Screen Lyrics:** press the ⤢ button under the style, or **Control-Command-F**. The style takes over the display in its own Space. Move the mouse for the controls, use **←** and **→** to change style, **Space** to play or pause and **Esc** to leave.
+- **Lock screen:** lock your Mac (**Control-Command-Q**) while music plays and the lyrics show between the clock and the password box. Turn on **Use the whole screen** in the Lock Screen panel for edge-to-edge lyrics.
+- **Menu bar:** open the window, pinned styles, lyrics on or off, keep the screen awake, show lyrics while unlocked, text size and displays.
+- **Colours:** under **Colors → Color match** choose True Match, Vibrant, True Whites & Blacks (the same palette rules as BeatBorder) or Manual for your own two colours.
+- **Performance:** frame-rate presets from 30 to 480 fps or Infinite, and resolution presets from 360p to 8K.
+- **Missing or unsynced lyrics:** when LRCLIB has no timed lyrics, LyricScreen can listen on your Mac and line the words up itself. Nothing is uploaded.
 
 ## The 40 styles
 
-Every style previews with sample text while nothing's playing. That's how I pick one before a song starts.
+Each clip and picture below is the style's live preview, recorded from the app window. The clips play each style for about two seconds.
 
-| Family | Styles |
-| --- | --- |
-| Kinetic Type | Ship · Fisheye · Visual · Fisheye Visual |
-| Motion Scenes | Codestyle · Codestyle Visual · Branches · Web · Constellation · Typeset · Typeset Inverted |
-| Phone Screens | Messages · Money · Map · Japan 3D (Metal Osaka relief) · Notifications |
-| Visualizers | Aurora · Ink · Neon · Departures · Vinyl · Stardust · Prism · Rain · Orbit · Scope · Liquid Glass · Halo · Spatial |
-| Showpieces | Construction · Cables · Hyperspace · Flame · Origami · Mosaic · DJ Booth · Darts · Slime · Cereal · Stained Glass |
+### Kinetic Type
 
-Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons around the word being sung. Spatial lifts glass word tiles into focus. The Showpieces are full scenes like DJ Booth and Darts and Slime. Cables layers heavy studio cables that physically part open to form each glowing word. Slime forms each word from a pool at the center of the screen. The letters melt back into it as the line ends. Mosaic builds each word from glass tiles that fold back toward the center. Cereal letters rise through the milk and sink beneath the surface, leaving ripples. Stained Glass flies jewel-glass shards into leaded words, lights them as they are sung and shatters each line on its way out. Constellation connects stars as each word appears at the end of a line. Departures uses a split-flap board with flights to SNA LAX NRT and COK. I'd show someone those first.
+Type that moves on its own.
 
-Match the album cover in the window and the previews use the same colors and backdrop as live playback. You can change the size and the font and the colors along the top. Under **Color match** you'll find True Match and Vibrant and True Whites & Blacks and Manual (your own two colors) (the same palette rules as BeatBorder). The player dots show what LyricScreen sees. That's also where you'll find the timing nudge and **Look again** for lyrics and **Ask for permission again**.
+https://github.com/user-attachments/assets/dcb5d71e-9c05-47b3-8654-075e44be814f
 
-The **Performance** panel has frame rate presets from 30 fps to 480 fps or Infinite and resolution presets from 360p to 8K. **Check for Updates…** in the menu bar pulls new versions from GitHub.
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/ship.jpg" alt="Ship style, captured from the LyricScreen app" width="100%"><br><strong>Ship</strong><br><sub>Words land one by one on a wall that drifts in 3D.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/fisheye.jpg" alt="Fisheye style, captured from the LyricScreen app" width="100%"><br><strong>Fisheye</strong><br><sub>Three words at a time, swelling through a lens.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/visual.jpg" alt="Visual style, captured from the LyricScreen app" width="100%"><br><strong>Visual</strong><br><sub>A centred stack with an icon beside every word that has one.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/fisheye-visual.jpg" alt="Fisheye Visual style, captured from the LyricScreen app" width="100%"><br><strong>Fisheye Visual</strong><br><sub>Fisheye, with icons.</sub></td>
+</tr>
+</table>
 
-![Kinetic Type Motion Scenes and Phone Screens styles in 4K](docs/media/4k/lyricscreen-family-kinetic-motion-phone-4k.jpg)
+### Motion Scenes
 
-![Visualizer styles in 4K](docs/media/4k/lyricscreen-family-visualizers-4k.jpg)
+Small scenes built around the line.
 
-![Showpieces styles in 4K](docs/media/4k/lyricscreen-family-showpieces-4k.jpg)
+https://github.com/user-attachments/assets/92cda3a3-a40e-4cff-8ba4-713ba8673985
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/codestyle.jpg" alt="Codestyle style, captured from the LyricScreen app" width="100%"><br><strong>Codestyle</strong><br><sub>The lyric typed out as code under a blinking cursor.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/codestyle-visual.jpg" alt="Codestyle Visual style, captured from the LyricScreen app" width="100%"><br><strong>Codestyle Visual</strong><br><sub>Codestyle, with icons.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/branches.jpg" alt="Branches style, captured from the LyricScreen app" width="100%"><br><strong>Branches</strong><br><sub>A line grows, and each word lights a node on it.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/web.jpg" alt="Web style, captured from the LyricScreen app" width="100%"><br><strong>Web</strong><br><sub>Each line spun into a web, one strand per word.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/constellation.jpg" alt="Constellation style, captured from the LyricScreen app" width="100%"><br><strong>Constellation</strong><br><sub>Each sung word lights a star at the tip of a growing constellation.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/typeset.jpg" alt="Typeset style, captured from the LyricScreen app" width="100%"><br><strong>Typeset</strong><br><sub>Lyrics build one word at a time in a centered block of type.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/typeset-inverted.jpg" alt="Typeset Inverted style, captured from the LyricScreen app" width="100%"><br><strong>Typeset Inverted</strong><br><sub>Light album-colored type on a dark canvas.</sub></td>
+<td width="50%"></td>
+</tr>
+</table>
+
+### Phone Screens
+
+The song told through a phone's own screens.
+
+https://github.com/user-attachments/assets/57f5f969-6430-40de-8ae8-8efa4166d98a
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/messages.jpg" alt="Messages style, captured from the LyricScreen app" width="100%"><br><strong>Messages</strong><br><sub>The song as a message thread, a bubble per line.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/money.jpg" alt="Money style, captured from the LyricScreen app" width="100%"><br><strong>Money</strong><br><sub>The song as a run of payments, one per line.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/map.jpg" alt="Map style, captured from the LyricScreen app" width="100%"><br><strong>Map</strong><br><sub>A night walk through the city, with a pin for every lyric line.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/japan-map.jpg" alt="Japan 3D style, captured from the LyricScreen app" width="100%"><br><strong>Japan 3D</strong><br><sub>Follow the lyric route in a dark, three-dimensional city.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/notifications.jpg" alt="Notifications style, captured from the LyricScreen app" width="100%"><br><strong>Notifications</strong><br><sub>Lines arrive as notifications, stacks and widgets.</sub></td>
+<td width="50%"></td>
+</tr>
+</table>
+
+### Visualizers
+
+Light, glass and motion around each word.
+
+https://github.com/user-attachments/assets/05fd45ef-dc87-4021-83ed-8e23e9e00688
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/aurora.jpg" alt="Aurora style, captured from the LyricScreen app" width="100%"><br><strong>Aurora</strong><br><sub>Multi-colour northern lights that surge and ripple on every sung word.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/ink.jpg" alt="Ink style, captured from the LyricScreen app" width="100%"><br><strong>Ink</strong><br><sub>Each word blooms as a drop of ink that bleeds into the page.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/neon.jpg" alt="Neon style, captured from the LyricScreen app" width="100%"><br><strong>Neon</strong><br><sub>Glass tubes bent into the words, striking on with a flicker as they're sung.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/matrix.jpg" alt="Departures style, captured from the LyricScreen app" width="100%"><br><strong>Departures</strong><br><sub>A split-flap board reveals the lyrics beside flights to SNA, LAX, NRT and COK.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/vinyl.jpg" alt="Vinyl style, captured from the LyricScreen app" width="100%"><br><strong>Vinyl</strong><br><sub>The lyrics ride a record's groove and light as they pass under the needle.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/stardust.jpg" alt="Stardust style, captured from the LyricScreen app" width="100%"><br><strong>Stardust</strong><br><sub>Words condense out of drifting dust and blow away after.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/prism.jpg" alt="Prism style, captured from the LyricScreen app" width="100%"><br><strong>Prism</strong><br><sub>Each word waits split into spectrum and converges into white light when sung.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/rain.jpg" alt="Rain style, captured from the LyricScreen app" width="100%"><br><strong>Rain</strong><br><sub>Lyrics wiped onto a fogged window while the rain runs down.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/orbit.jpg" alt="Orbit style, captured from the LyricScreen app" width="100%"><br><strong>Orbit</strong><br><sub>The words ride a tilted ring that turns each one to the front as it's sung.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/scope.jpg" alt="Scope style, captured from the LyricScreen app" width="100%"><br><strong>Scope</strong><br><sub>An oscilloscope beam sweeps the line and traces every word's waveform.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/liquid-glass.jpg" alt="Liquid Glass style, captured from the LyricScreen app" width="100%"><br><strong>Liquid Glass</strong><br><sub>A liquid-glass lens glides from word to word, magnifying each one as it lights.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/halo.jpg" alt="Halo style, captured from the LyricScreen app" width="100%"><br><strong>Halo</strong><br><sub>Living ribbons of coloured light circle each word as it's sung.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/spatial.jpg" alt="Spatial style, captured from the LyricScreen app" width="100%"><br><strong>Spatial</strong><br><sub>Glass word tiles float on a shelf and the sung word lifts into focus.</sub></td>
+<td width="50%"></td>
+</tr>
+</table>
+
+### Showpieces
+
+Whole scenes. These are the heavy ones.
+
+https://github.com/user-attachments/assets/8228aefb-ab84-44c4-ad18-ce36be21a60c
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/construction.jpg" alt="Construction style, captured from the LyricScreen app" width="100%"><br><strong>Construction</strong><br><sub>A neon-lit building site where towers rise and window lights draw each word.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/cables.jpg" alt="Cables style, captured from the LyricScreen app" width="100%"><br><strong>Cables</strong><br><sub>Dense stacked cables flex and part open to reveal each glowing word in the gap.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/hyperspace.jpg" alt="Hyperspace style, captured from the LyricScreen app" width="100%"><br><strong>Hyperspace</strong><br><sub>Turns through a wormhole bring every new word to the front.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/flame.jpg" alt="Flame style, captured from the LyricScreen app" width="100%"><br><strong>Flame</strong><br><sub>White-hot flame letters burn bright and surge with the beat.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/origami.jpg" alt="Origami style, captured from the LyricScreen app" width="100%"><br><strong>Origami</strong><br><sub>Folded paper facets unfold into sculptural words.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/mosaic.jpg" alt="Mosaic style, captured from the LyricScreen app" width="100%"><br><strong>Mosaic</strong><br><sub>Glass tiles fan out from the center and fit together into each word.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/dj-booth.jpg" alt="DJ Booth style, captured from the LyricScreen app" width="100%"><br><strong>DJ Booth</strong><br><sub>A live DJ booth, club lights and a jumping crowd while the lyrics roll past.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/darts.jpg" alt="Darts style, captured from the LyricScreen app" width="100%"><br><strong>Darts</strong><br><sub>A dart lands on the angled board for each word.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/slime.jpg" alt="Slime style, captured from the LyricScreen app" width="100%"><br><strong>Slime</strong><br><sub>A pool of liquid at the center flows into the lyrics and draws them back in.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/cereal.jpg" alt="Cereal style, captured from the LyricScreen app" width="100%"><br><strong>Cereal</strong><br><sub>Letters rise through the milk, float as they’re sung and sink beneath the surface.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/real/styles/stained-glass.jpg" alt="Stained Glass style, captured from the LyricScreen app" width="100%"><br><strong>Stained Glass</strong><br><sub>Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters.</sub></td>
+<td width="50%"></td>
+</tr>
+</table>
 
 ## How it works
 
-![LyricScreen architecture and audio-synced timing pipeline in 4K](docs/media/4k/lyricscreen-how-it-works-4k.png)
-
-I'll keep this short.
-
 - LyricScreen asks Spotify or Apple Music what's playing and how far into the song you are.
-- Lyrics come from [LRCLIB](https://lrclib.net) (a free lyrics database). I use word timing when it's there. When it isn't I estimate it from the line timing or line the words up locally on your Mac.
-- Audio sync listens to your Mac's own sound through a private Core Audio tap. It stays on your Mac. Nothing is recorded and nothing is sent anywhere.
-- Lock screen lyrics sit in a private window space above the lock screen. They're click-through and never take focus. It's a private API so a future macOS update could break it.
-- Colors come from the album art with the same palette rules as BeatBorder (True Match / Vibrant / True Whites & Blacks).
+- Lyrics come from [LRCLIB](https://lrclib.net), a free lyrics database. It uses word timing when LRCLIB has it. Otherwise it estimates word timing from the line timing, or lines the words up by listening on your Mac.
+- Audio sync listens to your Mac's own sound through a private Core Audio tap. It stays on your Mac: nothing is recorded and nothing is sent anywhere.
+- Lock-screen lyrics sit in a private window space above the lock screen. They're click-through and never take focus. It's a private API, so a future macOS update could break it.
+- Colours come from the album art, with the same palette rules as [BeatBorder](https://github.com/johansimn/BeatBorder).
 
 ## Build
 
-For the Mac app I only need the Xcode Command Line Tools.
+The Mac app only needs the Xcode Command Line Tools.
 
 ```sh
 ./build.sh                                  # build/LyricScreen.app
 ./package.sh                                # universal (Apple silicon + Intel) dist/LyricScreen.zip
 tools/render.sh visual /tmp/frames 5 9      # render style frames to PNGs
-tools/record4k.sh images /tmp/lyric-4k      # 4K wall + posters + stills + diagrams
-tools/record4k.sh wallvideo /tmp/wall.mp4 18 14 60          # 4K 60 fps wall clip
-tools/record4k.sh reel /tmp/reel.mp4 showpieces 3.0 14 60   # 4K 60 fps Showpieces clip
-tools/record4k.sh reel /tmp/reel.mp4 all 1.4 11 60          # 4K 60 fps 40-style clip
 tools/smooth.sh visual                      # smoothness probe
 tools/clocksim.sh                           # song clock simulator
 tools/gentest.sh                            # lyric alignment and timing checks
@@ -162,16 +227,16 @@ tools/palettetest.sh                        # palette checks
 tools/timingtest.sh                         # timing checks
 ```
 
-`build.sh` uses the macOS 26.5 SDK. The 27 SDK ships SwiftUI's `@State` as a macro that needs full Xcode so I pin the SDK here.
+`build.sh` uses the macOS 26.5 SDK. The 27 SDK ships SwiftUI's `@State` as a macro that needs full Xcode, so the SDK is pinned.
+
+For the other platforms, run `flutter build windows`, `flutter build linux`, `flutter build apk` or `flutter build ios --no-codesign` in `mobile/`.
 
 ## Limits
 
-I'd rather be upfront about this stuff.
-
-- The Mac app needs macOS 26 (Tahoe) or newer. It only works with Spotify and Apple Music right now.
-- Lock screen lyrics use a private system space. They work today and a future macOS update could break them.
-- Audio sync needs System Audio Recording permission and only works on the Mac. Nothing leaves your Mac.
-- Windows, Linux and Android don't let apps draw on the lock screen, so the Flutter app has Full Screen Lyrics and a Keep the window on top setting instead. It can't line lyrics up by listening to the audio, and it can't write lyrics for songs LRCLIB doesn't have.
+- The Mac app needs macOS 26 (Tahoe) or newer and works with Spotify and Apple Music only.
+- Lock-screen lyrics use a private system space. They work today, but a future macOS update could break them.
+- Audio sync needs the System Audio Recording permission and only works on the Mac.
+- Windows, Linux and Android don't let apps draw on the lock screen, so the Flutter app has Full Screen Lyrics and a Keep the window on top setting instead. It can't line lyrics up by listening, and it can't write lyrics for songs LRCLIB doesn't have.
 - iOS can't draw over other apps or capture audio, and it only shares the Music app's player.
 - Apple's fonts can't ship with the app, so Windows, Linux and Android use the closest font they have.
-- GitHub Actions builds Windows, Linux, iOS and Android. I haven't run them on a real Windows or Linux machine yet so tell me if something feels off.
+- GitHub Actions builds Windows, Linux, iOS and Android, but I haven't run them on a real Windows or Linux machine yet. Tell me if something feels off.
