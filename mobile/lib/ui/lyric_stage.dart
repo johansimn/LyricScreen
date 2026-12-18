@@ -205,7 +205,7 @@ class LyricStage extends StatelessWidget {
       StyleID.neon => MacStyleStage<EffectLayout>(style: const NeonStyle(), args: effectArgs),
       StyleID.matrix => MatrixStage(args: effectArgs),
       StyleID.vinyl => MacStyleStage<EffectLayout>(style: const VinylStyle(), args: effectArgs),
-      StyleID.stardust => StardustStage(args: effectArgs),
+      StyleID.stardust => MacStyleStage<EffectLayout>(style: const StardustStyle(), args: effectArgs),
       StyleID.prism => MacStyleStage<EffectLayout>(style: const PrismStyle(), args: effectArgs),
       StyleID.rain => MacStyleStage<EffectLayout>(style: const RainStyle(), args: effectArgs),
       StyleID.orbit => OrbitStage(args: effectArgs),

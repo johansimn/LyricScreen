@@ -494,13 +494,13 @@ class MacStyleStage<P> extends StatelessWidget {
     if (_preparedCache.length > 90) _preparedCache.remove(_preparedCache.keys.first);
     return CustomPaint(
       size: args.canvas,
-      painter: _MacPainter<P>(style, hit.value as P, args.time, env),
+      painter: _MacPainter<P>(style, hit.value as P, args.time, env, GlyphSampler.revision),
     );
   }
 }
 
 class _MacPainter<P> extends CustomPainter {
-  _MacPainter(this.style, this.prepared, this.t, this.env);
+  _MacPainter(this.style, this.prepared, this.t, this.env, Listenable repaint) : super(repaint: repaint);
   final MacStyle<P> style;
   final P prepared;
   final double t;
@@ -516,4 +516,66 @@ class _MacPainter<P> extends CustomPainter {
 
   @override
   bool shouldRepaint(_MacPainter<P> old) => old.t != t || !identical(old.prepared, prepared) || old.env.key != env.key;
+}
+
+// MARK: - Glyph samples
+
+/// Points inside a word's glyphs on a square grid of `pitch` (EffectBuilder.samples in Swift): the
+/// word is rasterised at 3x3 pixels per cell and a cell counts when over 38 % covered. Flutter reads
+/// pixels asynchronously, so [points] returns null the first time, samples in the background and
+/// bumps [revision] (which repaints every Mac style stage) when the points are ready.
+abstract final class GlyphSampler {
+  static final ValueNotifier<int> revision = ValueNotifier(0);
+  static final Map<String, List<Offset>> _done = {};
+  static final Set<String> _pending = {};
+
+  static List<Offset>? points(String text, MacFont font, double width, double ascent, double descent, double pitch) {
+    final key = '$text|${font.family}|${font.weight.value}|${font.size}|${pitch.toStringAsFixed(3)}';
+    final hit = _done[key];
+    if (hit != null) return hit;
+    if (_pending.add(key)) {
+      _sample(text, font, width, ascent, descent, pitch).then((pts) {
+        _pending.remove(key);
+        if (_done.length > 600) _done.remove(_done.keys.first);
+        _done[key] = pts;
+        revision.value++;
+      }, onError: (Object _) {
+        _pending.remove(key);
+      });
+    }
+    return null;
+  }
+
+  static Future<List<Offset>> _sample(String text, MacFont font, double width, double ascent, double descent, double pitch) async {
+    const ss = 3;
+    final scale = ss / pitch;
+    final h = ascent + descent;
+    final pw = (width * scale).ceil() + 2, ph = (h * scale).ceil() + 2;
+    if (pw <= 0 || ph <= 0 || pw * ph >= 4000000) return const [];
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    c.drawRect(Rect.fromLTWH(0, 0, pw.toDouble(), ph.toDouble()), Paint()..color = const Color(0xFF000000));
+    c.scale(scale);
+    MacText.drawOnBaseline(c, text, font, const Color(0xFFFFFFFF), Offset(0, ascent));
+    final image = await rec.endRecording().toImage(pw, ph);
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    if (data == null) return const [];
+    final out = <Offset>[];
+    final cols = (width / pitch).floor() + 1, rows = (h / pitch).floor() + 1;
+    for (var r = 0; r < rows; r++) {
+      for (var col = 0; col < cols; col++) {
+        var sum = 0;
+        for (var dy = 0; dy < ss; dy++) {
+          for (var dx = 0; dx < ss; dx++) {
+            final x = col * ss + dx, y = r * ss + dy;
+            if (x >= pw || y >= ph) continue;
+            sum += data.getUint8((y * pw + x) * 4);
+          }
+        }
+        if (sum / (ss * ss * 255) > 0.38) out.add(Offset((col + 0.5) * pitch, (r + 0.5) * pitch - h / 2));
+      }
+    }
+    return out;
+  }
 }
