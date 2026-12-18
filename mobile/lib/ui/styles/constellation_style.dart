@@ -1,16 +1,21 @@
+import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
-import '../color_utils.dart';
 import 'effect_stage.dart';
-import 'style_paint_utils.dart';
+import 'glyph_fx.dart';
 
-/// Constellation: every lyric phrase is traced across a deep star-filled sky as a growing
-/// constellation. Upcoming stars shimmer faintly ahead of the line; each sung word ignites its
-/// star with a nova burst, orbital ring, connecting star-thread and crisp glowing label beside
-/// the star tip before the figure fades and drifts softly into space.
+/// Constellation: every lyric line is traced across the sky as a constellation. Its stars show as
+/// faint points as the line approaches; each word ignites its star with a brief flare, its name
+/// appears beside it like a star-chart label, and a fine line links it to the previous star. When
+/// the line is over the figure dims and drifts away. A sparse, still starfield sits behind.
+///
+/// Port of ConstellationStyle.swift (the words-on-stars version). Pure function of song time:
+/// layout happens once per song and canvas; flares, line draws and fades are closed-form in t.
 class ConstellationStage extends StatelessWidget {
   const ConstellationStage({super.key, required this.args});
 
@@ -18,964 +23,865 @@ class ConstellationStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final layout = _constellationLayoutFor(args);
+    final p = _constellationPrepared(args);
     return SizedBox(
       width: args.canvas.width,
       height: args.canvas.height,
       child: RepaintBoundary(
         child: CustomPaint(
           size: args.canvas,
-          painter: _ConstellationPainter(args: args, layout: layout),
+          painter: _ConstellationPainter(p, args.time, args.settings.reduceMotion),
         ),
       ),
     );
   }
 }
 
-const double _appearLead = 0.5;
-const double _linkTime = 0.25;
-const double _flare = 0.6;
-const double _leave = 0.9;
-final double _flareFloor = math.exp(-5.5 * _flare);
-
-class _RealConstellation {
-  const _RealConstellation({
-    required this.name,
-    required this.subtitle,
-    required this.stars,
-    required this.edges,
-  });
-
-  final String name;
-  final String subtitle;
-  final List<(double x, double y, double mag)> stars;
-  final List<(int, int)> edges;
+class _Word {
+  const _Word(this.text, this.start, this.end);
+  final String text;
+  final double start, end;
 }
 
-const List<_RealConstellation> _realConstellations = [
-  _RealConstellation(name: 'ARIES', subtitle: 'THE RAM', stars: [
-    (0.10, -0.04, 0.18), (-0.26, -0.28, 0.48), (-0.54, -0.44, 0.68),
-    (0.48, -0.36, 0.76), (0.88, 0.04, 0.80), (0.62, 0.42, 0.88), (0.26, 0.24, 0.86),
-  ], edges: [(0, 1), (1, 2), (1, 3), (3, 4), (4, 5), (5, 0), (0, 6)]),
-  _RealConstellation(name: 'CANCER', subtitle: 'THE CRAB', stars: [
-    (-0.76, 0.36, 0.72), (0.14, 0.26, 0.52), (0.06, -0.14, 0.58),
-    (0.72, -0.52, 0.78), (-0.52, -0.56, 0.78), (0.86, 0.16, 0.88),
-    (-0.18, -0.82, 0.86), (0.44, 0.72, 0.84),
-  ], edges: [(0, 1), (1, 2), (2, 4), (1, 5), (1, 3), (2, 6), (1, 7)]),
-  _RealConstellation(name: 'LIBRA', subtitle: 'THE SCALES', stars: [
-    (-0.44, -0.72, 0.48), (-0.72, -0.24, 0.52), (0.64, 0.56, 0.62),
-    (0.14, 0.12, 0.68), (0.30, -0.16, 0.76), (0.44, 0.82, 0.78),
-    (-0.18, 0.64, 0.84), (0.86, 0.06, 0.84),
-  ], edges: [(0, 1), (0, 4), (1, 3), (4, 3), (3, 2), (3, 5), (2, 5), (1, 6), (2, 7)]),
-  _RealConstellation(name: 'CASSIOPEIA', subtitle: 'THE QUEEN', stars: [
-    (-0.78, -0.38, 0.48), (-0.36, 0.10, 0.24), (0.02, -0.38, 0.30),
-    (0.42, 0.18, 0.48), (0.82, -0.30, 0.54), (-0.10, 0.56, 0.82),
-    (0.52, 0.68, 0.82), (0.24, -0.08, 0.86),
-  ], edges: [(0, 1), (1, 2), (2, 3), (3, 4), (1, 5), (3, 6), (2, 7)]),
-  _RealConstellation(name: 'CYGNUS', subtitle: 'THE SWAN', stars: [
-    (-0.20, -0.86, 0.14), (0.02, 0.02, 0.38), (0.68, -0.10, 0.44),
-    (-0.62, -0.08, 0.54), (0.12, 0.88, 0.38), (-0.08, 0.52, 0.76),
-    (0.56, 0.24, 0.72), (0.50, 0.50, 0.82), (-0.34, 0.74, 0.80),
-  ], edges: [(0, 1), (1, 4), (3, 1), (1, 2), (2, 6), (6, 7), (7, 4), (1, 5), (5, 8), (8, 4)]),
-  _RealConstellation(name: 'LYRA', subtitle: 'THE LYRE', stars: [
-    (0.00, -0.78, 0.10), (-0.28, -0.28, 0.62), (-0.22, 0.02, 0.58),
-    (-0.05, 0.35, 0.62), (-0.35, 0.65, 0.52), (0.25, 0.55, 0.46),
-    (0.18, 0.18, 0.62), (0.22, -0.20, 0.58), (0.44, -0.44, 0.82), (0.38, 0.74, 0.86),
-  ], edges: [(0, 1), (1, 2), (2, 3), (2, 4), (4, 3), (3, 5), (5, 6), (6, 2), (1, 7), (7, 6), (7, 8), (5, 9)]),
-  _RealConstellation(name: 'GEMINI', subtitle: 'THE TWINS', stars: [
-    (0.34, -0.86, 0.34), (0.04, -0.42, 0.24), (-0.16, 0.84, 0.44),
-    (-0.04, 0.22, 0.58), (0.38, 0.06, 0.64), (-0.44, 0.26, 0.68),
-    (-0.54, 0.56, 0.78), (0.60, 0.54, 0.78), (0.12, 0.56, 0.82), (-0.64, -0.06, 0.82),
-  ], edges: [(0, 1), (1, 3), (3, 2), (0, 4), (4, 3), (1, 5), (5, 6), (4, 7), (3, 8), (1, 9)]),
-  _RealConstellation(name: 'PISCES', subtitle: 'THE FISH', stars: [
-    (0.05, 0.45, 0.42), (-0.66, -0.42, 0.44), (-0.78, -0.15, 0.62),
-    (-0.10, -0.68, 0.68), (-0.45, -0.72, 0.62), (0.28, 0.15, 0.68),
-    (0.60, 0.25, 0.72), (0.78, 0.55, 0.68), (0.55, 0.82, 0.78), (0.15, 0.92, 0.68),
-  ], edges: [(0, 1), (1, 2), (1, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (8, 9)]),
-  _RealConstellation(name: 'LEO', subtitle: 'THE LION', stars: [
-    (-0.86, 0.48, 0.14), (-0.50, 0.22, 0.62), (-0.28, -0.04, 0.28),
-    (-0.04, -0.22, 0.62), (-0.18, -0.48, 0.68), (-0.42, -0.68, 0.54),
-    (0.22, -0.28, 0.44), (0.48, -0.12, 0.54), (0.92, -0.20, 0.24),
-    (0.66, 0.28, 0.82), (0.20, 0.50, 0.86),
-  ], edges: [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (2, 6), (6, 7), (7, 8), (3, 6), (6, 9), (6, 10)]),
-  _RealConstellation(name: 'ORION', subtitle: 'THE HUNTER', stars: [
-    (-0.42, -0.62, 0.14), (0.42, -0.58, 0.34), (-0.18, 0.00, 0.44),
-    (0.00, 0.02, 0.34), (0.18, 0.04, 0.44), (-0.36, 0.68, 0.40),
-    (0.42, 0.72, 0.10), (0.02, -0.30, 0.58), (-0.30, 0.30, 0.52),
-    (0.02, -0.78, 0.66), (0.64, -0.20, 0.78), (-0.76, -0.06, 0.80),
-  ], edges: [(0, 7), (7, 1), (0, 2), (1, 4), (2, 3), (3, 4), (2, 5), (4, 6), (5, 6), (3, 8), (2, 8), (1, 7), (7, 9), (0, 11), (1, 10)]),
-  _RealConstellation(name: 'URSA MAJOR', subtitle: 'THE GREAT BEAR', stars: [
-    (-0.84, -0.42, 0.28), (-0.72, 0.10, 0.38), (-0.36, 0.20, 0.44),
-    (-0.22, -0.18, 0.54), (0.12, -0.25, 0.28), (0.42, -0.20, 0.34),
-    (0.80, -0.05, 0.34), (-0.96, 0.28, 0.74), (0.10, -0.62, 0.78),
-    (0.08, -0.12, 0.84), (0.66, 0.42, 0.86), (-0.50, 0.60, 0.84), (0.36, -0.68, 0.72),
-  ], edges: [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (1, 7), (4, 8), (5, 12), (6, 10), (1, 11), (2, 11), (4, 9)]),
-  _RealConstellation(name: 'SAGITTARIUS', subtitle: 'THE ARCHER', stars: [
-    (-0.16, -0.46, 0.42), (-0.46, -0.10, 0.52), (-0.56, 0.34, 0.28),
-    (-0.10, 0.20, 0.42), (0.26, -0.18, 0.32), (0.42, -0.02, 0.58),
-    (0.18, -0.38, 0.56), (0.56, 0.30, 0.58), (0.12, 0.52, 0.62),
-    (0.56, -0.48, 0.52), (0.74, -0.20, 0.68), (0.68, -0.62, 0.62), (0.90, -0.42, 0.80),
-  ], edges: [(1, 2), (2, 3), (3, 1), (3, 8), (1, 0), (0, 6), (6, 4), (4, 5), (5, 7), (4, 7), (7, 8), (0, 1), (4, 9), (9, 11), (11, 10), (10, 12), (5, 10)]),
-  _RealConstellation(name: 'DRACO', subtitle: 'THE DRAGON', stars: [
-    (-0.84, 0.16, 0.34), (-0.72, -0.18, 0.38), (-0.56, -0.44, 0.42),
-    (-0.46, -0.14, 0.48), (-0.30, 0.22, 0.52), (-0.12, 0.46, 0.44),
-    (0.14, 0.34, 0.54), (0.34, 0.02, 0.40), (0.28, -0.34, 0.46),
-    (0.50, -0.54, 0.32), (0.76, -0.42, 0.48), (0.88, -0.68, 0.26), (0.68, -0.78, 0.44), (-0.08, -0.02, 0.64),
-  ], edges: [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (12, 9), (7, 13)]),
-  _RealConstellation(name: 'SCORPIUS', subtitle: 'THE SCORPION', stars: [
-    (-0.04, 0.04, 0.12), (-0.26, -0.56, 0.42), (0.06, -0.46, 0.48),
-    (0.26, -0.22, 0.68), (-0.44, -0.70, 0.62), (0.06, -0.14, 0.74),
-    (0.24, 0.30, 0.58), (0.16, 0.56, 0.52), (0.06, 0.78, 0.58),
-    (0.36, 0.88, 0.52), (0.64, 0.82, 0.62), (0.84, 0.60, 0.42),
-    (0.86, 0.34, 0.62), (0.74, 0.04, 0.52), (0.60, -0.12, 0.28), (0.52, -0.24, 0.58),
-  ], edges: [(4, 1), (1, 2), (2, 3), (3, 0), (2, 5), (0, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (12, 13), (13, 14), (14, 15), (0, 5), (0, 3)]),
-];
-
-class _StarNode {
-  const _StarNode({
-    required this.word,
-    required this.pos,
-    required this.labelOffset,
-    required this.labelAbove,
-    required this.maxFitScale,
-    required this.size,
-  });
-
-  final LyricWord word;
-  final Offset pos;
-  final Offset labelOffset;
+class _Star {
+  const _Star(this.word, this.p, this.labelAbove, this.labelScale, this.size);
+  final _Word word;
+  final Offset p;
   final bool labelAbove;
-  final double maxFitScale;
+  final double labelScale;
   final double size;
 }
 
-class _ConstellationFigure {
-  _ConstellationFigure({
-    required this.name,
-    required this.subtitle,
-    required this.start,
-    required this.end,
-    required this.leave,
-    required this.guideStars,
-    required this.guideEdges,
-    required this.stars,
-    required this.drift,
-  });
-
-  final String name;
-  final String subtitle;
-  final double start;
+class _Figure {
+  _Figure(this.start, this.end, this.leave, this.stars, this.drift);
+  final double start; // first word of the figure
   double end;
   double leave;
-  final List<(Offset pos, double size)> guideStars;
-  final List<(int, int)> guideEdges;
-  final List<_StarNode> stars;
-  final Offset drift;
+  final List<_Star> stars;
+  final Offset drift; // where it drifts while fading out
 }
 
 class _Speck {
-  const _Speck(this.pos, this.r, this.phase, this.tint);
-  final Offset pos;
-  final double r;
-  final double phase;
-  final double tint;
+  const _Speck(this.p, this.r, this.phase, this.tint);
+  final Offset p;
+  final double r, phase, tint;
 }
 
 class _Meteor {
   const _Meteor(this.time, this.start, this.drift);
   final double time;
-  final Offset start;
-  final Offset drift;
+  final Offset start, drift;
 }
 
-class _ConstellationLayout {
-  const _ConstellationLayout({
+/// The nebula plate is generated off the UI isolate and decoded asynchronously; the painter
+/// repaints once it is ready.
+class _Nebula extends ChangeNotifier {
+  ui.Image? image;
+
+  void set(ui.Image value) {
+    image = value;
+    notifyListeners();
+  }
+}
+
+class _Prepared {
+  _Prepared({
     required this.figures,
     required this.specks,
-    required this.dust,
-    required this.galaxy,
+    required this.dustPlate,
+    required this.dustForeground,
+    required this.galaxyPlate,
+    required this.nebula,
     required this.meteors,
-    required this.rests,
     required this.fontSize,
-    required this.fontFamily,
+    required this.font,
     required this.unit,
+    required this.starts,
+    required this.rests,
+    required this.immersive,
+    required this.lowPower,
+    required this.size,
+    required this.text,
+    required this.highlight,
   });
 
-  final List<_ConstellationFigure> figures;
+  final List<_Figure> figures;
   final List<_Speck> specks;
-  final List<Path> dust;
-  final List<Path> galaxy;
+  final ui.Image? dustPlate;
+  final Path dustForeground;
+  final ui.Image? galaxyPlate;
+  final _Nebula nebula;
   final List<_Meteor> meteors;
-  final List<(double, double)> rests;
   final double fontSize;
-  final String? fontFamily;
+  final GlyphFont font;
   final double unit;
+  final List<double> starts;
+  final List<(double, double)> rests;
+  final bool immersive, lowPower;
+  final Size size;
+  final Color text, highlight;
+  late final List<double> meteorTimes = [for (final m in meteors) m.time];
 }
 
-final Map<String, _ConstellationLayout> _constellationCache = <String, _ConstellationLayout>{};
+const double _appearLead = 0.5; // upcoming stars fade in this long before the line
+const double _flare = 0.6; // a star's ignition
+const double _linkTime = 0.25; // the line to the previous star draws in this long
+const double _leave = 0.9; // a finished figure dims and drifts this long
+final double _flareFloor = math.exp(-5.5 * _flare);
 
-_ConstellationLayout _constellationLayoutFor(EffectStageArgs args) {
-  final W = args.canvas.width;
-  final H = args.canvas.height;
-  final key = '${W.toStringAsFixed(1)}x${H.toStringAsFixed(1)}|'
-      '${args.settings.textScale.toStringAsFixed(2)}|${args.settings.font.name}|'
-      '${args.preview ? 1 : 0}|${args.settings.reduceMotion ? 1 : 0}|'
-      '${identityHashCode(args.lyrics)}';
-  final hit = _constellationCache[key];
+/// The laid-out figures, for tests: (start, end, leave, words, star centres, labels above).
+@visibleForTesting
+List<({double start, double end, double leave, List<String> words, List<Offset> stars, List<bool> above})>
+    debugConstellationFigures(EffectStageArgs args) {
+  final p = _constellationPrepared(args);
+  return [
+    for (final f in p.figures)
+      (
+        start: f.start,
+        end: f.end,
+        leave: f.leave,
+        words: [for (final s in f.stars) s.word.text],
+        stars: [for (final s in f.stars) s.p],
+        above: [for (final s in f.stars) s.labelAbove],
+      ),
+  ];
+}
+
+// MARK: - Prepare
+
+final Map<String, _Prepared> _cache = <String, _Prepared>{};
+
+_Prepared _constellationPrepared(EffectStageArgs a) {
+  final c = a.colors;
+  final key = '${identityHashCode(a.lyrics)}|${a.lyrics.lines.length}|${a.canvas.width.toStringAsFixed(1)}x'
+      '${a.canvas.height.toStringAsFixed(1)}|${a.settings.textScale.toStringAsFixed(3)}|${a.settings.font.name}|'
+      '${a.preview}|${a.settings.reduceMotion}|${c.text.argb}|${c.highlight.argb}';
+  final hit = _cache[key];
   if (hit != null) return hit;
+  final built = _prepare(a);
+  if (_cache.length >= 3) _cache.remove(_cache.keys.first);
+  _cache[key] = built;
+  return built;
+}
 
-  final unit = math.max(math.min(W / 1512.0, H / 560.0), 0.18);
-  final typeScale = math.min(W / 1100.0, H / 550.0);
-  final scale = args.preview ? 1.0 : args.settings.textScale.clamp(0.65, 1.45).toDouble();
-  final fontSize = math.min(H * 0.086, math.max(10.0, 38.0 * typeScale * scale * (args.preview ? 1.25 : 1.0)));
-  final family = args.settings.font.family;
-  final immersive = !args.preview && !args.settings.reduceMotion;
+List<_Word> _lineWords(LyricLine line) {
+  final words = [
+    for (final w in line.words)
+      if (w.display.isNotEmpty) _Word(w.display, w.start, w.end),
+  ];
+  if (words.isNotEmpty || line.words.isNotEmpty) return words;
+  // A line without word timing: spread its words over the line, as the Mac timeline does.
+  final parts = line.text.trim().split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+  if (parts.isEmpty) return const [];
+  final step = math.max(line.end - line.start, 0.4) / parts.length;
+  return [
+    for (var i = 0; i < parts.length; i++) _Word(parts[i], line.start + step * i, line.start + step * (i + 1)),
+  ];
+}
 
-  const skySeed = 0x57A4F1E;
-  double skyRand(int a, int b) => hashUnit(a, b, 21, skySeed);
-  double skyRange(int a, int b, double lo, double hi) => lo + (hi - lo) * skyRand(a, b);
+_Prepared _prepare(EffectStageArgs args) {
+  final W = math.max(args.canvas.width, 1.0), H = math.max(args.canvas.height, 1.0);
+  const top = 0.0;
+  final height = math.max(1.0, H - top);
+  final immersive = !args.preview;
+  final lowPower = args.preview;
+  final rm = args.settings.reduceMotion;
+  final seed = fxSongSeed(args.lyrics);
+  final text = fxFromRgba(args.colors.text);
+  final highlight = fxFromRgba(args.colors.highlight);
 
-  final speckCount = args.settings.reduceMotion ? 24 : (args.preview ? 44 : 88);
-  final specks = List<_Speck>.generate(speckCount, (i) {
-    return _Speck(
-      Offset(skyRange(i, 1, 0, W), skyRange(i, 2, 0, H)),
-      skyRange(i, 3, 0.52, 1.65) * math.max(unit, 0.5),
-      skyRange(i, 4, 0, math.pi * 2),
-      skyRand(i, 5),
-    );
-  });
+  // Mac: min(height * 0.086, max(10, 38 * min(W / 1100, height / 550) * sizeScale)). A phone in
+  // portrait is narrow, so the width term uses 640 to keep the labels legible; at the Mac's own
+  // canvas size both give the same type. The unit follows the type, so decorations keep the Mac's
+  // proportions to the words.
+  final typeScale = math.min(W / 640, height / 550);
+  final sizeScale = args.preview ? 1.0 : args.settings.textScale.clamp(0.75, 1.6).toDouble();
+  final baseSize = math.min(height * 0.086, math.max(10.0, 38 * typeScale));
+  final fontSize = math.min(height * 0.086, math.max(10.0, 38 * typeScale * sizeScale));
+  final unit = math.max(baseSize / 38.7, 0.18);
+  final font = GlyphFont(size: fontSize, family: args.settings.font.family, weight: FontWeight.w700);
 
-  final dustCount = args.preview ? 180 : 620;
+  final lines = args.lyrics.lines;
+  final duration = args.lyrics.estimatedDuration ?? (lines.isEmpty ? 0.0 : lines.last.end);
+
+  final sky = FxRandom(seed, 21);
+  final speckCount = lowPower ? 24 : (immersive ? 104 : 55);
+  final specks = [
+    for (var i = 0; i < speckCount; i++)
+      _Speck(Offset(sky.range(0, W), sky.range(0, H)), sky.range(0.52, 1.65) * math.max(unit, 0.5),
+          sky.range(0, math.pi * 2), sky.unit()),
+  ];
+  final nebula = _Nebula();
+  _makeNebula(nebula, Size(W, H), seed, highlight, preview: args.preview);
   final dust = List<Path>.generate(5, (_) => Path());
+  final dustCount = immersive ? 2400 : 940;
   for (var i = 0; i < dustCount; i++) {
-    final along = skyRand(i, 11);
-    final scatter = (skyRand(i, 12) + skyRand(i, 13) - 1.0) * H * 0.34;
+    final along = sky.unit();
+    final scatter = (sky.unit() + sky.unit() - 1) * H * 0.36;
     final x = W * along;
-    final y = i % 4 == 0 ? H * skyRand(i, 14) : H * (0.72 - 0.43 * along) + scatter + math.sin(along * 6.0) * H * 0.09;
-    final r = (0.26 + 1.25 * math.pow(skyRand(i, 15), 3.6)) * math.max(unit, 0.49);
+    final y = i % 4 == 0 ? H * sky.unit() : H * (0.72 - 0.43 * along) + scatter + math.sin(along * 6.0) * H * 0.09;
+    final r = (0.26 + 1.25 * math.pow(sky.unit(), 3.9)) * math.max(unit, 0.49);
     dust[i % dust.length].addOval(Rect.fromCircle(center: Offset(x, y), radius: r));
   }
-
   final galaxy = List<Path>.generate(5, (_) => Path());
   if (immersive) {
-    for (var i = 0; i < 650; i++) {
+    for (var i = 0; i < 3400; i++) {
       final arm = (i % 4) * math.pi / 2;
-      final r = math.pow(skyRand(i, 21), 1.1).toDouble();
-      final spread = (skyRand(i, 22) + skyRand(i, 23) - 1.0) * (0.15 + 0.69 * r);
+      final r = math.pow(sky.unit(), 1.1).toDouble();
+      final spread = (sky.unit() + sky.unit() - 1) * (0.15 + 0.69 * r);
       final angle = arm + r * 5.4 + spread;
-      final gx = math.cos(angle) * r * W * 0.46;
-      final gy = math.sin(angle) * r * H * 0.24;
+      final x = math.cos(angle) * r * W * 0.46;
+      final y = math.sin(angle) * r * H * 0.24;
       const rotation = -0.27;
-      final c = Offset(
-        W * 0.54 + gx * math.cos(rotation) - gy * math.sin(rotation),
-        H * 0.52 + gx * math.sin(rotation) + gy * math.cos(rotation),
-      );
-      final s = (0.31 + 1.29 * math.pow(skyRand(i, 24), 3.4)) * math.max(unit, 0.5);
-      galaxy[i % galaxy.length].addOval(Rect.fromCircle(center: c, radius: s));
+      final center = Offset(W * 0.54 + x * math.cos(rotation) - y * math.sin(rotation),
+          H * 0.52 + x * math.sin(rotation) + y * math.cos(rotation));
+      final size = (0.31 + 1.29 * math.pow(sky.unit(), 3.5)) * math.max(unit, 0.5);
+      galaxy[i % galaxy.length].addOval(Rect.fromCircle(center: center, radius: size));
     }
   }
-
+  final galaxyInk = [
+    fxRgb(0.35, 0.53, 1), fxRgb(0.64, 0.39, 1), fxRgb(0.99, 0.56, 0.66),
+    fxRgb(0.52, 0.80, 1), fxRgb(0.94, 0.82, 0.94),
+  ];
   final meteors = <_Meteor>[];
-  final duration = args.lyrics.lines.isEmpty
-      ? 30.0
-      : args.lyrics.lines.fold<double>(0.0, (m, l) => math.max(m, math.max(l.end, l.words.isEmpty ? 0 : l.words.last.end)));
-  var mIdx = 0;
-  var nextMeteor = skyRange(mIdx, 30, 2.4, 4.8);
-  while (immersive && nextMeteor < math.min(duration + 4, 3600)) {
-    meteors.add(_Meteor(
-      nextMeteor,
-      Offset(W * skyRange(mIdx, 31, 0.21, 0.88), H * skyRange(mIdx, 32, 0.05, 0.57)),
-      Offset(-W * skyRange(mIdx, 33, 0.09, 0.17), H * skyRange(mIdx, 34, 0.09, 0.20)),
-    ));
-    nextMeteor += skyRange(mIdx, 35, 5.6, 9.8);
-    mIdx++;
+  var nextMeteor = sky.range(2.4, 4.8);
+  while (immersive && !rm && nextMeteor < math.min(duration, 3600)) {
+    final start = Offset(W * sky.range(0.21, 0.88), H * sky.range(0.05, 0.57));
+    final drift = Offset(-W * sky.range(0.09, 0.17), H * sky.range(0.09, 0.20));
+    meteors.add(_Meteor(nextMeteor, start, drift));
+    nextMeteor += sky.range(5.6, 9.8);
   }
 
-  final figures = <_ConstellationFigure>[];
-  final safeLeft = W * 0.14;
-  final safeRight = W * 0.86;
-  final safeTop = H * 0.17;
-  final safeBottom = H * 0.83;
-  final safeSpanX = math.max(40.0, safeRight - safeLeft);
-  final safeSpanY = math.max(40.0, safeBottom - safeTop);
-  var lastName = '';
-
-  _RealConstellation pickReal(int count, int fi, double pickRnd) {
-    final cands = _realConstellations.where((c) => c.stars.length >= count).toList();
-    List<_RealConstellation> pool;
-    if (cands.isEmpty) {
-      pool = (_realConstellations.toList()..sort((a, b) => b.stars.length.compareTo(a.stars.length))).take(3).toList();
-    } else if (count <= 7) {
-      final compact = cands.where((c) => c.stars.length <= 10).toList();
-      pool = compact.isEmpty ? cands : compact;
-    } else if (count <= 11) {
-      final mid = cands.where((c) => c.stars.length <= 13).toList();
-      pool = mid.isEmpty ? cands : mid;
-    } else {
-      pool = cands;
-    }
-    final nonRepeat = pool.where((c) => c.name != lastName).toList();
-    final source = nonRepeat.isEmpty ? pool : nonRepeat;
-    final picked = source[(fi + (pickRnd * source.length).floor()) % source.length];
-    lastName = picked.name;
-    return picked;
-  }
-
-  List<int> walkStars(_RealConstellation c, int count) {
-    final total = c.stars.length;
-    if (total == 0) return [];
-    final adj = List.generate(total, (_) => <int>[]);
-    for (final e in c.edges) {
-      if (e.$1 < total && e.$2 < total) {
-        adj[e.$1].add(e.$2);
-        adj[e.$2].add(e.$1);
-      }
-    }
-    var startIdx = 0;
-    var bestScore = double.infinity;
-    for (var i = 0; i < total; i++) {
-      final sc = c.stars[i].$1 + c.stars[i].$2 * 0.55;
-      if (sc < bestScore) {
-        bestScore = sc;
-        startIdx = i;
-      }
-    }
-    final visited = <int>{startIdx};
-    final order = <int>[startIdx];
-    var cur = startIdx;
-    while (order.length < math.min(count, total)) {
-      final neigh = adj[cur].where((x) => !visited.contains(x)).toList();
-      final candList = neigh.isNotEmpty ? neigh : [for (var i = 0; i < total; i++) if (!visited.contains(i)) i];
-      if (candList.isEmpty) break;
-      int nextNode = candList.first;
-      var bestDist = double.infinity;
-      for (final x in candList) {
-        final dist = math.sqrt(math.pow(c.stars[x].$1 - c.stars[cur].$1, 2) + math.pow(c.stars[x].$2 - c.stars[cur].$2, 2));
-        if (dist < bestDist) {
-          bestDist = dist;
-          nextNode = x;
-        }
-      }
-      visited.add(nextNode);
-      order.add(nextNode);
-      cur = nextNode;
-    }
-    return order;
-  }
-
-  for (final line in args.lyrics.lines) {
-    final words = line.words;
-    if (words.isEmpty) continue;
-    final widths = <double>[];
-    for (final w in words) {
-      final tp = textPainterFor(w.display, size: fontSize, fontFamily: family, weight: FontWeight.w700);
-      widths.add(math.max(1.0, tp.width));
-      tp.dispose();
-    }
+  final figures = <_Figure>[];
+  // A label gets its measured width, including room for its active scale. Dense lines continue as
+  // a second constellation using the original timestamps. One oversized word only scales itself
+  // down. Full-size type stays legible on either side of it.
+  final width = math.max(1.0, W * 0.89);
+  final gap = math.min(width * 0.14, fontSize * 0.88);
+  for (final line in lines) {
+    final words = _lineWords(line);
+    final widths = [for (final w in words) math.max(1.0, measureGlyphWord(w.text, font).width * 1.18)];
     var first = 0;
     while (first < words.length) {
       final fi = figures.length;
-      double r(int step) => hashUnit(fi, first + step, words.length, 0xC0457);
-      final chunkMax = math.min(15, words.length - first);
-      final c = pickReal(chunkMax, fi, r(1));
-      final count = math.min(chunkMax, c.stars.length);
-      final limit = first + count;
-
-      final minSX = c.stars.map((s) => s.$1).reduce(math.min);
-      final maxSX = c.stars.map((s) => s.$1).reduce(math.max);
-      final minSY = c.stars.map((s) => s.$2).reduce(math.min);
-      final maxSY = c.stars.map((s) => s.$2).reduce(math.max);
-      final spanSX = math.max(0.35, maxSX - minSX);
-      final spanSY = math.max(0.35, maxSY - minSY);
-      final rot = -0.10 + 0.20 * r(2);
-      final cosR = math.cos(rot), sinR = math.sin(rot);
-      final shiftX = (-0.04 + 0.08 * r(3)) * W;
-      final shiftY = (fi.isEven ? -0.025 : 0.025) * H;
-
-      final guideStars = <(Offset, double)>[];
-      var cenX = 0.0, cenY = 0.0;
-      for (final st in c.stars) {
-        final nx = ((st.$1 - minSX) / spanSX) - 0.5;
-        final ny = ((st.$2 - minSY) / spanSY) - 0.5;
-        final rx = nx * cosR - ny * sinR;
-        final ry = nx * sinR + ny * cosR;
-        final pt = Offset(
-          (W * 0.5 + shiftX + rx * safeSpanX).clamp(safeLeft, safeRight).toDouble(),
-          (H * 0.50 + shiftY + ry * safeSpanY).clamp(safeTop, safeBottom).toDouble(),
-        );
-        cenX += pt.dx;
-        cenY += pt.dy;
-        guideStars.add((pt, math.max(0.75, 1.35 - st.$3 * 0.55)));
+      final rng = FxRandom(seed, 100 + fi);
+      var limit = first;
+      var used = 0.0;
+      while (limit < words.length) {
+        final slot = math.min(width, widths[limit]) + (limit == first ? 0 : gap);
+        if (limit > first && (used + slot > width || limit - first >= 10)) break;
+        used += slot;
+        limit += 1;
       }
-      final cen = Offset(cenX / math.max(1, guideStars.length), cenY / math.max(1, guideStars.length));
-      final walk = walkStars(c, count);
-      final placedRects = <Rect>[];
-      final stars = <_StarNode>[];
-      for (var i = 0; i < count; i++) {
-        final gs = guideStars[walk[i % walk.length]];
-        final mw = widths[first + i];
-        final fitScale = math.min(1.0, (W * 0.42) / math.max(1.0, mw * 1.46));
-        final dyMag = fontSize * 0.96;
-        final cands = [
-          Offset(0, -dyMag),
-          Offset(0, dyMag),
-          Offset(mw * 0.34, -dyMag * 0.78),
-          Offset(-mw * 0.34, -dyMag * 0.78),
-          Offset(mw * 0.34, dyMag * 0.78),
-          Offset(-mw * 0.34, dyMag * 0.78),
-        ];
-        var best = gs.$1.dy < cen.dy ? cands[0] : cands[1];
-        var bestPen = double.infinity;
-        final estW = mw * 0.85 * fitScale;
-        final estH = fontSize * 0.95 * fitScale;
-        for (final off in cands) {
-          final lx = gs.$1.dx + off.dx, ly = gs.$1.dy + off.dy;
-          final rect = Rect.fromCenter(center: Offset(lx, ly), width: estW, height: estH);
-          var pen = 0.0;
-          if (rect.left < W * 0.04) pen += (W * 0.04 - rect.left) * 8;
-          if (rect.right > W * 0.96) pen += (rect.right - W * 0.96) * 8;
-          if (rect.top < 12) pen += (12 - rect.top) * 8;
-          if (rect.bottom > H - 12) pen += (rect.bottom - (H - 12)) * 8;
-          for (final pr in placedRects) {
-            final inf = pr.inflate(6);
-            if (inf.overlaps(rect)) {
-              final inter = inf.intersect(rect);
-              pen += inter.width * inter.height * 0.25;
-            }
-          }
-          if (((lx - gs.$1.dx) * (gs.$1.dx - cen.dx) + (ly - gs.$1.dy) * (gs.$1.dy - cen.dy)) > 0) pen -= 18;
-          if (pen < bestPen) {
-            bestPen = pen;
-            best = off;
-          }
-        }
-        final lx = (gs.$1.dx + best.dx).clamp(W * 0.08 + estW * 0.45, W * 0.92 - estW * 0.45).toDouble();
-        final ly = (gs.$1.dy + best.dy).clamp(estH * 0.7, H - estH * 0.7).toDouble();
-        placedRects.add(Rect.fromCenter(center: Offset(lx, ly), width: estW, height: estH));
-        stars.add(_StarNode(
-          word: words[first + i],
-          pos: gs.$1,
-          labelOffset: Offset(lx - gs.$1.dx, ly - gs.$1.dy),
-          labelAbove: ly < gs.$1.dy,
-          maxFitScale: fitScale,
-          size: gs.$2,
-        ));
+      final count = limit - first;
+      final space = math.max(0.0, width - used) / count;
+      final middle = top + height * (fi.isEven ? 0.306 : 0.694);
+      final swing = math.max(0.0, math.min(height * 0.14, 0.181 * height - fontSize * 1.68));
+      var x = (W - width) / 2;
+      final stars = <_Star>[];
+      var sign = rng.unit() < 0.5 ? -1.0 : 1.0;
+      for (var i = first; i < limit; i++) {
+        final w = math.min(width, widths[i]);
+        final jitter = count == 1 ? 0.0 : rng.range(-0.23, 0.23) * space;
+        final mx = x + (w + space) * 0.5 + jitter;
+        final my = middle + sign * swing * rng.range(0.38, 1);
+        stars.add(_Star(words[i], Offset(mx, my), sign < 0, w / widths[i], rng.range(0.88, 1.16)));
+        x += w + space + gap;
+        final repeats = stars.length >= 2 && stars[stars.length - 2].labelAbove == (sign < 0);
+        if (i == first || repeats || rng.unit() < 0.73) sign = -sign;
       }
-
       final last = words[limit - 1];
       var end = limit < words.length ? words[limit].start : math.max(line.end, last.end);
       if (limit == words.length && line.end > duration && last.end < duration) {
         end = math.max(last.end, duration - _leave);
       }
       final shift = fi.isEven ? -1.0 : 1.0;
-      final drift = Offset((-0.02 + 0.04 * r(90)) * W, shift * H * 0.045);
-      figures.add(_ConstellationFigure(
-        name: c.name,
-        subtitle: c.subtitle,
-        start: words[first].start,
-        end: end,
-        leave: _leave,
-        guideStars: guideStars,
-        guideEdges: c.edges,
-        stars: stars,
-        drift: drift,
-      ));
+      final drift = Offset(rng.range(-0.02, 0.02) * W, shift * height * 0.045);
+      figures.add(_Figure(words[first].start, end, _leave, stars, drift));
       first = limit;
     }
   }
   for (var i = 0; i + 1 < figures.length; i++) {
     final onset = figures[i + 1].start;
     figures[i].end = math.min(figures[i].end, onset);
+    // Fade before another phrase takes the same lane, even in a fast section.
     if (i + 2 < figures.length) {
       final room = (figures[i + 2].start - onset) * 0.8;
       figures[i].leave = math.max(0.015, math.min(_leave, room));
     }
   }
 
+  // Quiet rests (intro, instrumental gaps) for the idle dots.
   final rests = <(double, double)>[];
   var previousEnd = 0.0;
   for (final f in figures) {
-    if (f.start - _appearLead - previousEnd > 1.0) {
-      rests.add((previousEnd, f.start - _appearLead));
-    }
+    // The intro rest starts with the song (its dots fade in from there).
+    final restFrom = previousEnd;
+    if (f.start - _appearLead - restFrom > 1.0) rests.add((restFrom, f.start - _appearLead));
     previousEnd = f.end + f.leave;
   }
-  if (figures.isNotEmpty) {
-    rests.add((figures.last.end + figures.last.leave, double.infinity));
-  }
+  if (figures.isNotEmpty) rests.add((figures.last.end + figures.last.leave, double.infinity));
 
-  final built = _ConstellationLayout(
+  final ice = fxRgb(0.64, 0.86, 1.0);
+  final rose = fxMix(fxRgb(1.0, 0.58, 0.8), highlight, 0.22);
+  final dustPlate = _rasterizePlate(Size(W, H), (canvas) {
+    for (var i = 0; i < dust.length - 1; i++) {
+      final depth = i / (dust.length - 1);
+      canvas.drawPath(dust[i], Paint()..color = _a(fxMix(ice, rose, depth * 0.65), 0.27 + depth * 0.47));
+    }
+  });
+  final galaxyPlate = immersive
+      ? _rasterizePlate(Size(W, H), (canvas) {
+          for (var i = 0; i < galaxy.length; i++) {
+            final depth = (i + 1).toDouble();
+            final tint = fxMix(galaxyInk[i], highlight, 0.19);
+            canvas.drawPath(galaxy[i], Paint()..color = _a(tint, 0.28 + 0.075 * depth));
+          }
+        })
+      : null;
+
+  return _Prepared(
     figures: figures,
     specks: specks,
-    dust: dust,
-    galaxy: galaxy,
+    dustPlate: dustPlate,
+    dustForeground: dust.last,
+    galaxyPlate: galaxyPlate,
+    nebula: nebula,
     meteors: meteors,
-    rests: rests,
     fontSize: fontSize,
-    fontFamily: family,
+    font: font,
     unit: unit,
+    starts: [for (final f in figures) f.start],
+    rests: rests,
+    immersive: immersive,
+    lowPower: lowPower,
+    size: Size(W, H),
+    text: text,
+    highlight: highlight,
   );
-  if (_constellationCache.length >= 4) {
-    _constellationCache.remove(_constellationCache.keys.first);
-  }
-  _constellationCache[key] = built;
-  return built;
 }
 
-class _ConstellationPainter extends CustomPainter {
-  const _ConstellationPainter({required this.args, required this.layout});
+ui.Image? _rasterizePlate(Size size, void Function(Canvas) draw) {
+  if (size.width <= 1 || size.height <= 1) return null;
+  final scale = math.min(2.0, 2048.0 / math.max(size.width, size.height));
+  final pxW = math.max(1, (size.width * scale).round());
+  final pxH = math.max(1, (size.height * scale).round());
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.scale(pxW / size.width, pxH / size.height);
+  draw(canvas);
+  final picture = recorder.endRecording();
+  final image = picture.toImageSync(pxW, pxH);
+  picture.dispose();
+  return image;
+}
 
-  final EffectStageArgs args;
-  final _ConstellationLayout layout;
+// MARK: - Nebula plate (NebulaTexture.swift)
 
-  static final Path _lensStar = (() {
-    const pts = [
-      Offset(0, -1),
-      Offset(0.10, -0.16),
-      Offset(0.78, 0),
-      Offset(0.09, 0.10),
-      Offset(0, 1),
-      Offset(-0.09, 0.10),
-      Offset(-0.78, 0),
-      Offset(-0.10, -0.16),
-    ];
-    final p = Path()..moveTo(pts.first.dx, pts.first.dy);
-    for (final pt in pts.skip(1)) {
-      p.lineTo(pt.dx, pt.dy);
+void _makeNebula(_Nebula target, Size size, int seed, Color accent, {required bool preview}) {
+  // The Mac renders 1.25 px per point (up to 2048); a phone plate is capped lower so it is quick
+  // to generate. The sheets are soft, so the plate is drawn scaled up.
+  final cap = preview ? 360 : 1024;
+  final width = math.max(120, math.min(cap, (size.width * 1.25).round()));
+  final height = math.max(90, math.min((cap * 1.6).round(), (width * size.height / math.max(size.width, 1)).round()));
+  final ar = accent.r, ag = accent.g, ab = accent.b;
+  Isolate.run(() => _nebulaPixels(width, height, seed, ar, ag, ab)).then((pixels) {
+    ui.decodeImageFromPixels(pixels, width, height, ui.PixelFormat.rgba8888, target.set);
+  }, onError: (Object _) {});
+}
+
+Uint8List _nebulaPixels(int width, int height, int seed, double ar, double ag, double ab) {
+  double mix(double a, double b, double t) => a + (b - a) * t;
+  final violet = [mix(0.45, ar, 0.23), mix(0.22, ag, 0.23), mix(0.88, ab, 0.23)];
+  final lagoon = [mix(0.07, ar, 0.18), mix(0.59, ag, 0.18), mix(0.79, ab, 0.18)];
+  final hot = [mix(0.94, ar, 0.25), mix(0.42, ag, 0.25), mix(0.69, ab, 0.25)];
+  const night = [0.015, 0.025, 0.056];
+  final phase = (seed & 0xffff) / 65536 * 4;
+  final pixels = Uint8List(width * height * 4);
+  for (var row = 0; row < height; row++) {
+    final y = row / (height - 1);
+    for (var col = 0; col < width; col++) {
+      final x = col / (width - 1);
+      final curve = 0.73 - 0.45 * x + math.sin(x * 5.4 + phase) * 0.095;
+      final warp = _octave(x * 4.4 + 11, y * 4.6, seed) - 0.5;
+      final broad = _octave(x * 5.9 + warp * 2.2, y * 5.0 + phase, seed + 49);
+      final detail = _octave(x * 16 + warp * 3.7, y * 18 - phase, seed + 95);
+      final distance = (y - curve) + warp * 0.19;
+      final blue = math.exp(-math.pow((distance - 0.057) * 5.1, 2)) * (0.20 + 0.70 * broad);
+      final purple = math.exp(-math.pow((distance + 0.12) * 5.0, 2)) * (0.23 + 0.73 * detail);
+      final filament = 0.10 + 0.90 * math.pow(fxClamp01((detail - 0.36) * 1.56), 1.3);
+      final bends = distance + 0.020 * math.sin(x * 15 + phase) + (detail - 0.5) * 0.07;
+      final spine = math.exp(-math.pow((bends + 0.022) * 17, 2)) * filament * (0.2 + broad * 0.8);
+      final dust = 1 - 0.67 * math.exp(-math.pow((bends - 0.04) * 32, 2)) * fxSmoothstep(0.31, 0.69, broad);
+      final atlas = (0.33 + 0.67 * math.sin(math.pi * (0.11 + x * 0.85))) * dust;
+      final opacity = fxClamp01(0.20 + atlas * (blue * 0.50 + purple * 0.49 + spine * 0.36));
+      final bt = blue / math.max(blue + purple, 0.001);
+      final luminance = math.min(0.94, atlas * (blue * 0.46 + purple * 0.46 + spine * 0.50));
+      final i = (row * width + col) * 4;
+      for (var k = 0; k < 3; k++) {
+        final band = mix(mix(violet[k], lagoon[k], bt), hot[k], spine * 0.50);
+        final tone = mix(night[k], band, luminance);
+        pixels[i + k] = (fxClamp01(tone * opacity) * 255).toInt();
+      }
+      pixels[i + 3] = (opacity * 255).toInt();
     }
-    return p..close();
-  })();
+  }
+  return pixels;
+}
+
+double _octave(double x, double y, int seed) {
+  var sum = 0.0;
+  var gain = 0.57;
+  var u = x, v = y;
+  for (var i = 0; i < 4; i++) {
+    final ix = u.floor(), iy = v.floor();
+    final a = fxSmoothstep(0, 1, u - ix), b = fxSmoothstep(0, 1, v - iy);
+    final salt = seed + i * 2915;
+    final h00 = _noiseHash(ix, iy, salt), h10 = _noiseHash(ix + 1, iy, salt);
+    final h01 = _noiseHash(ix, iy + 1, salt), h11 = _noiseHash(ix + 1, iy + 1, salt);
+    final edgeA = h00 + (h10 - h00) * a;
+    final edgeB = h01 + (h11 - h01) * a;
+    sum += (edgeA + (edgeB - edgeA) * b) * gain;
+    gain *= 0.49;
+    u = u * 2.03 + 13.1;
+    v = v * 2.01 - 7.3;
+  }
+  return sum;
+}
+
+double _noiseHash(int x, int y, int seed) {
+  var bits = x * 0x9E3779B97F4A7C15 + y * 0xBF58476D1CE4E5B9 + seed;
+  bits = (bits ^ (bits >>> 30)) * 0xBF58476D1CE4E5B9;
+  bits = (bits ^ (bits >>> 27)) * 0x94D049BB133111EB;
+  return ((bits ^ (bits >>> 31)) & 0xffff) / 65535;
+}
+
+// MARK: - Drawing helpers
+
+/// Swift `RGBA.alpha`: multiplies the colour's alpha.
+Color _a(Color c, double x) => c.withValues(alpha: fxClamp01(c.a * x));
+
+Color _clear(Color c) => c.withValues(alpha: 0);
+
+Paint _radial(Offset c, double r, List<Color> colors, [List<double>? stops]) => Paint()
+  ..shader = ui.Gradient.radial(c, math.max(r, 0.001), colors,
+      stops ?? [for (var i = 0; i < colors.length; i++) i / (colors.length - 1)]);
+
+Paint _linear(Offset a, Offset b, List<Color> colors) => Paint()
+  ..shader = ui.Gradient.linear(
+      a, (b - a).distance < 0.01 ? a + const Offset(0.01, 0) : b, colors,
+      [for (var i = 0; i < colors.length; i++) i / (colors.length - 1)]);
+
+Path _dashed(Path source, double on, double off) {
+  final out = Path();
+  for (final m in source.computeMetrics()) {
+    var d = 0.0;
+    while (d < m.length) {
+      out.addPath(m.extractPath(d, math.min(d + on, m.length)), Offset.zero);
+      d += on + off;
+    }
+  }
+  return out;
+}
+
+final Path _lensStar = () {
+  const points = [(0.0, -1.0), (0.10, -0.16), (0.78, 0.0), (0.09, 0.10), (0.0, 1.0), (-0.09, 0.10), (-0.78, 0.0),
+    (-0.10, -0.16)];
+  return Path()
+    ..addPolygon([for (final p in points) Offset(p.$1, p.$2)], true);
+}();
+
+Float64List _rotation(double angle) {
+  final c = math.cos(angle), s = math.sin(angle);
+  return Float64List.fromList([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+}
+
+final Map<String, TextPainter> _labelCache = <String, TextPainter>{};
+
+TextPainter _label(String text, GlyphFont font, Color color, double shadowBlur) {
+  final key = '${font.key}|$text|${color.toARGB32()}|${shadowBlur.toStringAsFixed(2)}';
+  final hit = _labelCache.remove(key);
+  if (hit != null) {
+    _labelCache[key] = hit;
+    return hit;
+  }
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: font.style(color: color).copyWith(shadows: [
+        // SwiftUI's shadow filter follows the drawn text's own opacity.
+        Shadow(color: Colors.black.withValues(alpha: 0.86 * color.a), offset: const Offset(0, 1.5), blurRadius: shadowBlur),
+      ]),
+    ),
+    textDirection: TextDirection.ltr,
+    maxLines: 1,
+  )..layout();
+  if (_labelCache.length >= 240) _labelCache.remove(_labelCache.keys.first)?.dispose();
+  _labelCache[key] = painter;
+  return painter;
+}
+
+// MARK: - Painter
+
+class _ConstellationPainter extends CustomPainter {
+  _ConstellationPainter(this.p, this.t, this.rm) : super(repaint: p.nebula);
+
+  final _Prepared p;
+  final double t;
+  final bool rm;
+
+  static final Color _ice = fxRgb(0.64, 0.86, 1.0);
+  static final Color _white = fxRgb(0.91, 0.97, 1);
+  static final Color _icy = fxRgb(0.48, 0.78, 1.0);
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.width <= 1 || size.height <= 1) return;
-    final t = args.time;
-    _drawSky(canvas, size, t);
-
-    var current = -1;
-    for (var i = layout.figures.length - 1; i >= 0; i--) {
-      if (layout.figures[i].start <= t) {
-        current = i;
-        break;
-      }
-    }
-    if (current > 0) _drawFigure(canvas, size, layout.figures[current - 1], t);
-    if (current >= 0) _drawFigure(canvas, size, layout.figures[current], t);
-    if (current + 1 < layout.figures.length && t >= layout.figures[current + 1].start - _appearLead) {
-      _drawFigure(canvas, size, layout.figures[current + 1], t);
-    }
-    for (final r in layout.rests) {
-      if (t >= r.$1 && t < r.$2) {
-        _drawRest(canvas, size, t, r.$1, r.$2);
-        break;
-      }
-    }
-  }
-
-  void _drawSky(Canvas canvas, Size size, double t) {
-    final W = size.width;
-    final H = size.height;
-    final reduce = args.settings.reduceMotion;
-    final bg = args.albumBackground;
-    final shadow = bg?.shadow.color ?? const Color(0xFF040611);
-    final surface = bg?.surface.color ?? const Color(0xFF141136);
-    final full = Offset.zero & size;
-    canvas.drawRect(
-      full,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [mixColor(surface, const Color(0xFF060718), 0.52), mixColor(shadow, const Color(0xFF02030A), 0.55)],
-        ).createShader(full),
-    );
-
-    const ice = Color(0xFFA3DBFF);
-    final hi = args.colors.highlight.color;
-    final rose = mixColor(const Color(0xFFFF94CC), hi, 0.22);
-    const white = Color(0xFFE8F7FF);
-
-    final core = Offset(W * 0.54, H * 0.52);
-    final rad = math.min(W, H) * 0.45;
-    canvas.drawOval(
-      Rect.fromCircle(center: core, radius: rad),
-      Paint()
-        ..shader = RadialGradient(
-          colors: [withA(rose, 0.16), withA(ice, 0.06), Colors.transparent],
-          stops: const [0, 0.5, 1],
-        ).createShader(Rect.fromCircle(center: core, radius: rad)),
-    );
-
-    final dx = reduce ? 0.0 : math.sin(t * 0.085) * 1.8 * layout.unit;
-    final dy = reduce ? 0.0 : math.cos(t * 0.071) * 1.1 * layout.unit;
     canvas.save();
-    canvas.translate(dx, dy);
-    for (var i = 0; i < layout.dust.length; i++) {
-      final depth = i / (layout.dust.length - 1);
-      final col = withA(mixColor(ice, rose, depth * 0.65), 0.24 + depth * 0.42);
-      canvas.drawPath(layout.dust[i], Paint()..color = col);
+    canvas.clipRect(Offset.zero & size);
+    final nebula = p.nebula.image;
+    if (nebula != null) {
+      canvas.drawImageRect(
+        nebula,
+        Rect.fromLTWH(0, 0, nebula.width.toDouble(), nebula.height.toDouble()),
+        Offset.zero & size,
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+    }
+    _drawSky(canvas, size);
+    final figures = p.figures;
+    final current = fxLastIndex(p.starts, t);
+    if (current > 0) _drawFigure(canvas, size, figures[current - 1]);
+    if (current >= 0) _drawFigure(canvas, size, figures[current]);
+    if (current + 1 < figures.length && t >= p.starts[current + 1] - _appearLead) {
+      _drawFigure(canvas, size, figures[current + 1]);
+    }
+    for (final rest in p.rests) {
+      if (t >= rest.$1 && t < rest.$2) {
+        _drawRest(canvas, size, rest.$1, rest.$2);
+        break;
+      }
     }
     canvas.restore();
+  }
 
-    if (!args.preview && !reduce) {
-      const galaxyInk = [Color(0xFF5987FF), Color(0xFFA363FF), Color(0xFFFC8FA8), Color(0xFF85CCFF), Color(0xFFF0D1F0)];
-      final gx = 4.2 * math.sin(t * 0.072 + 3);
-      final gy = 2.4 * math.cos(t * 0.065 + 3);
-      canvas.save();
-      canvas.translate(gx, gy);
-      for (var i = 0; i < layout.galaxy.length; i++) {
-        final col = mixColor(galaxyInk[i], hi, 0.19);
-        canvas.drawPath(layout.galaxy[i], Paint()..color = withA(col, 0.24 + 0.07 * (i + 1)));
-      }
-      canvas.restore();
+  void _drawSky(Canvas canvas, Size size) {
+    final rose = fxMix(fxRgb(1.0, 0.58, 0.8), p.highlight, 0.22);
+    final width = size.width, height = size.height;
+    final dustPlate = p.dustPlate;
+    if (dustPlate != null) {
+      final dx = rm ? 0.0 : math.sin(t * 0.085) * 1.8 * p.unit;
+      final dy = rm ? 0.0 : math.cos(t * 0.071) * 1.1 * p.unit;
+      canvas.drawImageRect(dustPlate, Rect.fromLTWH(0, 0, dustPlate.width.toDouble(), dustPlate.height.toDouble()),
+          Rect.fromLTWH(dx, dy, width, height), Paint()..filterQuality = FilterQuality.medium);
     }
-
-    for (final star in layout.specks) {
-      final amp = reduce ? 0.56 : 0.5 + 0.5 * math.sin(t * (1.0 + star.tint) + star.phase);
-      final light = mixColor(ice, rose, star.tint);
-      final glow = star.r * (2.5 + 2.0 * amp);
-      if (star.r > 1.2) {
-        canvas.drawCircle(
-          star.pos,
-          glow,
-          Paint()
-            ..shader = RadialGradient(
-              colors: [withA(light, 0.43 + amp * 0.26), Colors.transparent],
-            ).createShader(Rect.fromCircle(center: star.pos, radius: glow)),
-        );
+    canvas.save();
+    if (!rm) canvas.translate(math.sin(t * 0.085) * 4.0 * p.unit, math.cos(t * 0.071) * 2.4 * p.unit);
+    canvas.drawPath(p.dustForeground, Paint()..color = _a(fxMix(_ice, rose, 0.65), 0.74));
+    canvas.restore();
+    if (p.immersive) {
+      final core = Offset(width * 0.54, height * 0.52);
+      final s = math.max(p.unit, 0.5);
+      final galaxyPlate = p.galaxyPlate;
+      if (galaxyPlate != null) {
+        final gx = rm ? 0.0 : 4.2 * math.sin(t * 0.072 + 3);
+        final gy = rm ? 0.0 : 2.4 * math.cos(t * 0.065 + 3);
+        canvas.drawImageRect(galaxyPlate,
+            Rect.fromLTWH(0, 0, galaxyPlate.width.toDouble(), galaxyPlate.height.toDouble()),
+            Rect.fromLTWH(gx, gy, width, height), Paint()..filterQuality = FilterQuality.medium);
+      }
+      final radius = math.min(width, height) * 0.24;
+      final from = (s * 2 / radius).clamp(0.0, 0.9).toDouble();
+      canvas.drawCircle(core, radius, _radial(core, radius,
+          [_a(rose, 0.19), _a(rose, 0.19), _a(_ice, 0.085), _clear(_ice)], [0, from, from + (1 - from) / 2, 1]));
+    }
+    // The Mac's glow threshold is 1.2 pt at unit 1; on a phone the same share of specks glows.
+    final glowAbove = 1.2 * math.max(p.unit, 0.5);
+    for (final star in p.specks) {
+      final amplitude = rm ? 0.56 : (0.5 + 0.5 * math.sin(t * (1.0 + star.tint) + star.phase));
+      final light = fxMix(_ice, rose, star.tint);
+      final glow = star.r * (2.5 + 2 * amplitude);
+      if (star.r > glowAbove) {
+        canvas.drawCircle(star.p, glow, _radial(star.p, glow, [_a(light, 0.43 + amplitude * 0.26), _clear(light)]));
         canvas.save();
-        canvas.translate(star.pos.dx, star.pos.dy);
+        canvas.translate(star.p.dx, star.p.dy);
         canvas.scale(glow * 0.9, glow * 1.24);
-        canvas.drawPath(_lensStar, Paint()..color = withA(light, 0.41 + amp * 0.49));
+        canvas.drawPath(_lensStar, Paint()..color = _a(light, 0.41 + amplitude * 0.49));
         canvas.restore();
       }
-      canvas.drawCircle(star.pos, star.r * (0.80 + amp * 0.18), Paint()..color = withA(mixColor(white, light, 0.23), 0.60 + 0.35 * amp));
+      canvas.drawCircle(star.p, star.r * (0.80 + amplitude * 0.18),
+          Paint()..color = _a(fxMix(_white, light, 0.23), 0.60 + 0.35 * amplitude));
     }
-
-    for (final meteor in layout.meteors) {
-      if (t >= meteor.time && t < meteor.time + 1.18) {
-        final age = clamp01((t - meteor.time) / 1.18);
-        final head = meteor.start + meteor.drift * age;
-        final tail = meteor.start + meteor.drift * math.max(0.0, age - 0.39);
-        final light = math.sin(math.pi * age);
-        canvas.drawLine(
-          tail,
-          head,
-          Paint()
-            ..strokeWidth = math.max(1.0, 1.8 * layout.unit)
-            ..strokeCap = StrokeCap.round
-            ..shader = LinearGradient(
-              colors: [Colors.transparent, withA(ice, 0.84 * light)],
-            ).createShader(Rect.fromPoints(tail, head)),
-        );
-        canvas.drawCircle(head, 2.1 * math.max(layout.unit, 0.6), Paint()..color = withA(white, light));
-      }
+    final mi = fxLastIndex(p.meteorTimes, t);
+    if (mi >= 0 && t < p.meteors[mi].time + 1.18) {
+      final meteor = p.meteors[mi];
+      final age = fxClamp01((t - meteor.time) / 1.18);
+      final head = meteor.start + meteor.drift * age;
+      final tail = meteor.start + meteor.drift * math.max(0, age - 0.39);
+      final light = math.sin(math.pi * age);
+      canvas.drawLine(tail, head, _linear(tail, head, [_clear(_ice), _a(_ice, 0.84 * light)])
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8 * math.max(p.unit, 0.6)
+        ..strokeCap = StrokeCap.round);
+      canvas.drawCircle(head, 2.1 * math.max(p.unit, 0.6), Paint()..color = _a(_white, light));
     }
   }
 
-  void _drawFigure(Canvas canvas, Size size, _ConstellationFigure f, double t) {
-    final appear = smoothstep(f.start - _appearLead, f.start + 0.2, t);
-    final gone = clamp01((t - f.end) / f.leave);
+  void _drawFigure(Canvas canvas, Size size, _Figure f) {
+    final appear = fxSmoothstep(f.start - _appearLead, f.start + 0.2, t);
+    final gone = fxClamp01((t - f.end) / f.leave);
     if (appear <= 0 || gone >= 1) return;
     final fade = (1 - gone) * (1 - gone);
-    final reduce = args.settings.reduceMotion;
-    final shift = reduce ? 0.0 : easeInOutCubic(gone);
-    final delta = f.drift * shift;
-    Offset at(_StarNode s) => s.pos + delta;
+    final shift = rm ? 0.0 : easeInOutCubicFx(gone);
+    final shiftBy = f.drift * shift;
+    Offset at(_Star s) => s.p + shiftBy;
 
-    final u = layout.unit;
-    const icy = Color(0xFF7AC7FF);
-    final text = args.colors.text.color;
-    final hi = args.colors.highlight.color;
-    final ambient = mixColor(icy, hi, 0.45);
+    final u = p.unit;
+    final icy = _icy;
+    final ambient = fxMix(icy, p.highlight, 0.45);
+    final accent = fxMix(p.highlight, icy, 0.40);
 
-    // Real constellation chart guide lines & subtle astronomical badge.
-    for (final e in f.guideEdges) {
-      if (e.$1 >= f.guideStars.length || e.$2 >= f.guideStars.length) continue;
-      final pa = f.guideStars[e.$1].$1 + delta;
-      final pb = f.guideStars[e.$2].$1 + delta;
-      final d = (pb - pa).distance;
-      final dotStep = math.max(4.0, 7.0 * u);
-      final steps = math.max(1, (d / dotStep).floor());
-      final guidePaint = Paint()
-        ..color = withA(ambient, 0.30 * appear * fade)
-        ..strokeWidth = math.max(0.75, 1.0 * u)
-        ..strokeCap = StrokeCap.round;
-      for (var k = 0; k < steps; k += 2) {
-        final p0 = Offset.lerp(pa, pb, k / steps)!;
-        final p1 = Offset.lerp(pa, pb, math.min(1.0, (k + 0.6) / steps))!;
-        canvas.drawLine(p0, p1, guidePaint);
-      }
-    }
-    for (final gs in f.guideStars) {
-      canvas.drawCircle(
-        gs.$1 + delta,
-        math.max(1.3, 1.75 * gs.$2 * math.max(u, 0.55)),
-        Paint()..color = withA(icy, 0.42 * appear * fade),
-      );
-    }
-    if (appear > 0.05) {
-      final badge = TextPainter(
-        text: TextSpan(
-          text: '${f.name} · ${f.subtitle}',
-          style: TextStyle(
-            fontSize: math.max(9.0, layout.fontSize * 0.34),
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.6,
-            color: withA(icy, 0.34 * appear * fade),
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      badge.paint(canvas, Offset((size.width - badge.width) / 2, size.height - math.max(20.0, layout.fontSize * 0.72)));
-      badge.dispose();
-    }
-
-    // Solo-word leading star tail.
-    if (f.stars.length == 1) {
-      final s = f.stars.first;
-      final c = at(s);
-      final dx = size.width * 0.117;
-      final dy = size.height * (s.labelAbove ? 0.05 : -0.05);
-      final a = Offset(c.dx - dx * 1.85, c.dy - dy * 0.32);
-      final b = Offset(c.dx - dx, c.dy + dy);
-      final flight = reduce ? 1.0 : smoothstep(f.start - 0.35, f.start, t);
-      final path = Path()
-        ..moveTo(a.dx, a.dy)
-        ..lineTo(a.dx + (b.dx - a.dx) * math.min(1, flight * 2), a.dy + (b.dy - a.dy) * math.min(1, flight * 2));
-      if (flight > 0.5) {
-        path.lineTo(b.dx + (c.dx - b.dx) * (flight * 2 - 1), b.dy + (c.dy - b.dy) * (flight * 2 - 1));
-      }
+    // Reveal the whole figure as a faint chart before its brighter links are drawn.
+    if (f.stars.length > 1) {
+      final outline = Path()..addPolygon([for (final s in f.stars) at(s)], false);
       canvas.drawPath(
-        path,
+        _dashed(outline, 1.0 * u, 7.2 * u),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(0.8, u * 1.45)
-          ..shader = LinearGradient(
-            colors: [withA(icy, 0.23 * fade * appear), withA(ambient, 0.78 * fade * appear)],
-          ).createShader(Rect.fromPoints(a, c)),
+          ..strokeWidth = math.max(0.68, 0.85 * u)
+          ..strokeCap = StrokeCap.round
+          ..color = _a(ambient, 0.22 * appear * fade),
       );
-      canvas.drawCircle(a, math.max(1.0, u * 1.7), Paint()..color = withA(icy, 0.55 * fade * appear));
-      canvas.drawCircle(b, math.max(1.0, u * 2.4), Paint()..color = withA(icy, 0.85 * fade * appear * flight));
     }
 
-    // Glowing star-thread links joining ignited stars.
+    // A solo word still has a little star trail leading to its endpoint.
+    if (f.stars.length == 1) {
+      final star = f.stars.first;
+      final c = at(star);
+      final dx = size.width * 0.117;
+      final dy = size.height * (star.labelAbove ? 0.05 : -0.05);
+      final a = Offset(c.dx - dx * 1.85, c.dy - dy * 0.32);
+      final b = Offset(c.dx - dx, c.dy + dy);
+      final flight = rm ? 1.0 : fxSmoothstep(f.start - 0.35, f.start, t);
+      final trail = Path()
+        ..moveTo(a.dx, a.dy);
+      final mid = a + (b - a) * math.min(1, flight * 2);
+      trail.lineTo(mid.dx, mid.dy);
+      if (flight > 0.5) {
+        final q = b + (c - b) * (flight * 2 - 1);
+        trail.lineTo(q.dx, q.dy);
+      }
+      canvas.drawPath(trail, _linear(a, c, [_a(icy, 0.23 * fade * appear), _a(ambient, 0.78 * fade * appear)])
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(0.8, u * 1.45));
+      canvas.drawCircle(a, math.max(1, u * 1.7), Paint()..color = _a(icy, 0.55 * fade * appear));
+      canvas.drawCircle(b, math.max(1, u * 2.4), Paint()..color = _a(icy, 0.85 * fade * appear * flight));
+    }
+
+    // Links between ignited stars.
     for (var j = 1; j < f.stars.length; j++) {
       final s = f.stars[j];
+      // Travel during the preceding syllable. The tip reaches the new star exactly at onset,
+      // including fast lyrics with less than 250 ms between words.
       final flight = math.min(_linkTime, s.word.start - f.stars[j - 1].word.start);
-      final q = reduce || flight <= 0 ? (t >= s.word.start ? 1.0 : 0.0) : clamp01(1 + (t - s.word.start) / flight);
+      final q = rm || flight <= 0 ? (t >= s.word.start ? 1.0 : 0.0) : fxClamp01(1 + (t - s.word.start) / flight);
       if (q <= 0) continue;
       final a = at(f.stars[j - 1]), b = at(s);
-      final tip = Offset.lerp(a, b, smoothstep(0, 1, q))!;
-      final accent = mixColor(hi, icy, 0.40);
-      canvas.drawLine(
-        a,
-        tip,
-        Paint()
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = math.max(1.5, 6.2 * u)
-          ..color = withA(accent, 0.13 * fade),
-      );
-      canvas.drawLine(
-        a,
-        tip,
-        Paint()
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = math.max(0.8, 1.2 * u)
-          ..shader = LinearGradient(
-            colors: [withA(icy, 0.32 * fade), withA(accent, 0.87 * fade)],
-          ).createShader(Rect.fromPoints(a, tip)),
-      );
-      if (!reduce && q < 1) {
+      final tip = a + (b - a) * fxSmoothstep(0, 1, q);
+      canvas.drawLine(a, tip, Paint()
+        ..color = _a(accent, 0.13 * fade)
+        ..strokeWidth = math.max(1.5, 6.2 * u)
+        ..strokeCap = StrokeCap.round);
+      canvas.drawLine(a, tip, _linear(a, tip, [_a(icy, 0.32 * fade), _a(accent, 0.87 * fade)])
+        ..strokeWidth = math.max(0.8, 1.2 * u)
+        ..strokeCap = StrokeCap.round);
+      if (!rm && q < 1) {
         final r = math.max(1.0, 2.8 * u * math.sin(q * math.pi));
-        canvas.drawCircle(tip, r, Paint()..color = withA(accent, fade * math.sin(q * math.pi)));
+        canvas.drawCircle(tip, r, Paint()..color = _a(accent, fade * math.sin(q * math.pi)));
+      }
+      if (!rm && !p.lowPower) {
+        final life = math.min(4.0, math.max(1.2, f.end - s.word.start));
+        final a0 = t - s.word.start;
+        final intensity = fxSmoothstep(0.05, 0.16, a0) * (1 - fxSmoothstep(life * 0.5, life, a0)) * fade;
+        if (intensity > 0.015) {
+          final axis = b - a;
+          final normal = Offset(-axis.dy, axis.dx) * (0.10 + 0.08 * math.sin(t * 2 + j));
+          final control = (a + tip) * 0.5 + normal;
+          final ribbon = Path()
+            ..moveTo(a.dx, a.dy)
+            ..quadraticBezierTo(control.dx, control.dy, tip.dx, tip.dy);
+          canvas.drawPath(
+            ribbon,
+            _linear(a, tip, [_clear(icy), _a(icy, intensity * 0.72), _a(accent, intensity * 0.84), _clear(accent)])
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = math.max(0.75, u * 1.91)
+              ..strokeCap = StrokeCap.round,
+          );
+        }
       }
     }
 
-    // Star nodes + crisp typography: newest arrived word pops BIGGEST, prior words shrink smaller.
-    final pendingLabels = <({TextPainter tp, Offset anchor, double scale})>[];
+    final labels = <(String, Color, Offset, double)>[];
     for (var j = 0; j < f.stars.length; j++) {
       final s = f.stars[j];
       final c = at(s);
       final age = t - s.word.start;
-      final ign = smoothstep(-0.04, 0.03, age);
+      // Ignition ramps in over 70 ms (the faint point hands over to the star), not in one frame.
+      final ign = fxSmoothstep(-0.04, 0.03, age);
       final faintR = 1.6 * math.max(u, 0.6);
       if (ign < 1) {
-        canvas.drawCircle(c, faintR, Paint()..color = withA(text, 0.28 * appear * fade * (1 - ign)));
+        // Not yet sung: a faint point, so the figure's shape is anticipated.
+        canvas.drawCircle(c, faintR, Paint()..color = _a(p.text, 0.28 * appear * fade * (1 - ign)));
         if (ign <= 0) continue;
       }
+      // The sung star is "current" until the next word (or the figure's end): eased both ways, so
+      // tint, glow and label hand over smoothly instead of switching in one frame.
       final next = j + 1 < f.stars.length ? math.min(f.stars[j + 1].word.start, f.end) : f.end;
-      final cur = smoothstep(-0.04, 0.06, age) * (1 - smoothstep(next - 0.04, next + 0.08, t));
-      final tint = mixColor(mixColor(text, icy, 0.17), hi, cur);
-      final flare = reduce ? 0.0 : math.max(0.0, (math.exp(-math.max(age, 0.0) * 5.5) - _flareFloor) / (1 - _flareFloor));
+      final cur = fxSmoothstep(-0.04, 0.06, age) * (1 - fxSmoothstep(next - 0.04, next + 0.08, t));
+      final tint = fxMix(fxMix(p.text, icy, 0.17), p.highlight, cur);
+      // exp decay, shifted so it reaches exactly 0 when the flare ends.
+      final flare = rm ? 0.0 : math.max(0.0, (math.exp(-math.max(age, 0) * 5.5) - _flareFloor) / (1 - _flareFloor));
       final r = (3.2 + 4.5 * flare) * s.size * math.max(u, 0.5);
-
-      if (!reduce && age > 0 && age < 1.23) {
-        _drawNova(canvas, c, tint, ambient, age, math.max(u, 0.5), j, fade);
+      if (!rm && !p.lowPower && age > 0 && age < 1.23) {
+        _nova(canvas, c, tint, ambient, age, math.max(u, 0.5), j, fade);
       }
-      if (cur > 0.008 && !reduce) {
-        final orbitR = (layout.fontSize * 0.52 + 5 * u * flare) * (0.80 + 0.14 * s.size);
+      if (cur > 0.008 && !rm && !p.lowPower) {
+        final orbitR = (p.fontSize * 0.52 + 5 * u * flare) * (0.80 + 0.14 * s.size);
         canvas.save();
         canvas.translate(c.dx, c.dy);
         canvas.rotate(-0.43 + 0.15 * math.sin(t + j));
-        canvas.drawOval(
-          Rect.fromCenter(center: Offset.zero, width: orbitR * 2.4, height: orbitR * 1.04),
+        final ringW = orbitR * 2.4;
+        final ring = Path()..addOval(Rect.fromLTWH(-ringW / 2, -orbitR * 0.52, ringW, orbitR * 1.04));
+        canvas.drawPath(
+          _dashed(ring, u * 2.2, u * 3.1),
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = math.max(0.6, u * 0.92)
-            ..color = withA(ambient, cur * fade * 0.42),
+            ..color = _a(ambient, cur * fade * 0.42),
         );
         for (var k = 0; k < 2; k++) {
-          final ang = t * (k == 0 ? 1.60 : -1.10) + (j * 2 + k * 3);
-          final q = Offset(math.cos(ang) * orbitR * 1.2, math.sin(ang) * orbitR * 0.52);
-          canvas.drawCircle(q, math.max(1.3, 2.0 * u), Paint()..color = withA(icy, cur * fade * 0.96));
+          final angle = t * (k == 0 ? 1.60 : -1.10) + (j * 2 + k * 3);
+          final q = Offset(math.cos(angle) * orbitR * 1.2, math.sin(angle) * orbitR * 0.52);
+          canvas.drawCircle(q, math.max(1.3, 2.0 * u), Paint()..color = _a(icy, cur * fade * 0.96));
         }
         canvas.restore();
       }
-
+      // Glow.
       final glowR = r * (4.6 + 3.3 * cur);
-      canvas.drawCircle(
-        c,
-        glowR,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [withA(tint, (0.30 + 0.32 * cur) * fade * ign), withA(ambient, (0.08 + 0.13 * cur) * fade * ign), Colors.transparent],
-          ).createShader(Rect.fromCircle(center: c, radius: glowR)),
-      );
-      final core = faintR + (r - faintR) * ign;
-      canvas.drawCircle(c, core * 0.5, Paint()..color = withA(mixColor(Colors.white, tint, 0.35), fade * ign));
-
-      final spikeA = 0.8 * flare * fade * ign * smoothstep(0.05, 0.12, flare);
+      canvas.drawCircle(c, glowR, _radial(c, glowR, [
+        _a(tint, (0.30 + 0.32 * cur) * fade * ign),
+        _a(ambient, (0.08 + 0.13 * cur) * fade * ign),
+        _clear(ambient),
+      ]));
+      // Core.
+      final core = faintR * 2 + (r - faintR * 2) * ign;
+      canvas.drawCircle(c, core * 0.5, Paint()..color = _a(fxMix(fxRgb(1, 1, 1), tint, 0.35), fade * ign));
+      // Twinkle spikes while igniting (fading out smoothly instead of cutting off).
+      final spikeA = 0.8 * flare * fade * ign * fxSmoothstep(0.05, 0.12, flare);
       if (spikeA > 0.003) {
-        final len = r * (2.2 + 3.0 * flare);
-        final star = starPath(c, len, r * 0.52, points: 8, rotation: 0);
-        canvas.drawPath(
-          star,
-          Paint()
-            ..shader = RadialGradient(
-              colors: [withA(Colors.white, spikeA), withA(tint, spikeA), Colors.transparent],
-            ).createShader(Rect.fromCircle(center: c, radius: len)),
-        );
-        if (!reduce) {
-          final spread = easeOutCubic(age / _flare);
+        final len = r * (2.2 + 3 * flare);
+        final star = Path();
+        for (var i = 0; i < 16; i++) {
+          final angle = i * math.pi / 8;
+          final reach = i % 4 == 0 ? len : (i % 2 == 0 ? len * 0.53 : r * 0.52);
+          final point = Offset(c.dx + math.cos(angle) * reach, c.dy + math.sin(angle) * reach);
+          if (i == 0) {
+            star.moveTo(point.dx, point.dy);
+          } else {
+            star.lineTo(point.dx, point.dy);
+          }
+        }
+        star.close();
+        canvas.drawPath(star, _radial(c, len, [fxRgb(1, 1, 1, spikeA), _a(tint, spikeA), _clear(tint)]));
+        if (!rm) {
+          final spread = easeOutCubicFx(age / _flare);
           final waveR = math.max(u, 0.4) * (7 + spread * 38);
-          canvas.drawCircle(
-            c,
-            waveR,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.0
-              ..color = withA(tint, 0.42 * spikeA * (1 - spread)),
-          );
+          canvas.drawCircle(c, waveR, Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1
+            ..color = _a(tint, 0.42 * spikeA * (1 - spread)));
         }
       }
-
-      if (age >= 0) {
-        final handoffOut = j + 1 < f.stars.length
-            ? smoothstep(next - 0.04, next + 0.22, t)
-            : smoothstep(f.end - 0.12, f.end + 0.25, t);
-        final heroWeight = 1.0 - handoffOut;
-        final popX = clamp01((age + 0.08) / 0.28) - 1.0;
-        final pop = reduce ? 1.0 : (popX * popX * (2.4 * popX + 1.4) + 1.0);
-        final olderShrink = j + 1 < f.stars.length ? math.max(0.58, 0.72 - 0.03 * math.max(0, f.stars.length - 1 - j)) : 0.66;
-        final dynScale = heroWeight * (1.44 * (0.72 + 0.28 * pop) + 0.06 * flare) + handoffOut * olderShrink;
-        final labelScale = s.maxFitScale * dynScale;
-        final alpha = (0.64 + 0.36 * heroWeight) * smoothstep(-0.02, 0.065, age) * fade;
-        final labelColor = mixColor(tint, Colors.white, 0.35 * heroWeight);
-        final tp = TextPainter(
-          text: TextSpan(
-            text: s.word.display,
-            style: TextStyle(
-              color: withA(labelColor, alpha),
-              fontSize: layout.fontSize,
-              fontWeight: FontWeight.w800,
-              fontFamily: layout.fontFamily,
-              shadows: [
-                Shadow(
-                  color: Colors.black.withValues(alpha: 0.90 * fade),
-                  blurRadius: math.max(2.0, layout.fontSize * 0.095),
-                  offset: const Offset(0, 1.5),
-                ),
-              ],
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-          maxLines: 1,
-        )..layout();
-        final anchor = c + s.labelOffset * (0.85 + 0.22 * heroWeight);
-        pendingLabels.add((tp: tp, anchor: anchor, scale: labelScale));
-      }
+      // The word is already readable at its timestamp. A brief bloom settles while the next link
+      // travels to the following word.
+      if (age < 0) continue;
+      final alpha = (0.72 + 0.28 * fxSmoothstep(0, 0.065, age)) * fade;
+      final hot = 1 - fxSmoothstep(next, next + 0.17, t);
+      final scale = s.labelScale * (rm ? 1 : 1 + 0.11 * hot + 0.04 * flare);
+      final offset = p.fontSize * 0.95 * (s.labelAbove ? -1.0 : 1.0);
+      labels.add((s.word.text, _a(tint, (0.87 + 0.13 * hot) * alpha), Offset(c.dx, c.dy + offset), scale));
     }
-    pendingLabels.sort((a, b) => a.scale.compareTo(b.scale));
-    for (final item in pendingLabels) {
+    final blur = math.max(1.5, p.fontSize * 0.085);
+    for (final (text, color, point, scale) in labels) {
+      if (color.a <= 0.002) continue;
+      final painter = _label(text, p.font, color, blur);
       canvas.save();
-      canvas.translate(item.anchor.dx, item.anchor.dy);
-      canvas.scale(item.scale);
-      item.tp.paint(canvas, Offset(-item.tp.width / 2, -item.tp.height / 2));
+      canvas.translate(point.dx, point.dy);
+      canvas.scale(scale, scale);
+      painter.paint(canvas, Offset(-painter.width / 2, -painter.height / 2));
       canvas.restore();
-      item.tp.dispose();
     }
   }
 
-  void _drawNova(Canvas canvas, Offset center, Color tint, Color ice, double age, double unit, int index, double fade) {
-    final decay = fade * 0.68 * (1 - smoothstep(0.04, 1.23, age));
+  void _nova(Canvas canvas, Offset center, Color tint, Color ice, double age, double unit, int index, double fade) {
+    final decay = fade * 0.68 * (1 - fxSmoothstep(0.04, 1.23, age));
     for (var k = 0; k < 3; k++) {
-      final local = clamp01((age - k * 0.10) / 1.07);
+      final local = fxClamp01((age - k * 0.10) / 1.07);
       if (local <= 0) continue;
-      final size = (7 + 95 * easeOutCubic(local)) * unit;
+      final size = (7 + 95 * easeOutCubicFx(local)) * unit;
       canvas.save();
       canvas.translate(center.dx, center.dy);
       canvas.rotate(k * math.pi / 3.6 - 0.28);
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: size * 2, height: size * 0.86),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.94 + decay * 0.9
-          ..color = withA(tint, decay * 0.58),
-      );
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.94 + decay * 0.9
+        ..shader = ui.Gradient.sweep(
+          Offset.zero,
+          [_clear(ice), _a(ice, decay * 0.69), _clear(ice), _a(tint, decay * 0.81), _clear(tint)],
+          const [0, 0.25, 0.5, 0.75, 1],
+          TileMode.clamp,
+          0,
+          math.pi * 2,
+          _rotation(age * 1.7),
+        );
+      canvas.drawOval(Rect.fromLTWH(-size, -size * 0.43, size * 2, size * 0.86), paint);
       canvas.restore();
     }
-    final sparkles = Path();
+    final scattered = Path(), sparkles = Path();
     for (var i = 0; i < 24; i++) {
       final phase = i * 2.399963 + index * 1.77;
-      final speed = 0.48 + 0.48 * math.sin(i * 1.89 + index).abs();
-      final reach = easeOutCubic(age / 1.23) * speed * 108 * unit;
-      final p = center + Offset(math.cos(phase) * reach, math.sin(phase) * reach * 0.71);
+      final speed = 0.48 + 0.48 * (math.sin(i * 1.89 + index)).abs();
+      final reach = easeOutCubicFx(age / 1.23) * speed * 108 * unit;
+      final pt = center + Offset(math.cos(phase) * reach, math.sin(phase) * reach * 0.71);
+      final q = center + (pt - center) * (0.91 + 0.06 * math.sin(i * 7.0));
       final r = (i % 5 == 0 ? 2.15 : 0.86) * unit;
-      sparkles.addOval(Rect.fromCircle(center: p, radius: r));
+      scattered
+        ..moveTo(q.dx, q.dy)
+        ..lineTo(pt.dx, pt.dy);
+      sparkles.addOval(Rect.fromCircle(center: pt, radius: r));
     }
-    canvas.drawPath(sparkles, Paint()..color = withA(mixColor(ice, tint, 0.22), decay * 0.84));
+    canvas.drawPath(scattered, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.61, unit * 0.87)
+      ..color = _a(tint, decay * 0.61));
+    canvas.drawPath(sparkles, Paint()..color = _a(fxMix(ice, tint, 0.22), decay * 0.84));
   }
 
-  void _drawRest(Canvas canvas, Size size, double t, double since, double until) {
-    final fadeOut = until.isFinite ? 1 - smoothstep(until - 0.35, until, t) : 1.0;
-    final fadeIn = smoothstep(since, since + 0.6, t) * fadeOut;
-    if (fadeIn <= 0.004) return;
+  /// Intro and instrumental gaps: three small stars breathing in turn.
+  void _drawRest(Canvas canvas, Size size, double since, double until) {
+    // Fades in, and out before the next figure starts to appear (no cut when the rest ends).
+    final fadeIn = fxSmoothstep(since, since + 0.6, t) * (until.isFinite ? 1 - fxSmoothstep(until - 0.35, until, t) : 1);
+    if (fadeIn <= 0) return;
     final centre = Offset(size.width / 2, size.height / 2);
-    final gap = 26 * math.max(layout.unit, 0.4);
+    final gap = 26 * math.max(p.unit, 0.4);
     for (var k = 0; k < 3; k++) {
-      final phase = args.settings.reduceMotion ? 0.6 : 0.5 + 0.5 * math.sin((t * 1.4 - k * 0.33) * 2 * math.pi);
-      final r = (2 + 2.2 * phase) * math.max(layout.unit, 0.5);
+      final phase = rm ? 0.6 : 0.5 + 0.5 * math.sin((t * 1.4 - k * 0.33) * 2 * math.pi);
+      final r = (2 + 2.2 * phase) * math.max(p.unit, 0.5);
       final c = Offset(centre.dx + (k - 1) * gap, centre.dy + (k == 1 ? -gap * 0.35 : 0));
-      canvas.drawCircle(
-        c,
-        r * 3,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [withA(args.colors.highlight.color, 0.35 * phase * fadeIn), Colors.transparent],
-          ).createShader(Rect.fromCircle(center: c, radius: r * 3)),
-      );
-      canvas.drawCircle(c, r * 0.5, Paint()..color = withA(args.colors.text.color, (0.4 + 0.6 * phase) * fadeIn));
+      canvas.drawCircle(c, r * 3, _radial(c, r * 3, [_a(p.highlight, 0.35 * phase * fadeIn), _clear(p.highlight)]));
+      canvas.drawCircle(c, r * 0.5, Paint()..color = _a(p.text, (0.4 + 0.6 * phase) * fadeIn));
     }
   }
 
   @override
-  bool shouldRepaint(covariant _ConstellationPainter oldDelegate) =>
-      oldDelegate.args.time != args.time ||
-      oldDelegate.args.lineIndex != args.lineIndex ||
-      oldDelegate.args.canvas != args.canvas ||
-      oldDelegate.args.preview != args.preview ||
-      oldDelegate.args.colors != args.colors ||
-      oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion ||
-      oldDelegate.layout != layout;
+  bool shouldRepaint(covariant _ConstellationPainter old) => old.p != p || old.t != t || old.rm != rm;
 }
