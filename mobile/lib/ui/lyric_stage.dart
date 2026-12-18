@@ -215,7 +215,7 @@ class LyricStage extends StatelessWidget {
       StyleID.spatial => MacStyleStage<EffectLayout>(style: const SpatialStyle(), args: effectArgs),
       StyleID.construction => ConstructionStage(args: effectArgs),
       StyleID.cables => CablesStage(args: effectArgs),
-      StyleID.hyperspace => HyperspaceStage(args: effectArgs),
+      StyleID.hyperspace => MacStyleStage<HyperspacePrepared>(style: const HyperspaceStyle(), args: effectArgs),
       StyleID.flame => FlameStage(args: effectArgs),
       StyleID.origami => OrigamiStage(args: effectArgs),
       StyleID.mosaic => MosaicStage(args: effectArgs),
