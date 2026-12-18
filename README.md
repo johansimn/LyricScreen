@@ -12,7 +12,7 @@ Jump to: [4K clips](#4k-clips) · [4K stills](#4k-stills) · [Download](#downloa
 
 ## 4K clips
 
-The clips and stills show v1.1.25. The v1.1.26 source replaces Kintsugi with Cereal and updates several effects. Saved Kintsugi selections and pins carry over to Cereal.
+The clips and stills show v1.1.25. Version 1.1.26 replaced Kintsugi with Cereal. The Mac app in v1.1.27 restores the real star patterns in Constellation and updates Slime, Mosaic, Cereal and Cables. Saved Kintsugi selections and pins carry over to Cereal.
 
 I rendered both clips from the real style engine at 3840 × 2160 and 60 fps. They're silent and made from the v1.1.25 styles.
 
@@ -113,7 +113,7 @@ Every style previews with sample text while nothing's playing. That's how I pick
 | Visualizers | Aurora · Ink · Neon · Departures · Vinyl · Stardust · Prism · Rain · Orbit · Scope · Liquid Glass · Halo · Spatial |
 | Showpieces | Construction · Cables · Hyperspace · Flame · Origami · Mosaic · DJ Booth · Darts · Slime · Cereal · Stained Glass |
 
-Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons around the word being sung. Spatial lifts glass word tiles into focus. The Showpieces are full scenes like DJ Booth and Darts and Slime. Cables layers heavy studio cables that physically part open to form each glowing word. Slime oozes words straight out of glowing splotches and melts them back into the vat. Cereal letters pop out of milk until a spoon scoops them away. Stained Glass assembles words from colored shards that break apart as the line ends. Constellation connects stars as each word appears at the end of a line. Departures uses a split-flap board with flights to SNA LAX NRT and COK. I'd show someone those first.
+Liquid Glass is a glass capsule that settles on each word. Halo wraps ribbons around the word being sung. Spatial lifts glass word tiles into focus. The Showpieces are full scenes like DJ Booth and Darts and Slime. Cables layers heavy studio cables that physically part open to form each glowing word. Slime forms each word from a pool at the center of the screen. The letters melt back into it as the line ends. Mosaic builds each word from glass tiles that fold back toward the center. Cereal letters rise through the milk and sink beneath the surface, leaving ripples. Stained Glass assembles words from colored shards that break apart as the line ends. Constellation traces real star patterns. Each new word grows as the previous words shrink. Departures uses a split-flap board with flights to SNA LAX NRT and COK. I'd show someone those first.
 
 Match the album cover in the window and the previews use the same colors and backdrop as live playback. You can change the size and the font and the colors along the top. Under **Color match** you'll find True Match and Vibrant and True Whites & Blacks and Manual (your own two colors) (the same palette rules as BeatBorder). The player dots show what LyricScreen sees. That's also where you'll find the timing nudge and **Look again** for lyrics and **Ask for permission again**.
 
