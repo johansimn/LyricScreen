@@ -7,6 +7,7 @@ import '../core/album_colors.dart';
 import '../core/models.dart';
 import '../core/settings.dart';
 import '../core/style_catalog.dart';
+import '../core/window_control.dart';
 import '../state/lyric_controller.dart';
 import 'album_cover.dart';
 import 'color_utils.dart';
@@ -488,6 +489,16 @@ class SettingsScreen extends StatelessWidget {
             title: const Text('Keep the screen awake', style: TextStyle(fontSize: 13.5)),
             subtitle: const Text('While music plays, the display stays on.', style: TextStyle(fontSize: 11, color: Colors.white54)),
           ),
+          if (WindowControl.isDesktop)
+            SwitchListTile.adaptive(
+              key: const Key('settings-always-on-top'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: settings.alwaysOnTop,
+              onChanged: settings.setAlwaysOnTop,
+              title: const Text('Keep the window on top', style: TextStyle(fontSize: 13.5)),
+              subtitle: const Text('Lyrics stay above other windows while you work.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+            ),
           SwitchListTile.adaptive(
             key: const Key('settings-haptics'),
             contentPadding: EdgeInsets.zero,

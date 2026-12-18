@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// The 40 LyricScreen styles, their families, descriptions and signature backdrops.
 /// Kept in the same order and wording as the macOS `StyleID` and `StagePreview.backdrop`.
 enum StyleFamily {
@@ -80,8 +82,17 @@ enum LyricFontChoice {
   const LyricFontChoice(this.title);
   final String title;
 
-  /// Flutter font family hint. Uses system fonts where available and falls back gracefully.
-  String? get family => switch (this) {
+  /// Flutter font family for this platform. Apple's fonts cannot ship with the app, so Windows,
+  /// Linux and Android use the closest face their default installs have; a missing family falls
+  /// back to the platform's own UI font.
+  String? get family => switch (defaultTargetPlatform) {
+        TargetPlatform.windows => windowsFamily,
+        TargetPlatform.linux => linuxFamily,
+        TargetPlatform.android => androidFamily,
+        _ => appleFamily,
+      };
+
+  String? get appleFamily => switch (this) {
         LyricFontChoice.sfPro => null,
         LyricFontChoice.sfRounded => 'SF Pro Rounded',
         LyricFontChoice.newYork => 'New York',
@@ -89,6 +100,41 @@ enum LyricFontChoice {
         LyricFontChoice.avenir => 'Avenir Next',
         LyricFontChoice.futura => 'Futura',
         LyricFontChoice.didot => 'Didot',
+      };
+
+  /// Fonts every Windows 10 and 11 install has (Segoe UI Variable is Windows 11's; Windows 10
+  /// falls back to Segoe UI).
+  String? get windowsFamily => switch (this) {
+        LyricFontChoice.sfPro => 'Segoe UI Variable Display',
+        LyricFontChoice.sfRounded => 'Segoe UI Variable Display',
+        LyricFontChoice.newYork => 'Georgia',
+        LyricFontChoice.helvetica => 'Arial',
+        LyricFontChoice.avenir => 'Corbel',
+        LyricFontChoice.futura => 'Bahnschrift',
+        LyricFontChoice.didot => 'Constantia',
+      };
+
+  /// Common desktop Linux faces (the URW and Liberation sets come with Ghostscript and most
+  /// distributions); fontconfig substitutes when one is missing.
+  String? get linuxFamily => switch (this) {
+        LyricFontChoice.sfPro => null,
+        LyricFontChoice.sfRounded => null,
+        LyricFontChoice.newYork => 'Noto Serif',
+        LyricFontChoice.helvetica => 'Nimbus Sans',
+        LyricFontChoice.avenir => 'Noto Sans',
+        LyricFontChoice.futura => 'URW Gothic',
+        LyricFontChoice.didot => 'Noto Serif Display',
+      };
+
+  /// Android's generic families.
+  String? get androidFamily => switch (this) {
+        LyricFontChoice.sfPro => null,
+        LyricFontChoice.sfRounded => null,
+        LyricFontChoice.newYork => 'serif',
+        LyricFontChoice.helvetica => 'sans-serif',
+        LyricFontChoice.avenir => 'sans-serif',
+        LyricFontChoice.futura => 'sans-serif-medium',
+        LyricFontChoice.didot => 'serif',
       };
 
   static LyricFontChoice fromName(String name) =>

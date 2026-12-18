@@ -166,6 +166,10 @@ class AppSettings extends ChangeNotifier {
   /// Keep the display awake while music plays (Mac: "Keep the screen awake").
   bool keepAwake = true;
 
+  /// Desktop: keep the window above other windows (the nearest thing to the Mac's lock-screen
+  /// lyrics on systems that let no app draw there).
+  bool alwaysOnTop = false;
+
   RGBA get manualText => rgbaFromHex(textColorHex);
   RGBA get manualHighlight => rgbaFromHex(highlightColorHex);
   RGBA get manualSecondary => rgbaFromHex(secondaryColorHex);
@@ -291,6 +295,12 @@ class AppSettings extends ChangeNotifier {
     _changed();
   }
 
+  void setAlwaysOnTop(bool value) {
+    if (alwaysOnTop == value) return;
+    alwaysOnTop = value;
+    _changed();
+  }
+
   void setTextColorHex(String hex) {
     textColorHex = hex;
     _changed();
@@ -346,6 +356,7 @@ class AppSettings extends ChangeNotifier {
         'secondaryColor': secondaryColorHex,
         'followPlayers': followPlayers,
         'keepAwake': keepAwake,
+        'alwaysOnTop': alwaysOnTop,
       };
 
   void _save() {
@@ -392,6 +403,7 @@ class AppSettings extends ChangeNotifier {
       secondaryColorHex = data['secondaryColor'] as String? ?? secondaryColorHex;
       followPlayers = data['followPlayers'] as bool? ?? followPlayers;
       keepAwake = data['keepAwake'] as bool? ?? keepAwake;
+      alwaysOnTop = data['alwaysOnTop'] as bool? ?? alwaysOnTop;
     } catch (_) {
       // Corrupt settings fall back to defaults.
     }
