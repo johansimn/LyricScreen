@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'effect_stage.dart';
 import 'glyph_fx.dart';
+import 'mac_kit.dart' show FrameDemand, MacShownFrame, macDemandDue;
 
 /// Mosaic: tesserae cut from the typeset letters. A compact rosette opens into the lyric, sung
 /// words glint, and at the end of the line the tiles turn inward and rejoin at the centre.
@@ -14,13 +15,32 @@ import 'glyph_fx.dart';
 /// grid of cells; Flutter has no glyph outlines, so each letter is rendered once into a white
 /// mask atlas and every tile is a textured quad that samples its cell of that mask. All the tiles
 /// of a line go to the GPU in one `drawVertices` call. Frames are a pure function of song time.
-class MosaicStage extends StatelessWidget {
+class MosaicStage extends StatefulWidget {
   const MosaicStage({super.key, required this.args});
 
   final EffectStageArgs args;
 
   @override
+  State<MosaicStage> createState() => _MosaicStageState();
+}
+
+/// The stage's picture and frame demand at song time t, for tests.
+@visibleForTesting
+({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugMosaicFrames(EffectStageArgs args) {
+  final p = _mosaicPrepared(args, 1);
+  final rm = args.settings.reduceMotion;
+  return (
+    paint: (canvas, size, t) => _MosaicPainter(p, t, rm, args.preview, MacShownFrame()).paint(canvas, size),
+    demand: (t) => p.score.demand(t, reduceMotion: rm, lowPower: args.preview),
+  );
+}
+
+class _MosaicStageState extends State<MosaicStage> {
+  final _shown = MacShownFrame();
+
+  @override
   Widget build(BuildContext context) {
+    final args = widget.args;
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     final p = _mosaicPrepared(args, dpr);
     return SizedBox(
@@ -28,7 +48,7 @@ class MosaicStage extends StatelessWidget {
       height: args.canvas.height,
       child: CustomPaint(
         size: args.canvas,
-        painter: _MosaicPainter(p, args.time, args.settings.reduceMotion),
+        painter: _MosaicPainter(p, args.time, args.settings.reduceMotion, args.preview, _shown),
       ),
     );
   }
@@ -263,17 +283,24 @@ _MosaicPrepared _prepareMosaic(EffectStageArgs args, double dpr) {
 }
 
 class _MosaicPainter extends CustomPainter {
-  _MosaicPainter(this.p, this.t, this.rm);
+  _MosaicPainter(this.p, this.t, this.rm, this.lowPower, this.shown);
 
   final _MosaicPrepared p;
   final double t;
-  final bool rm;
+  final bool rm, lowPower;
+  final MacShownFrame shown;
 
   @override
-  bool shouldRepaint(covariant _MosaicPainter old) => old.p != p || old.t != t || old.rm != rm;
+  bool shouldRepaint(covariant _MosaicPainter old) {
+    if (old.p != p || old.rm != rm || old.lowPower != lowPower) return true;
+    // The Mac's frame driver: sleep while MosaicStyle.demand (MaterialLyrics) says nothing moves.
+    final last = shown.t;
+    return last == null || macDemandDue((at) => p.score.demand(at, reduceMotion: rm, lowPower: lowPower), rm, last, t);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    shown.t = t;
     final score = p.score;
     final fs = score.layout.fontSize;
     canvas.save();

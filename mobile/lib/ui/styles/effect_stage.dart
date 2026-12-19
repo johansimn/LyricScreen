@@ -45,4 +45,19 @@ class EffectStageArgs {
   final double topInset;
 
   LyricLine get line => lyrics.lines[lineIndex];
+
+  /// The same stage at song time t (tests walk a song with it).
+  EffectStageArgs atTime(double t) => EffectStageArgs(
+        lyrics: lyrics,
+        lineIndex: lineIndex,
+        time: t,
+        colors: colors,
+        albumBackground: albumBackground,
+        canvas: canvas,
+        settings: settings,
+        preview: preview,
+        fullScreen: fullScreen,
+        duration: duration,
+        topInset: topInset,
+      );
 }
