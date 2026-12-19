@@ -236,16 +236,19 @@ struct StainedGlassStyle: LyricStyle {
                                          spans: { _ in [] })
         let fs = layout.fontSize
         let unit = layout.unit
+        let seed = Self.songSeed(layout)
         let cx = W * 0.5
         let cy = top + h * (full ? 0.56 : 0.57)
 
-        var cutCache: [String: [[Path]]] = [:]
+        var cutCache: [String: Cut] = [:]
+        let baseline = (layout.ascent - layout.descent) / 2
+        let caretFont = Self.caretFont(fontEnv, size: fs)
         var lines: [GlassLine] = []
         lines.reserveCapacity(layout.lines.count)
         let weights = pal.weights
 
         for (li, line) in layout.lines.enumerated() {
-            var rng = SeededRandom(env.seed, UInt64(li &* 7919 &+ 0x57A1))
+            var rng = SeededRandom(seed, UInt64(li &* 7919 &+ 0x57A1))
             let firstStart = line.words.first?.start ?? line.start
             let enter = min(line.start, firstStart) - Self.enterLead
             let nextStart = li + 1 < layout.lines.count ? layout.lines[li + 1].start : Double.infinity
@@ -285,50 +288,65 @@ struct StainedGlassStyle: LyricStyle {
             for (wi, w) in line.words.enumerated() {
                 guard let shape = layout.shape(line, wi) else { continue }
                 let o = layout.origin(line, w, cx: cx, cy: cy)
-                let pieces: [[Path]]
+                // Per letter, per cell: the glass it cuts from the glyph (none, one or a few pieces).
+                let cut: Cut
                 if let cached = cutCache[w.text] {
-                    pieces = cached
+                    cut = cached
                 } else {
-                    var cutRng = SeededRandom(env.seed ^ stableHash(w.text), 0xC07)
-                    pieces = shape.letters.map { Self.cut($0.path, fs: fs, lowPower: env.lowPower, rng: &cutRng) }
-                    cutCache[w.text] = pieces
+                    cut = Self.cutWord(w.text, shape.letters, font: caretFont, baseline: baseline, fs: fs,
+                                       seed: seed, lowPower: env.lowPower)
+                    cutCache[w.text] = cut
                 }
                 var sparkles: [CGPoint] = []
                 var wx0 = Double.infinity, wx1 = -Double.infinity
                 for (lk, letter) in shape.letters.enumerated() {
                     let lStart = enter + Double(k) * stagger
                     var lead = Path()
-                    var perm = Self.weightedOrder(weights, rng: &rng)
+                    // Each letter draws from its own stream, so a letter cut into a different number
+                    // of cells (font metrics differ a little between platforms) changes only itself.
+                    var lrng = SeededRandom(seed, UInt64(li &* 7919 &+ 0x57A1) &+ UInt64(k + 1) &* 0x100000001b3)
+                    var perm = Self.weightedOrder(weights, rng: &lrng)
                     if perm.isEmpty { perm = [0] }
-                    for (pi, piece) in pieces[lk].enumerated() {
-                        let path = piece.offsetBy(dx: o.x, dy: o.y)
-                        lead.addPath(path)
-                        let box = path.boundingRect
-                        let pivot = CGPoint(x: box.midX, y: box.midY)
-                        if pi == 0 { sparkles.append(CGPoint(x: box.minX + box.width * 0.3, y: box.minY + box.height * 0.3)) }
-                        let jewel = perm[pi % perm.count]
+                    let box = cut.boxes[lk].offsetBy(dx: o.x, dy: o.y)
+                    for (ci, cell) in cut.cells[lk].enumerated() {
+                        // Pivot on the cell's part of the letter box, as Flutter does.
+                        let bounds = cell.bounds.offsetBy(dx: o.x, dy: o.y)
+                        let cb = bounds.intersection(box.insetBy(dx: -1, dy: -1))
+                        let pivot = cb.isNull || cb.isEmpty ? CGPoint(x: bounds.midX, y: bounds.midY) : CGPoint(x: cb.midX, y: cb.midY)
+                        if ci == 0 {
+                            let sb = cb.isNull ? bounds : cb
+                            sparkles.append(CGPoint(x: sb.minX + sb.width * 0.3, y: sb.minY + sb.height * 0.3))
+                        }
+                        let jewel = perm[ci % perm.count]
 
                         // Fly in from a ring around the word, a little from above, spiralling into place.
                         let outward = atan2(pivot.y - cy + fs * 0.2, (pivot.x - cx) * 0.45)
-                        let ang = outward + rng.range(-1.25, 1.25)
-                        let dist = fs * rng.range(2.0, 4.2)
+                        let ang = outward + lrng.range(-1.25, 1.25)
+                        let dist = fs * lrng.range(2.0, 4.2)
                         let fromX = cos(ang) * dist
                         let fromY = -abs(sin(ang)) * dist * 0.85 - fs * 0.30
 
                         // Break outward from the impact and fall.
                         let side = (pivot.x - impact.x) / lineWidth
-                        let fallDelay = abs(pivot.x - impact.x) / lineWidth * 0.14 + rng.range(0, 0.05)
-                        let vx = (side * 150 + rng.range(-55, 55)) * unit
-                        let vy = rng.range(-100, 60) * unit
-                        let flipRate = rng.range(5, 10) * (rng.unit() < 0.5 ? -1 : 1)
-                        shards.append(Shard(path: path, pivot: pivot, jewel: jewel, letter: letters.count,
-                                            delay: rng.range(0, Self.shardJitter),
-                                            fromX: fromX, fromY: fromY,
-                                            fromRot: rng.range(-3.0, 3.0), fromScale: rng.range(0.30, 0.62),
-                                            swirl: rng.range(-1.3, 1.3),
-                                            fallDelay: fallDelay, vx: vx, vy: vy,
-                                            spin: rng.range(-4.5, 4.5), flipRate: flipRate,
-                                            glints: rng.unit() < 0.45, group: rng.unit() < 0.5 ? 0 : 1))
+                        let fallDelay = abs(pivot.x - impact.x) / lineWidth * 0.14 + lrng.range(0, 0.05)
+                        let vx = (side * 150 + lrng.range(-55, 55)) * unit
+                        let vy = lrng.range(-100, 60) * unit
+                        let flipRate = lrng.range(5, 10) * (lrng.unit() < 0.5 ? -1 : 1)
+                        let delay = lrng.range(0, Self.shardJitter)
+                        let fromRot = lrng.range(-3.0, 3.0), fromScale = lrng.range(0.30, 0.62)
+                        let swirl = lrng.range(-1.3, 1.3)
+                        let spin = lrng.range(-4.5, 4.5)
+                        let glints = lrng.unit() < 0.45
+                        let group = lrng.unit() < 0.5 ? 0 : 1
+                        for comp in cell.pieces {
+                            let path = comp.offsetBy(dx: o.x, dy: o.y)
+                            lead.addPath(path)
+                            shards.append(Shard(path: path, pivot: pivot, jewel: jewel,
+                                                letter: letters.count, delay: delay, fromX: fromX, fromY: fromY,
+                                                fromRot: fromRot, fromScale: fromScale, swirl: swirl,
+                                                fallDelay: fallDelay, vx: vx, vy: vy, spin: spin, flipRate: flipRate,
+                                                glints: glints, group: group))
+                        }
                     }
                     wx0 = min(wx0, o.x + letter.x0)
                     wx1 = max(wx1, o.x + letter.x1)
@@ -452,7 +470,7 @@ struct StainedGlassStyle: LyricStyle {
                                                    jewels: pal.trans, sun: pal.sun, stone: pal.stone, textY: cy))
         let tex = Self.textures(lowPower: env.lowPower)
         var motes: [Mote] = []
-        var mrng = SeededRandom(env.seed, 0xD057)
+        var mrng = SeededRandom(seed, 0xD057)
         let moteCount = env.lowPower ? 0 : (env.surface == .preview ? 60 : (full ? 260 : 190))
         for _ in 0..<moteCount {
             motes.append(Mote(u: mrng.unit(), v: mrng.unit(), phase: mrng.range(0, 6.283), speed: mrng.range(0.5, 1.6),
@@ -464,7 +482,27 @@ struct StainedGlassStyle: LyricStyle {
                         field: baked.field, fieldW: baked.fieldW, fieldH: baked.fieldH, fieldScale: baked.fieldScale,
                         tex: tex.compactMap { $0 }, texSize: fs * 1.15,
                         motes: motes, palette: pal,
-                        fontSize: fs, unit: unit, width: W, height: H, seed: env.seed)
+                        fontSize: fs, unit: unit, width: W, height: H, seed: seed)
+    }
+
+    /// The style's own seed, from the words and their onsets as laid out (the Flutter port computes
+    /// the same from the same words), so both platforms cut and colour the same glass.
+    static func songSeed(_ layout: EffectLayout) -> UInt64 {
+        var h: UInt64 = 0x51A1E5
+        for line in layout.lines {
+            for w in line.words {
+                h = (h ^ fnv(w.text)) &* 0x100000001b3
+                h ^= UInt64(bitPattern: Int64((w.start * 1000).rounded()))
+            }
+        }
+        return h
+    }
+
+    /// FNV-1a over UTF-16 code units (Dart's `fxStableHash`).
+    static func fnv(_ s: String) -> UInt64 {
+        var h: UInt64 = 0xcbf29ce484222325
+        for c in s.utf16 { h = (h ^ UInt64(c)) &* 0x100000001b3 }
+        return h
     }
 
     /// Jewel indices in a weighted random order (no repeats).
@@ -486,47 +524,158 @@ struct StainedGlassStyle: LyricStyle {
 
     // MARK: - Cutting glyphs into glass
 
-    /// Splits a letter into a few convex cells with straight cuts and intersects each with the
-    /// letter's outline. Done once per distinct word. A cut that would leave a sliver too thin to
-    /// show glass between its cames is tried again (with fewer pieces if need be).
-    private static func cut(_ letter: Path, fs: Double, lowPower: Bool, rng: inout SeededRandom) -> [Path] {
-        let box = letter.boundingRect
-        guard !box.isNull, box.width > 0.5, box.height > 0.5 else { return [letter] }
-        let area = box.width * box.height
-        let wanted = Int((area / (fs * fs * 0.085)).rounded())
-        var target = lowPower ? min(3, max(2, wanted)) : max(2, min(5, wanted))
+    /// Splits a letter's ink box into a few convex cells with straight cuts and intersects each with
+    /// the letter's outline: per cell, the pieces of glass it cuts (often one, none outside the ink,
+    /// a few where the cell spans separate strokes). Done once per distinct word.
+    private static func cut(_ letter: Path, box: CGRect, wanted: Int, fs: Double, lowPower: Bool,
+                            rng: inout SeededRandom) -> [Cell] {
         let glyph = letter.cgPath
-        var best: [Path] = [letter]
-        var bestScore = -1.0
-        for attempt in 0..<8 {
-            if attempt == 4 || attempt == 6 { target = max(1, target - 1) }
-            let cells = Self.cells(box, target: target, rng: &rng)
-            var out: [Path] = []
-            var score = Double.infinity
-            for cell in cells {
-                let poly = CGMutablePath()
-                poly.addLines(between: cell)
-                poly.closeSubpath()
-                let piece = glyph.intersection(poly, using: .winding)
-                if piece.isEmpty { continue }
+        var out: [Cell] = []
+        for cell in Self.cells(box, wanted: wanted, fs: fs, lowPower: lowPower, rng: &rng) {
+            let poly = CGMutablePath()
+            poly.addLines(between: cell)
+            poly.closeSubpath()
+            let piece = glyph.intersection(poly, using: .winding)
+            var comps: [Path] = []
+            if !piece.isEmpty {
                 for comp in piece.componentsSeparated(using: .winding) {
                     let b = comp.boundingBoxOfPath
                     if b.isNull || b.width * b.height < 2 { continue }
-                    score = min(score, thickness(comp))
-                    out.append(Path(comp))
+                    comps.append(Path(comp))
                 }
             }
-            if out.isEmpty { continue }
-            if score >= fs * 0.12 { return out }
-            if score > bestScore { best = out; bestScore = score }
+            out.append(Cell(bounds: polyBounds(cell), pieces: comps))
         }
-        return best
+        return out
     }
 
-    /// Convex cells covering `box`: the biggest cell is split by a slanted line until there are
-    /// `target` of them.
-    private static func cells(_ box: CGRect, target: Int, rng: inout SeededRandom) -> [[CGPoint]] {
-        let pad = 2.0
+    struct Cell: Sendable {
+        let bounds: CGRect   // the cut polygon's bounds
+        let pieces: [Path]   // the glass it cuts from the glyph
+    }
+
+    struct Cut: Sendable {
+        let boxes: [CGRect]  // per letter, its estimated ink box
+        let cells: [[Cell]]
+    }
+
+    /// The word's glass: each letter's ink box is estimated from its caret advances (as Flutter
+    /// measures them, so both lay their cuts out on the same box), cut into cells.
+    static func cutWord(_ text: String, _ letters: [Letter], font: NSFont, baseline: Double, fs: Double,
+                        seed: UInt64, lowPower: Bool) -> Cut {
+        var rng = SeededRandom(seed ^ fnv(text), 0xC07)
+        let attr = NSAttributedString(string: text, attributes: [.font: font])
+        let line = CTLineCreateWithAttributedString(attr)
+        var spans: [(String, Double, Double)] = []
+        var offset = 0
+        var x = 0.0
+        for ch in text {
+            let end = offset + String(ch).utf16.count
+            let x1 = max(x, Double(CTLineGetOffsetForStringIndex(line, end, nil)))
+            if !ch.isWhitespace { spans.append((String(ch), x, x1)) }
+            x = x1
+            offset = end
+        }
+        var boxes: [CGRect] = []
+        var cells: [[Cell]] = []
+        for (i, letter) in letters.enumerated() {
+            let box = spans.count == letters.count
+                ? inkBox(spans[i].0, spans[i].1, spans[i].2, baseline, fs) : letter.path.boundingRect
+            boxes.append(box)
+            let ch = spans.count == letters.count ? spans[i].0 : ""
+            cells.append(cut(letter.path, box: box, wanted: wantedCells(ch, box, fs), fs: fs, lowPower: lowPower, rng: &rng))
+        }
+        return Cut(boxes: boxes, cells: cells)
+    }
+
+    /// How many cells a letter is cut into: its box height times a nominal width for its kind of
+    /// character, so the count does not hang on font metrics (glyph_fx.dart measures a little wider).
+    static func wantedCells(_ ch: String, _ box: CGRect, _ fs: Double) -> Int {
+        let c = ch.utf16.first.map(Int.init) ?? 0
+        let em: Double
+        if ch.isEmpty {
+            em = box.width / max(fs, 1)
+        } else if "iljtfrI1!.,:;'|".contains(ch) {
+            em = 0.32
+        } else if "mwMW".contains(ch) || c > 0x2E80 {
+            em = 0.85
+        } else if (c >= 0x41 && c <= 0x5A) || (c >= 0x30 && c <= 0x39) {
+            em = 0.68
+        } else {
+            em = 0.52
+        }
+        return Int((box.height / max(fs, 1) * em / 0.085).rounded())
+    }
+
+    /// The font EffectBuilder lays the words out in (black weight), for caret offsets.
+    static func caretFont(_ env: StyleEnvironment, size: Double) -> NSFont {
+        let fs = CGFloat(size)
+        switch env.font {
+        case .sfPro:
+            return .systemFont(ofSize: fs, weight: .black)
+        case .sfRounded:
+            let f = NSFont.systemFont(ofSize: fs, weight: .black)
+            return f.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: fs) } ?? f
+        case .newYork:
+            let f = NSFont.systemFont(ofSize: fs, weight: .black)
+            return f.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: fs) } ?? f
+        default:
+            return env.font.nsFont(size: fs, bold: true)
+        }
+    }
+
+    /// The ink box of `ch` between advance x0...x1 (word-local, y down from the band's middle),
+    /// estimated from its character class: glyph_fx.dart `glyphInkBox`, so that both platforms lay
+    /// their cuts out on the same box.
+    static func inkBox(_ ch: String, _ x0: Double, _ x1: Double, _ baseline: Double, _ fs: Double) -> CGRect {
+        let capH = 0.71 * fs, xH = 0.53 * fs, desc = 0.21 * fs
+        let c = ch.utf16.first.map(Int.init) ?? 0
+        let adv = max(x1 - x0, 0)
+        var l = x0 + adv * 0.06, r = x1 - adv * 0.06
+        var top: Double, bottom = baseline
+        let isUpper = c >= 0x41 && c <= 0x5A, isLower = c >= 0x61 && c <= 0x7A, isDigit = c >= 0x30 && c <= 0x39
+        if ch.trimmingCharacters(in: .whitespaces).isEmpty { return CGRect(x: x0, y: baseline, width: 0, height: 0) }
+        if isUpper || isDigit {
+            top = baseline - capH
+            if ch == "Q" { bottom = baseline + desc * 0.45 }
+            if ch == "J" { bottom = baseline + desc * 0.15 }
+        } else if isLower {
+            top = baseline - ("bdfhklt".contains(ch) || "ij".contains(ch) ? capH * 1.02 : xH)
+            if "gjpqy".contains(ch) { bottom = baseline + desc }
+        } else if ".,".contains(ch) {
+            top = baseline - 0.16 * fs
+            if ch == "," { bottom = baseline + 0.12 * fs }
+            l = x0 + adv * 0.18
+            r = x1 - adv * 0.18
+        } else if "'\"‘’“”`´".contains(ch) {
+            top = baseline - capH
+            bottom = baseline - capH * 0.6
+        } else if "-–—".contains(ch) {
+            top = baseline - 0.34 * fs
+            bottom = baseline - 0.22 * fs
+        } else if "!?&%#@$()[]{}/\\|".contains(ch) {
+            top = baseline - capH
+            if "()[]{}|".contains(ch) { bottom = baseline + desc * 0.8 }
+        } else if c > 0x2E80 {
+            top = baseline - 0.80 * fs
+            bottom = baseline + 0.08 * fs
+        } else {
+            top = baseline - capH
+            if (c >= 0x00DF && c <= 0x024F) || (c >= 0x0430 && c <= 0x045F) { top = baseline - capH * 0.92 }
+        }
+        return CGRect(x: l, y: top, width: max(l, r) - l, height: bottom - top)
+    }
+
+    /// Convex cells covering `box` (padded to take in serifs and overshoot): the biggest cell is split
+    /// by a diagonal line (never along a stem or a bar, so no slivers there) until there are enough.
+    /// Identical numbers in stained_glass_style.dart `_cut`.
+    private static func cells(_ box: CGRect, wanted: Int, fs: Double, lowPower: Bool, rng: inout SeededRandom) -> [[CGPoint]] {
+        let pad = max(2.0, fs * 0.06)
+        guard box.width > 0.5, box.height > 0.5 else {
+            return [[CGPoint(x: box.minX - pad, y: box.minY - pad), CGPoint(x: box.maxX + pad, y: box.minY - pad),
+                     CGPoint(x: box.maxX + pad, y: box.maxY + pad), CGPoint(x: box.minX - pad, y: box.maxY + pad)]]
+        }
+        let target = lowPower ? min(3, max(2, wanted)) : max(2, min(5, wanted))
         var cells: [[CGPoint]] = [[
             CGPoint(x: box.minX - pad, y: box.minY - pad), CGPoint(x: box.maxX + pad, y: box.minY - pad),
             CGPoint(x: box.maxX + pad, y: box.maxY + pad), CGPoint(x: box.minX - pad, y: box.maxY + pad),
@@ -544,7 +693,8 @@ struct StainedGlassStyle: LyricStyle {
             let cb = polyBounds(cell)
             let c = polyCentroid(cell)
             let p0 = CGPoint(x: c.x + rng.range(-0.18, 0.18) * cb.width, y: c.y + rng.range(-0.18, 0.18) * cb.height)
-            let a = (cb.height > cb.width ? 0.0 : Double.pi / 2) + rng.range(-0.62, 0.62)
+            let slant = rng.range(-1, 1)
+            let a = (cb.height > cb.width ? 0.0 : Double.pi / 2) + (slant < 0 ? -1 : 1) * (0.38 + 0.42 * abs(slant))
             let n = CGPoint(x: -sin(a), y: cos(a))
             let (l, r) = split(cell, p0, n)
             guard l.count >= 3, r.count >= 3, polyArea(l) > best * 0.18, polyArea(r) > best * 0.18 else { continue }
@@ -552,33 +702,6 @@ struct StainedGlassStyle: LyricStyle {
             cells.append(r)
         }
         return cells
-    }
-
-    /// How thick a piece is: twice its area over its perimeter (a strip's width), from its outline
-    /// flattened through the curves' control points.
-    private static func thickness(_ path: CGPath) -> Double {
-        var area = 0.0, perimeter = 0.0
-        var start = CGPoint.zero, prev = CGPoint.zero
-        func edge(_ q: CGPoint) {
-            area += prev.x * q.y - q.x * prev.y
-            perimeter += hypot(q.x - prev.x, q.y - prev.y)
-            prev = q
-        }
-        path.applyWithBlock { e in
-            let el = e.pointee
-            switch el.type {
-            case .moveToPoint:
-                edge(start)
-                start = el.points[0]; prev = start
-            case .addLineToPoint: edge(el.points[0])
-            case .addQuadCurveToPoint: edge(el.points[0]); edge(el.points[1])
-            case .addCurveToPoint: edge(el.points[0]); edge(el.points[1]); edge(el.points[2])
-            case .closeSubpath: edge(start)
-            @unknown default: break
-            }
-        }
-        edge(start)
-        return perimeter > 0 ? abs(area) / perimeter : 0
     }
 
     private static func split(_ poly: [CGPoint], _ p: CGPoint, _ n: CGPoint) -> ([CGPoint], [CGPoint]) {
