@@ -68,7 +68,7 @@ Lyrics _chaosLyrics() {
 }
 
 void main() {
-  testWidgets('chaos: all 40 styles survive hostile lyrics, odd sizes and extreme times', (tester) async {
+  testWidgets('chaos: all 41 styles survive hostile lyrics, odd sizes and extreme times', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 960));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final settings = AppSettings.memory();

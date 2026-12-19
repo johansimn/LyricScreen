@@ -20,6 +20,7 @@ import 'package:lyricscreen_mobile/ui/styles/construction_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/darts_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/dj_booth_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/effect_stage.dart';
+import 'package:lyricscreen_mobile/ui/styles/fireworks_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/fisheye_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/flame_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/fx_kit.dart';
@@ -246,6 +247,7 @@ void main() {
     'Map': (env) => _mac(const MapStyle(), env, (p, shown, t) => _mapQuirk(p, t, env)),
     'Hyperspace': (env) => _mac(const HyperspaceStyle(), env, (p, shown, t) => _hyperspaceQuirk(p, t)),
     'Flame': (env) => _mac(const FlameStyle(), env),
+    'Fireworks': (env) => _mac(const FireworksStyle(), env),
     // DJBoothStyle: the beams, lasers, confetti and the beat's bob move with t (less under Reduce
     // Motion), while the demand sleeps before the first line's lead-in and after the last's tail.
     'DJ Booth': (env) => _mac(const DJBoothStyle(), env,

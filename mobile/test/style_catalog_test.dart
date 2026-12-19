@@ -13,8 +13,8 @@ void main() {
       expect(StyleID.fromName('unknown'), StyleID.visual);
     });
 
-    test('has all 40 styles in the same order as macOS', () {
-      expect(StyleID.values, hasLength(40));
+    test('has all 41 styles in the same order as macOS', () {
+      expect(StyleID.values, hasLength(41));
       expect(StyleID.values.map((s) => s.title).toList(), [
         'Ship', 'Fisheye', 'Visual', 'Fisheye Visual',
         'Codestyle', 'Codestyle Visual', 'Branches', 'Web', 'Constellation', 'Typeset', 'Typeset Inverted',
@@ -22,8 +22,9 @@ void main() {
         'Aurora', 'Ink', 'Neon', 'Departures', 'Vinyl', 'Stardust', 'Prism', 'Rain', 'Orbit', 'Scope',
         'Liquid Glass', 'Halo', 'Spatial',
         'Construction', 'Cables', 'Hyperspace', 'Flame', 'Origami', 'Mosaic', 'DJ Booth', 'Darts', 'Slime', 'Cereal', 'Stained Glass',
+        'Fireworks',
       ]);
-      expect(StyleID.values.map((s) => s.name).toSet(), hasLength(40));
+      expect(StyleID.values.map((s) => s.name).toSet(), hasLength(41));
     });
 
     test('family counts match the five families', () {
@@ -32,7 +33,7 @@ void main() {
       expect(count(StyleFamily.motionScenes), 7);
       expect(count(StyleFamily.phoneScreens), 5);
       expect(count(StyleFamily.visualizers), 13);
-      expect(count(StyleFamily.showpieces), 11);
+      expect(count(StyleFamily.showpieces), 12);
     });
 
     test('every style has a blurb and three valid backdrop colors', () {
