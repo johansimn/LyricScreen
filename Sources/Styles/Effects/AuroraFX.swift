@@ -3,227 +3,522 @@ import SwiftUI
 
 // MARK: - Aurora
 
-private struct AuroraSkyKey: Hashable {
-    let fullScreen: Bool
-    let width: Int
-    let height: Int
-    let top: Int
-    let seed: UInt64
-    let lowerR: Int
-    let lowerG: Int
-    let lowerB: Int
-    let upperR: Int
-    let upperG: Int
-    let upperB: Int
-    let hotR: Int
-    let hotG: Int
-    let hotB: Int
-    let nightR: Int
-    let nightG: Int
-    let nightB: Int
-}
-
-private enum AuroraSkyCache {
-    private static let lock = NSLock()
-    private static var entries: [(AuroraSkyKey, CGImage)] = []
-
-    static func image(key: AuroraSkyKey, _ render: () -> CGImage?) -> CGImage? {
-        lock.lock()
-        if let hit = entries.first(where: { $0.0 == key })?.1 {
-            lock.unlock()
-            return hit
-        }
-        lock.unlock()
-        guard let built = render() else { return nil }
-        lock.lock()
-        if entries.first(where: { $0.0 == key }) == nil {
-            if entries.count >= 4 { entries.removeFirst() }
-            entries.append((key, built))
-        }
-        lock.unlock()
-        return built
-    }
-}
-
-/// Northern lights, after long-exposure photographs, coloured entirely by the current album or manual
-/// Color match palette. Each curtain is a folded sheet seen from below: rays are spaced evenly along
-/// the sheet, so where it folds towards you they bunch and the light piles up, the way real curtains
-/// brighten in their folds. Every ray has the sharp, hot lower border, the falloff up its length and
-/// a shift from the primary album colour to a companion colour taken from the album's secondary or
-/// background tones. Rays thicken and dim on their own slow pulses; each sung word swells the curtain
-/// above it. A few crisp stars sit in an album-tinted night sky; the line is set beneath, each word
-/// filling with light as it is sung.
+/// Northern lights over a mountain lake, after long-exposure photographs of auroras.
+///
+/// Sky: a cached plate of the night (zenith to horizon gradient, a band of green airglow above the
+/// horizon, a faint Milky Way with dust lanes, stars by magnitude and colour temperature) and the
+/// lake below the far shore, which mirrors it. Landscape: a second cached plate with a snowy range
+/// (low in the middle so the lyrics sit in open sky), forested hills, spruce silhouettes along the
+/// shore and all of it mirrored in the still water.
+///
+/// Curtains: three folded sheets, far to near. Rays sit at even steps along each sheet, so where it
+/// folds towards you they bunch and the light piles up; fold modes travel along the sheet. Each ray
+/// is coloured by its height above the lower border like real emission: a hot green 557.7 nm border
+/// fading upwards, a broad red 630 nm crown and a little blue-violet N2+ light at the top, with a
+/// pink N2 fringe under the border when the aurora surges. Colours lean towards the album (a red
+/// crown for warm covers, teal and violet for blue ones, pink fringes for pink ones) and stay green
+/// by default.
+///
+/// Lyrics drive the light, so the Mac and the phones agree frame for frame: every sung word
+/// brightens the curtain above it, lets the sheet lean down towards it and sends a ripple along the
+/// fold; every line opens with a small substorm, a surge that brightens the border above the line
+/// and runs out along the arc with a pink fringe. Words float in the open sky above the lake: the
+/// aurora rakes across them from above, a sung word glows in its light, and the lake mirrors the
+/// words, the curtains and the lit snow.
 enum AuroraFX {
     static let options = EffectBuilder.Options(baseSize: 52, wrap: 0.72, lineSpacing: 1.3)
+    static let enter = 0.55
+    static let exit = 0.7
+    /// How long a sung word's light stays on the curtain, and how long a line's substorm surge runs.
+    static let wordLife = 2.4
+    static let surgeLife = 3.4
+    /// A line drifts up into the light and fades as the next one rises into place.
+    static let leaveTime = 0.62
+
     static func spans(_ d: EffectLayoutDraft) -> [EffectSpan] {
-        EffectTiming.standard(d, enter: 0.55, wordAfter: 1.4, exit: 0.7)
+        var out = EffectTiming.standard(d, enter: enter, wordAfter: wordLife, exit: exit)
+        for l in d.lines {
+            let s = surgeStart(l)
+            out.append(EffectSpan(from: s - 0.04, to: s + surgeLife, fps: 120))
+            out.append(EffectSpan(from: l.end - enter - 0.02, to: l.end - enter + leaveTime, fps: 120))
+        }
+        return out
     }
 
+    /// A line's surge starts with its first word.
+    static func surgeStart(_ l: ELine) -> Double { l.words.first?.start ?? l.start }
+
+    // MARK: Scene
+
+    /// Where things sit: the far waterline (the lake's mirror line) and the lyric block's centre.
+    struct Scene {
+        let W, H, top, sky, u: Double
+        let shore: Double
+        let cy: Double
+        let wide: Double          // 0 portrait ... 1 wide window
+        func mirror(_ y: Double) -> Double { 2 * shore - y }
+    }
+
+    static func scene(_ p: EffectLayout, env: StyleEnvironment) -> Scene {
+        let W = p.W, H = p.H, top = Double(env.topInset)
+        let sky = max(H - top, 1)
+        let wide = smoothstep(0.8, 2.4, W / sky)
+        return Scene(W: W, H: H, top: top, sky: sky, u: p.unit,
+                     shore: (top + sky * (0.75 - 0.05 * wide)).rounded(),
+                     cy: top + sky * (0.57 - 0.07 * wide), wide: wide)
+    }
+
+    // MARK: Draw
+
     static func draw(_ p: EffectLayout, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
-        let W = p.W, H = p.H, u = p.unit
-        let top = Double(env.topInset)
-        let sky = H - top
-        let tm = env.reduceMotion ? 0 : t          // scenery clock (still under Reduce Motion)
+        let sc = scene(p, env: env)
+        let W = sc.W, H = sc.H, u = sc.u
+        let rm = env.reduceMotion
+        let tm = rm ? 0 : t                    // scenery clock (still under Reduce Motion)
         let pal = AuroraPalette(colors: env.colors, background: env.albumBackground)
-        // Keep the scene alive on battery, but spend the saved time on more rays and ice.
-        let detail = env.reduceMotion ? 0.52 : (env.lowPower ? 0.74 : 1.0)
-        let lyricEnergy = EffectTiming.energy(p, at: t, decay: env.dynamics == nil ? 0.72 : 0.39)
-        let beatEnergy = env.dynamics.map {
-            min(1.55, 0.27 * lyricEnergy + 0.56 * $0.bass + 0.98 * $0.hit + 0.16 * $0.level)
-        } ?? lyricEnergy
-        let surge = 1 + 0.62 * min(beatEnergy, 1.7)
+        let detail = env.lowPower ? 0.62 : 1.0
+        let act = activity(p, t: t, sc: sc, motion: !rm)
+        let full = CGRect(x: 0, y: 0, width: W, height: H)
+        let skyRect = CGRect(x: 0, y: 0, width: W, height: sc.shore)
+        let lakeRect = CGRect(x: 0, y: sc.shore, width: W, height: max(H - sc.shore, 0))
 
-        // Static night sky and stars cached once per track/canvas so 120 Hz frames only draw curtains and lyrics.
-        let night = pal.night
-        let skyKey = AuroraSkyKey(
-            fullScreen: env.surface == .fullScreen,
-            width: Int(W.rounded()), height: Int(H.rounded()), top: Int(top.rounded()),
-            seed: p.seed,
-            lowerR: Int((pal.lower.r * 255).rounded()),
-            lowerG: Int((pal.lower.g * 255).rounded()),
-            lowerB: Int((pal.lower.b * 255).rounded()),
-            upperR: Int((pal.upper.r * 255).rounded()),
-            upperG: Int((pal.upper.g * 255).rounded()),
-            upperB: Int((pal.upper.b * 255).rounded()),
-            hotR: Int((pal.hot.r * 255).rounded()),
-            hotG: Int((pal.hot.g * 255).rounded()),
-            hotB: Int((pal.hot.b * 255).rounded()),
-            nightR: Int((night.r * 255).rounded()),
-            nightG: Int((night.g * 255).rounded()),
-            nightB: Int((night.b * 255).rounded())
-        )
-        if let plate = AuroraSkyCache.image(key: skyKey, { makeSkyPlate(p, top: top, sky: sky, fullScreen: env.surface == .fullScreen, night: night, pal: pal) }) {
-            ctx.draw(Image(decorative: plate, scale: 1), in: CGRect(x: 0, y: 0, width: W, height: H))
-        } else {
-            if env.surface == .fullScreen {
-                let horizon = night.mix(pal.lower, 0.12)
-                let midSky = night.mix(pal.upper, 0.10)
-                ctx.fill(Path(CGRect(x: 0, y: 0, width: W, height: H)),
-                         with: .linearGradient(Gradient(stops: [.init(color: night.alpha(0.88).color, location: 0),
-                                                                .init(color: midSky.alpha(0.78).color, location: 0.45),
-                                                                .init(color: horizon.alpha(0.66).color, location: 0.78),
-                                                                .init(color: night.alpha(0.74).color, location: 1)]),
-                                               startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: H)))
-            }
-            drawStars(p, top: top, sky: sky, pal: pal, ctx: &ctx)
+        // Night sky and lake (cached), then the land in front (cached).
+        let key = AuroraPlateKey(sc: sc, pal: pal, seed: p.seed, lowPower: env.lowPower)
+        let land = AuroraLand.make(sc, seed: p.seed)
+        if let back = AuroraPlates.image(key: key, front: false, { makeBackPlate(sc, pal: pal, seed: p.seed, low: env.lowPower) }) {
+            ctx.draw(Image(decorative: back, scale: 1), in: full)
         }
+        drawTwinkles(p, sc: sc, t: tm, pal: pal, detail: detail, ctx: &ctx)
 
-        drawHorizonHaze(p, top: top, sky: sky, t: tm, pal: pal, detail: detail, energy: beatEnergy, ctx: &ctx)
-        drawTwinkles(p, top: top, sky: sky, t: tm, detail: detail, energy: beatEnergy, pal: pal, ctx: &ctx)
+        // Curtains, far to near.
+        let cs = curtains(sc)
+        let built = cs.map { build($0, p, sc: sc, t: tm, act: act, detail: detail, motion: !rm) }
+        let grads = cs.map { rayGradient(pal, haze: $0.haze) }
+        do {
+            var l = ctx
+            l.clip(to: Path(skyRect))
+            drawAurora(&l, cs, built, grads, sc: sc, pal: pal, act: act, reflection: false, low: env.lowPower)
+        }
+        if lakeRect.height > 0 {
+            var l = ctx
+            l.clip(to: Path(lakeRect))
+            l.opacity = 0.62
+            l.translateBy(x: 0, y: 2 * sc.shore)
+            l.scaleBy(x: 1, y: -1)
+            drawAurora(&l, cs, built, grads, sc: sc, pal: pal, act: act, reflection: true, low: env.lowPower)
+        }
+        if let front = AuroraPlates.image(key: key, front: true, { makeFrontPlate(sc, land: land, pal: pal) }) {
+            let y0 = land.plateTop
+            ctx.draw(Image(decorative: front, scale: 1), in: CGRect(x: 0, y: y0, width: W, height: H - y0))
+        }
+        drawLandLight(sc, land: land, pal: pal, act: act, built: built, ctx: &ctx)
 
-        // Sung words swell the curtain above them; the swell spreads out along it and fades.
-        var pulses: [(x: Double, a: Double, sigma: Double)] = []
-        for s in p.onStage(t, enter: 0.55, exit: 0.7) {
-            for w in s.line.words {
+        // The lyrics, lit by the aurora and mirrored in the lake.
+        drawWords(p, sc: sc, t: t, tm: tm, env: env, pal: pal, act: act, light: mergedLight(built), ctx: &ctx)
+        drawDust(p, sc: sc, t: tm, pal: pal, detail: detail, act: act, ctx: &ctx)
+        _ = u
+    }
+
+    // MARK: Activity (from the lyric timing)
+
+    struct Pulse { let x: Double; let light: Double; let lean: Double; let age: Double }
+    struct Front { let x: Double; let a: Double; let sigma: Double }
+    struct Activity {
+        var pulses: [Pulse] = []
+        var fronts: [Front] = []
+        var surge = 0.0           // whole-sky substorm brightening
+        var level = 0.0           // overall lyric activity, 0...~1.5
+    }
+
+    /// Sung words and line onsets as light on the curtains. Every term ends exactly `wordLife` or
+    /// `surgeLife` after its onset (the spans), so a still frame never changes after them.
+    static func activity(_ p: EffectLayout, t: Double, sc: Scene, motion: Bool) -> Activity {
+        var a = Activity()
+        let i = p.line(at: t, lead: 0.1)
+        guard i >= 0 else { return a }
+        let W = sc.W
+        var sum = 0.0
+        for j in max(0, i - 2)...i {
+            let l = p.lines[j]
+            for w in l.words {
                 let age = t - w.start
-                guard age > 0, age < 1.35 else { continue }
-                let a = Attack.light(age, tau: 0.04) * exp(-age / 0.68) * smoothstep(1.35, 0.95, age)
-                pulses.append((W / 2 + w.x + w.width / 2, a * 1.35, (120 + 560 * age) * u))
+                guard age > 0, age < wordLife else { continue }
+                let cut = smoothstep(wordLife, wordLife * 0.62, age)
+                let light = Attack.light(age, tau: 0.045) * exp(-age / 0.85) * cut
+                // The sheet answers with inertia: it leans in over a few tenths of a second.
+                let lean = (1 - exp(-age / 0.26)) * exp(-age / 0.95) * cut / 0.47
+                a.pulses.append(Pulse(x: W / 2 + w.x + w.width / 2, light: light, lean: lean, age: age))
+                sum += light
+            }
+            // The line's substorm: a surge that brightens the arc above the line and runs out along it.
+            let s0 = surgeStart(l)
+            let age = t - s0
+            if age > 0, age < surgeLife {
+                let gap = j > 0 ? s0 - p.lines[j - 1].lastWordEnd : 4
+                let dense = Double(l.words.filter { $0.start < s0 + 1.6 }.count)
+                let strength = 0.5 + 0.32 * smoothstep(0.3, 3.0, gap) + 0.18 * smoothstep(1, 4, dense)
+                let cut = smoothstep(surgeLife, surgeLife * 0.55, age)
+                let s = strength * Attack.light(age, tau: 0.09) * exp(-age / 1.25) * cut
+                a.surge += 0.45 * s
+                if motion {
+                    let xs = l.words.map { W / 2 + $0.x }
+                    let xc = ((xs.min() ?? W / 2) + (xs.max() ?? W / 2)) / 2
+                    let reach = W * 0.62 * (1 - exp(-age / 0.9))
+                    let sigma = W * (0.07 + 0.05 * age)
+                    a.fronts.append(Front(x: xc - reach, a: s, sigma: sigma))
+                    a.fronts.append(Front(x: xc + reach, a: s, sigma: sigma))
+                }
             }
         }
+        a.level = 1.5 * (1 - exp(-(0.55 * sum + a.surge) / 1.5))
+        return a
+    }
 
-        // Curtains, back to front: a far haze sheet, a low distant one, then the main sheet.
-        let curtains = [
-            Curtain(hem: 0.63, height: 0.12, gain: 0.32, spacing: 10.5, rho: 0.20, salt: 3, phase: 4.2),
-            Curtain(hem: 0.55, height: 0.17, gain: 0.5, spacing: 7.5, rho: 0.3, salt: 2, phase: 2.1),
-            Curtain(hem: 0.43, height: 0.36, gain: 1.0, spacing: 6.0, rho: 0.45, salt: 1, phase: 0),
+    // MARK: Curtains
+
+    private struct Curtain {
+        let hem: Double       // lower border at rest, as a fraction of the sky from the top
+        let length: Double    // ray length scale, as a fraction of the sky
+        let gain: Double
+        let spacing: Double   // ray spacing along the sheet, in units
+        let rho: Double       // foreshortening of the folds
+        let bow: Double       // how far the arc droops towards the ends of the sky
+        let reach: Double     // how far the sheet leans down towards a sung word
+        let haze: Double      // atmospheric haze between us and the curtain (far ones are softer)
+        let extent: Double    // how much of the arc fades out in places (0: lit end to end)
+        let salt: Int
+        let phase: Double
+    }
+
+    private static func curtains(_ sc: Scene) -> [Curtain] {
+        let w = sc.wide
+        return [
+            Curtain(hem: 0.60 - 0.02 * w, length: 0.20, gain: 0.45, spacing: 7.0, rho: 0.25, bow: 0.03, reach: 0.12,
+                    haze: 0.55, extent: 0.75, salt: 3, phase: 4.2),
+            Curtain(hem: 0.45 - 0.03 * w, length: 0.34, gain: 0.62, spacing: 5.5, rho: 0.38, bow: 0.05, reach: 0.30,
+                    haze: 0.25, extent: 0.85, salt: 2, phase: 2.1),
+            Curtain(hem: 0.34 - 0.05 * w, length: 0.68, gain: 1.0, spacing: 4.2, rho: 0.62, bow: 0.075, reach: 0.46,
+                    haze: 0.0, extent: 0.0, salt: 1, phase: 0),
         ]
-        var built: [BuiltCurtain] = []
-        for c in curtains {
-            built.append(build(c, p, top: top, sky: sky, t: tm, pulses: pulses, pal: pal,
-                               beatEnergy: beatEnergy, detail: detail))
-        }
+    }
 
-        // Diffuse sheet light and bloom: the continuous sheets and hem, widely blurred.
-        // Each curtain has its own place in the colour spectrum (violet, cyan-pink, green-to-magenta),
-        // and the whole sky lifts on every sung word.
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.addFilter(.blur(radius: 10 * u))
-            for (ci, (c, b)) in zip(curtains, built).enumerated() {
-                let cols = pal.segSets[ci % pal.segSets.count]
-                l.fill(b.hem, with: .color(pal.hemColors[ci % pal.hemColors.count].alpha(0.65 * surge * c.gain * pal.gain).color))
-                for (k, band) in b.sheet.enumerated() {
-                    l.fill(band, with: .color(cols[min(k + 1, cols.count - 1)].alpha([0.28, 0.16, 0.09][k] * surge * c.gain * pal.gain).color))
+    static let lightBins = 64
+    private static let levelAlpha: [Double] = [0.12, 0.26, 0.45, 0.68, 0.95]
+
+    private struct Built {
+        var rays: [Int: [Path]] = [:]     // [hem bucket: [brightness level]]
+        var bucketH = 1.0
+        var length = 1.0
+        var hem = Path()
+        var fringe = Path()
+        var sheet: [Path] = []
+        var crown = Path()
+        var light = [Double](repeating: 0, count: AuroraFX.lightBins)
+        var fringeLevel = 0.0
+    }
+
+    private static func build(_ c: Curtain, _ p: EffectLayout, sc: Scene, t: Double, act: Activity,
+                              detail: Double, motion: Bool) -> Built {
+        let W = sc.W, u = sc.u
+        let y0 = sc.top + sc.sky * c.hem
+        let L = sc.sky * c.length
+        let ds = max(c.spacing * u / detail, 1.5)
+        let seed = p.seed &+ UInt64(c.salt) &* 0x9E37_79B9
+        // Fold modes along the sheet: (amplitude, wavelength, speed) in canvas widths. The sum of
+        // amplitude x wavenumber stays below 1, so the sheet never crosses itself on screen.
+        let modes: [(Double, Double, Double)] = [(0.042, 0.62, 0.010), (0.013, 0.23, -0.026), (0.0022, 0.085, 0.05)]
+        // A sung word draws the sheet part of the way down towards the top of the lyric block.
+        let target = sc.cy - p.lineHeight * 0.95
+        var b = Built()
+        b.bucketH = max(3 * u, 1.5)
+        b.length = L
+        var hemTop: [CGPoint] = [], hemBottom: [CGPoint] = []
+        var fringeTop: [CGPoint] = [], fringeBottom: [CGPoint] = []
+        var base: [CGPoint] = [], crownLow: [CGPoint] = [], crownHigh: [CGPoint] = []
+        var tops = [[CGPoint]](repeating: [], count: 4)
+        let fr: [Double] = [0.10, 0.24, 0.46, 0.80]
+        let n = min(Int(1.2 * W / ds), 3000)
+        let binW = W / Double(lightBins)
+        var fringeSum = 0.0
+
+        for i in 0..<n {
+            let (j1, r2, r3) = hash3(i, c.salt, 31, p.seed)
+            let (_, r5, _) = hash3(i, c.salt, 37, p.seed)
+            let s = -0.1 * W + (Double(i) + 0.85 * (j1 - 0.5)) * ds
+            var x = s, yh = y0
+            for (k, m) in modes.enumerated() {
+                let kappa = 2 * Double.pi / (m.1 * W)
+                let th = kappa * (s - m.2 * W * t) + c.phase * Double(k + 1) + Double(c.salt) * 1.3
+                x += m.0 * W * sin(th)
+                yh -= m.0 * W * c.rho * cos(th)
+            }
+            // The arc droops towards the ends of the sky and breathes slowly.
+            let sx = s / W - 0.5
+            yh += sc.sky * c.bow * sx * sx * 4 + 4 * u * sin(s / W * 6.3 + t * 0.21 + c.phase)
+            // Perspective: where the fold swings towards you (border higher on screen) the rays are longer.
+            let persp = min(max(1 + 1.4 * (y0 - yh) / sc.sky, 0.65), 1.45)
+
+            // Lyrics: a sung word brightens the sheet above it, the sheet leans down to it, and a
+            // ripple runs out along the fold; a line's surge runs along the whole arc.
+            var swell = 0.0, lean = 0.0, ripple = 0.0
+            for q in act.pulses {
+                let d = s - q.x
+                let sg = (80 + 280 * q.age) * u
+                swell += q.light * exp(-d * d / (sg * sg))
+                if motion {
+                    let sl = (85 + 120 * q.age) * u
+                    lean += q.lean * exp(-d * d / (sl * sl))
+                    let f = abs(d) - 430 * u * q.age
+                    let rw = (34 + 30 * q.age) * u
+                    ripple += q.light * exp(-f * f / (rw * rw))
                 }
             }
+            var surge = act.surge
+            for f in act.fronts {
+                let d = (s - f.x) / f.sigma
+                surge += f.a * exp(-d * d)
+            }
+            if motion {
+                yh += min(max(0, target - yh) * c.reach, 0.065 * sc.sky) * min(lean, 1.2)
+                yh -= 9 * u * ripple
+                x += 5 * u * ripple * sin(s / (11 * u))
+            }
+
+            // Brightness: patches drift along the arc (parts of the far arcs fade out), slow pulsating
+            // patches, bundles of rays that run along the sheet, and each ray's own flicker.
+            let patch = smoothstep(0.08, 0.92, valueNoise(s / W * 3.1 - t * 0.035 + Double(c.salt) * 7.7, seed: seed))
+            let arc = 1 - c.extent * smoothstep(0.30, 0.62, valueNoise(s / W * 1.3 + t * 0.012 + Double(c.salt) * 2.9, seed: seed &+ 3))
+            let pulsate = valueNoise(t * 0.23 + s / W * 2.3 + Double(c.salt) * 3.3, seed: seed &+ 7)
+            let bundle = valueNoise(s / (15 * u) - t * 2.1 + Double(c.salt) * 11.3, seed: seed &+ 13)
+            let flick = valueNoise(t * (0.55 + 1.05 * r5) + Double(i) * 17.31, seed: seed &+ 99)
+            let envB = (0.14 + 0.86 * patch) * arc
+            let texture = (0.25 + 1.05 * bundle * bundle) * (0.6 + 0.6 * flick * flick)
+            let bright = (envB * (0.70 + 0.30 * pulsate) * (1 + 1.6 * swell + 1.1 * ripple + 1.2 * surge)
+                + arc * (0.30 * swell + 0.22 * ripple + 0.16 * surge)) * texture
+
+            // Ray length: the curtain's top edge rises and falls along the sheet.
+            let tall = valueNoise(s / (W * 0.09) + t * 0.05 + Double(c.salt) * 5.1, seed: seed &+ 21)
+            let h = min(L * 1.15, L * (0.38 + 0.62 * tall) * (0.72 + 0.48 * r2) * persp * (0.78 + 0.22 * envB)
+                * (1 + 0.28 * swell + 0.32 * surge))
+            let w = (1.3 + 3.0 * r3 * r3) * u * (0.7 + 0.3 * min(bright, 2.5))
+
+            // Diffuse body, crown and border.
+            let hb = L * persp * (0.42 + 0.58 * envB) * (0.55 + 0.45 * tall) * (1 + 0.25 * swell + 0.3 * surge)
+                * (0.62 + 0.38 * min(bright, 1.5))
+            base.append(CGPoint(x: x, y: yh + 0.5 * u))
+            for k in 0..<4 { tops[k].append(CGPoint(x: x, y: yh - hb * fr[k])) }
+            crownLow.append(CGPoint(x: x, y: yh - hb * 0.34))
+            crownHigh.append(CGPoint(x: x, y: yh - hb * (0.95 + 0.25 * min(surge, 1.5))))
+            let bb = min(bright, 1.8)
+            let th = (0.06 + 1.2 * bb * bb) * u
+            hemTop.append(CGPoint(x: x, y: yh - th))
+            hemBottom.append(CGPoint(x: x, y: yh + 0.5 * u))
+            let fl = min(surge + 0.35 * swell, 1.6)
+            fringeTop.append(CGPoint(x: x, y: yh + 0.5 * u))
+            fringeBottom.append(CGPoint(x: x, y: yh + (0.6 + (1.2 + 7.0 * fl) * min(bright, 1.5)) * u))
+            fringeSum += fl
+
+            let bin = min(max(Int(x / binW), 0), lightBins - 1)
+            b.light[bin] += min(bright, 2.5) * w / u
+
+            guard bright > 0.07 else { continue }
+            let lv = bright < 0.25 ? 0 : (bright < 0.55 ? 1 : (bright < 0.95 ? 2 : (bright < 1.5 ? 3 : 4)))
+            // Rays lean slightly towards the zenith (they follow the converging field lines).
+            let tilt = -(x - W / 2) / W * 0.10
+            let key = Int(floor(yh / b.bucketH))
+            var group = b.rays[key] ?? [Path](repeating: Path(), count: levelAlpha.count)
+            let tw = w * 0.22
+            group[lv].addLines([CGPoint(x: x - w / 2, y: yh), CGPoint(x: x + tilt * h - tw / 2, y: yh - h),
+                                CGPoint(x: x + tilt * h + tw / 2, y: yh - h), CGPoint(x: x + w / 2, y: yh)])
+            group[lv].closeSubpath()
+            b.rays[key] = group
         }
-        // Crisp rays and hot hems composited with additive glow directly (Pass 1 already supplies wide atmospheric bloom).
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            for (ci, (c, b)) in zip(curtains, built).enumerated() {
-                let cols = pal.segSets[ci % pal.segSets.count]
-                let hemCol = pal.hemColors[ci % pal.hemColors.count]
-                let fringeCol = pal.fringeColors[ci % pal.fringeColors.count]
-                for seg in 0..<Seg.count {
-                    for lv in 0..<Seg.levels {
-                        l.fill(b.rays[seg * Seg.levels + lv], with: .color(cols[seg].alpha(min(1, Seg.alpha[seg] * Seg.level[lv] * surge * c.gain * pal.gain)).color))
-                    }
-                }
-                l.fill(b.fringe, with: .color(fringeCol.alpha(min(1, 0.24 * surge * c.gain * pal.gain)).color))
-                l.fill(b.hem, with: .color(hemCol.alpha(min(1, 0.72 * surge * c.gain * pal.gain)).color))
-                l.stroke(b.filaments, with: .color(cols[0].alpha(min(1, 0.15 * surge * c.gain * pal.gain)).color),
-                         style: StrokeStyle(lineWidth: max(0.55, 0.8 * u), lineCap: .round))
+        func band(_ a: [CGPoint], _ z: [CGPoint]) -> Path {
+            var path = Path()
+            path.addLines(a + z.reversed())
+            path.closeSubpath()
+            return path
+        }
+        b.hem = band(hemTop, hemBottom)
+        b.fringe = band(fringeTop, fringeBottom)
+        b.sheet = tops.map { band($0, base) }
+        b.crown = band(crownHigh, crownLow)
+        b.fringeLevel = n > 0 ? fringeSum / Double(n) : 0
+        // Normalise the light profile to about 1 for a bright stretch of sheet.
+        let norm = c.gain / max(W / ds / Double(lightBins) * 2.2, 1)
+        for k in 0..<lightBins { b.light[k] *= norm }
+        return b
+    }
+
+    /// Light of one curtain's ray at height fraction f above its lower border: green 557.7 nm from
+    /// the border up, the red 630 nm crown above, a little blue-violet N2+ at the top.
+    static func emission(_ pal: AuroraPalette, _ f: Double, haze: Double) -> RGBA {
+        let g = exp(-f / 0.14) * (1 + 0.7 * exp(-f / 0.014))
+        let r = pal.wRed * 0.34 * smoothstep(0.15, 0.45, f) * exp(-max(0, f - 0.45) / 0.30) * (1 - smoothstep(0.80, 1, f))
+        let v = pal.wViolet * 0.17 * smoothstep(0.24, 0.58, f) * (1 - smoothstep(0.74, 1, f))
+        let green = pal.green.mix(RGBA(0.55, 0.70, 0.62), haze * 0.45)
+        return RGBA(g * green.r + r * pal.red.r + v * pal.violet.r,
+                    g * green.g + r * pal.red.g + v * pal.violet.g,
+                    g * green.b + r * pal.red.b + v * pal.violet.b, 1)
+    }
+
+    static let rayStops: [Double] = [0, 0.015, 0.04, 0.08, 0.14, 0.22, 0.32, 0.44, 0.58, 0.74, 0.88, 1.0]
+
+    /// The emission profile as gradient stops (colour with the light's strength as alpha).
+    static func rayStopColors(_ pal: AuroraPalette, haze: Double) -> [RGBA] {
+        var out: [RGBA] = []
+        for f in rayStops {
+            let e = emission(pal, f, haze: haze)
+            let m = max(e.r, e.g, e.b)
+            if m > 1 {
+                // Over-exposed: the hottest light at the border burns towards white.
+                let c = RGBA(e.r / m, e.g / m, e.b / m).mix(RGBA(1, 1, 1), 0.6 * (1 - 1 / m))
+                out.append(c)
+            } else {
+                out.append(m > 1e-4 ? RGBA(e.r / m, e.g / m, e.b / m, m) : (out.last ?? pal.red).alpha(0))
             }
         }
+        // A transparent stop keeps its neighbour's colour (gradients blend the same on every renderer).
+        for k in out.indices.reversed() where out[k].a < 1e-4 && k > 0 { out[k] = RGBA(out[k - 1].r, out[k - 1].g, out[k - 1].b, 0) }
+        return out
+    }
 
-        // Beat surge: bright ripples of colour race along the curtains when words land.
-        if beatEnergy > 0.02 {
-            ctx.drawLayer { l in
+    private static func rayGradient(_ pal: AuroraPalette, haze: Double) -> Gradient {
+        Gradient(stops: zip(rayStopColors(pal, haze: haze), rayStops).map { .init(color: $0.color, location: $1) })
+    }
+
+    /// Colour of the diffuse sheet band k (the emission at its upper edge, softened).
+    private static func sheetColor(_ pal: AuroraPalette, _ k: Int, haze: Double) -> RGBA {
+        let e = emission(pal, [0.06, 0.16, 0.34, 0.58][k], haze: haze)
+        let a = max(e.r, e.g, e.b, 1e-4)
+        return RGBA(e.r / a, e.g / a, e.b / a, 1)
+    }
+
+    private static func drawAurora(_ ctx: inout GraphicsContext, _ cs: [Curtain], _ bs: [Built], _ grads: [Gradient],
+                                   sc: Scene, pal: AuroraPalette, act: Activity, reflection: Bool, low: Bool) {
+        let u = sc.u
+        let lift = 1 + 0.30 * act.level
+        // Diffuse light: the sheets, the high red crown, the border glow and the pink fringe, widely blurred.
+        do {
+            var c = ctx
+            c.blendMode = .plusLighter
+            c.addFilter(.blur(radius: (reflection ? 14 : 10) * u))
+            c.drawLayer { l in
                 l.blendMode = .plusLighter
-                l.addFilter(.blur(radius: 14 * u))
-                for (ci, (c, b)) in zip(curtains, built).enumerated() {
-                    let col = pal.hemColors[ci % pal.hemColors.count]
-                    l.fill(b.hem, with: .color(col.alpha(0.17 * min(beatEnergy, 1.7) * c.gain).color))
-                }
-                for k in 0..<3 {
-                    let cols = pal.segSets[k % pal.segSets.count]
-                    let yBase = top + sky * (0.56 + 0.06 * Double(k))
-                    var wave = Path()
-                    var first = true
-                    for step in 0...40 {
-                        let x = W * Double(step) / 40
-                        let yy = yBase + sin(Double(step) * 0.34 + t * (1.7 + 0.4 * Double(k)) + Double(k) * 1.9) * sky * (0.035 + 0.02 * min(beatEnergy, 1.5))
-                        if first { wave.move(to: CGPoint(x: x, y: yy)); first = false } else { wave.addLine(to: CGPoint(x: x, y: yy)) }
+                for (k, (curtain, b)) in zip(cs, bs).enumerated() {
+                    let g = curtain.gain * pal.gain * lift
+                    l.fill(b.crown, with: .color(pal.red.mix(pal.violet, 0.2).alpha(min(1, 0.055 * pal.wRed * g * (1 + 1.4 * act.surge))).color))
+                    for (j, band) in b.sheet.enumerated() {
+                        l.fill(band, with: .color(sheetColor(pal, j, haze: curtain.haze).alpha(min(1, [0.24, 0.15, 0.09, 0.055][j] * g)).color))
                     }
-                    l.stroke(wave, with: .color(cols[2].alpha(0.12 * min(beatEnergy, 1.7)).color),
-                             style: StrokeStyle(lineWidth: (2.2 + 2.0 * Double(k)) * u, lineCap: .round))
+                    l.fill(b.hem, with: .color(pal.green.mix(RGBA(1, 1, 1), 0.2).alpha(min(1, 0.5 * g)).color))
+                    let fringe = pal.wPink * min(1, 0.2 + 1.4 * b.fringeLevel)
+                    l.fill(b.fringe, with: .color(pal.pink.alpha(min(1, 0.55 * fringe * g)).color))
+                    _ = k
                 }
             }
         }
-
-        // A low aurora veil sits behind the words, so the text feels inside the light rather than
-        // pasted on top of it. It is deliberately soft: the glyphs stay the sharpest thing on screen.
-        let cy = p.centreY(env, at: 0.72)
-        // A soft dark pocket behind the lyric block keeps both sung and unsung words legible
-        // even when a bright multi-colour curtain passes directly behind them.
-        ctx.drawLayer { l in
-            l.addFilter(.blur(radius: 26 * u))
-            l.fill(Path(ellipseIn: CGRect(x: W * 0.10, y: cy - p.lineHeight * 1.05,
-                                          width: W * 0.80, height: p.lineHeight * 2.10)),
-                    with: .color(pal.night.mix(RGBA(0, 0, 0), 0.35).alpha(0.34).color))
+        // Rays: each hem bucket's rays share a gradient anchored at their lower border. (Tiles
+        // keep the reflection to the diffuse light and draw the rays unsoftened.)
+        if !(low && reflection) {
+            var c = ctx
+            c.blendMode = .plusLighter
+            if !low { c.addFilter(.blur(radius: (reflection ? 2.6 : 0.9) * u)) }
+            let cull = sc.mirror(sc.H)
+            c.drawLayer { l in
+                l.blendMode = .plusLighter
+                for (curtain, (b, grad)) in zip(cs, zip(bs, grads)) {
+                    let g = curtain.gain * pal.gain * lift
+                    for key in b.rays.keys.sorted() {
+                        let anchor = Double(key) * b.bucketH
+                        if reflection, anchor + b.bucketH < cull { continue }
+                        let shading = GraphicsContext.Shading.linearGradient(
+                            grad, startPoint: CGPoint(x: 0, y: anchor), endPoint: CGPoint(x: 0, y: anchor - b.length))
+                        let group = b.rays[key]!
+                        for lv in 0..<levelAlpha.count where !group[lv].isEmpty {
+                            var q = l
+                            q.opacity = min(1, levelAlpha[lv] * g)
+                            q.fill(group[lv], with: shading)
+                        }
+                    }
+                    // The sharp lower border, and its pink fringe in a surge.
+                    l.fill(b.hem, with: .color(pal.green.mix(RGBA(1, 1, 1), 0.3).alpha(min(1, 0.5 * g)).color))
+                    let fringe = pal.wPink * min(1, 0.15 + 1.5 * b.fringeLevel)
+                    l.fill(b.fringe, with: .color(pal.pink.alpha(min(1, 0.32 * fringe * g)).color))
+                }
+            }
         }
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.addFilter(.blur(radius: 26 * u))
-            let veil = Path(ellipseIn: CGRect(x: W * 0.08, y: cy - p.lineHeight * 1.35,
-                                              width: W * 0.84, height: p.lineHeight * 2.7))
-            l.fill(veil, with: .radialGradient(Gradient(colors: [pal.glow.alpha(0.12 + 0.16 * beatEnergy).color,
-                                                                  pal.lower.alpha(0.05 + 0.04 * beatEnergy).color,
-                                                                  pal.upper.alpha(0.02 * beatEnergy).color,
-                                                                  pal.glow.alpha(0).color]),
-                                               center: CGPoint(x: W / 2, y: cy), startRadius: 0, endRadius: W * (0.46 + 0.05 * min(beatEnergy, 1.5))))
-        }
+    }
 
-        // Ice crystals: a few behind the curtains, a few in front of the words for depth.
-        drawIce(p, top: top, sky: sky, t: tm, detail: detail, pal: pal, foreground: false, ctx: &ctx)
-        var glows: [(Path, Double, Double, Double)] = []   // glyphs, clip edge, left, amount
-        for s in p.onStage(t, enter: 0.55, exit: 0.7) {
-            let alpha = s.presence
+    /// The curtains' light along the canvas width (0...~1.5 per bin), for lighting the words.
+    private static func mergedLight(_ bs: [Built]) -> [Double] {
+        var out = [Double](repeating: 0, count: lightBins)
+        for b in bs { for k in 0..<lightBins { out[k] += b.light[k] } }
+        // Soften: the light on a word comes from a broad stretch of sky.
+        var soft = out
+        for k in 0..<lightBins {
+            var s = 0.0, wsum = 0.0
+            for d in -3...3 {
+                let j = k + d
+                guard j >= 0, j < lightBins else { continue }
+                let wt = 4.0 - Double(abs(d))
+                s += out[j] * wt; wsum += wt
+            }
+            soft[k] = s / wsum
+        }
+        return soft
+    }
+
+    // MARK: Land light
+
+    /// The aurora lights the snow on the range (and its reflection): faint, green, brighter in a surge.
+    private static func drawLandLight(_ sc: Scene, land: AuroraLand, pal: AuroraPalette, act: Activity,
+                                      built: [Built], ctx: inout GraphicsContext) {
+        let k = 0.10 + 0.10 * act.level + 0.12 * act.surge
+        let col = pal.green.mix(RGBA(0.75, 0.85, 1), 0.35)
+        var c = ctx
+        c.blendMode = .plusLighter
+        let top = land.rangeTop, bottom = sc.shore
+        c.fill(land.snow, with: .linearGradient(Gradient(colors: [col.alpha(min(1, k)).color, col.alpha(min(1, k * 0.25)).color]),
+                                                 startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: bottom)))
+        var r = c
+        r.clip(to: Path(CGRect(x: 0, y: sc.shore, width: sc.W, height: max(sc.H - sc.shore, 0))))
+        r.translateBy(x: 0, y: 2 * sc.shore)
+        r.scaleBy(x: 1, y: -1)
+        r.fill(land.snow, with: .linearGradient(Gradient(colors: [col.alpha(min(1, k * 0.5)).color, col.alpha(min(1, k * 0.12)).color]),
+                                                 startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: bottom)))
+        _ = built
+    }
+
+    // MARK: Words
+
+    private static func drawWords(_ p: EffectLayout, sc: Scene, t: Double, tm: Double, env: StyleEnvironment, pal: AuroraPalette,
+                                  act: Activity, light: [Double], ctx: inout GraphicsContext) {
+        let u = sc.u, W = sc.W
+        let stage = p.onStage(t, enter: enter, exit: exit)
+        guard !stage.isEmpty else { return }
+        let fs = p.fontSize
+        let binW = W / Double(lightBins)
+        func lightAt(_ x: Double) -> Double {
+            let f = x / binW - 0.5
+            let i = Int(floor(f)), fr = f - floor(f)
+            let a = light[min(max(i, 0), lightBins - 1)], b = light[min(max(i + 1, 0), lightBins - 1)]
+            return min(1.6, a + (b - a) * fr)
+        }
+        let skyLight = pal.green.mix(RGBA(1, 1, 1), 0.30)
+        let litColor = env.colors.text.mix(RGBA(1, 1, 1), 0.2)
+        let unlitColor = env.colors.secondary.mix(env.colors.text, 0.42)
+
+        struct Placed { let glyphs: Path; let x: Double; let width: Double; let edge: Double; let feather: Double
+            let on: Double; let alpha: Double; let glow: Double; let lit: Bool }
+        var placed: [Placed] = []
+        for s in stage {
+            let leave = smoothstep(s.line.end - enter, s.line.end - enter + leaveTime, t)
+            let alpha = smoothstep(0.3, 1, s.appear) * (1 - smoothstep(0, 0.6, leave))
             guard alpha > 0.002 else { continue }
-            let rise = s.shift(p.lineHeight * 0.95)
+            let rise = (1 - Ease.outCubic(s.appear)) * p.lineHeight * 0.8 - Ease.inOutCubic(leave) * p.lineHeight * 0.85
             for (wi, w) in s.line.words.enumerated() {
-                var o = p.origin(s.line, w, cx: W / 2, cy: cy)
+                var o = p.origin(s.line, w, cx: W / 2, cy: sc.cy)
                 o.y += rise
                 let glyphs = p.glyphs(s.line, wi, at: o)
                 let age = t - w.start
@@ -232,371 +527,87 @@ enum AuroraFX {
                 // The lit edge leads by a feather as the word begins, so its first letter catches light
                 // on the very frame it is sung, then sweeps the word over its sung duration.
                 let edge = o.x + w.width * w.progress(at: t) + feather * on
-                // Contact shadow below the glyphs so thin letters hold their edge over the curtains.
-                ctx.fill(glyphs.offsetBy(dx: 0, dy: p.fontSize * 0.045),
-                         with: .color(.black.opacity(0.58 * alpha)))
-                wipe(&ctx, glyphs, x: o.x, edge: edge, feather: feather, lit: on > 0,
-                     unlit: env.colors.secondary.mix(env.colors.text, 0.62).alpha(alpha),
-                     litColor: env.colors.text.mix(RGBA(1, 1, 1), 0.18).alpha(alpha))
-                if on > 0 {
-                    // A thin aurora rim keeps the letter edge crisp against the moving curtains.
-                    ctx.stroke(glyphs, with: .color(pal.hot.alpha(min(1, (0.22 + 0.22 * min(beatEnergy, 1.5)) * on * alpha)).color),
-                               style: StrokeStyle(lineWidth: max(0.7, (1.05 + 0.35 * min(beatEnergy, 1.5)) * u), lineJoin: .round))
-                    let g = on * (0.22 + 0.78 * exp(-age / 0.5)) * alpha * (0.9 + 0.25 * min(beatEnergy, 1.5))
-                    if g > 0.01 { glows.append((glyphs, edge, o.x, g)) }
+                let fresh = age > 0 ? exp(-age / 0.55) * smoothstep(wordLife, wordLife * 0.6, age) : 0
+                let glow = on * (0.30 + 0.70 * fresh) * alpha
+                placed.append(Placed(glyphs: glyphs, x: o.x, width: w.width, edge: edge, feather: feather,
+                                     on: on, alpha: alpha, glow: glow, lit: on > 0))
+            }
+        }
+
+        // A faint darker pocket of sky behind the line keeps every word readable over bright curtains.
+        do {
+            var c = ctx
+            c.addFilter(.blur(radius: 24 * u))
+            c.drawLayer { l in
+                l.fill(Path(ellipseIn: CGRect(x: W * 0.12, y: sc.cy - p.lineHeight * 0.95, width: W * 0.76, height: p.lineHeight * 1.9)),
+                       with: .color(pal.zenith.alpha(0.42).color))
+            }
+        }
+
+        // Glow of the sung words, in the aurora's light (and its reflection, a little softer).
+        func glowLayer(_ c: inout GraphicsContext) {
+            var g = c
+            g.blendMode = .plusLighter
+            g.addFilter(.blur(radius: fs * 0.24))
+            g.drawLayer { l in
+                for w in placed where w.glow > 0.01 {
+                    var q = l
+                    q.clip(to: Path(CGRect(x: w.x - 60 * u, y: -1e5, width: w.edge - w.x + 60 * u, height: 2e5)))
+                    q.fill(w.glyphs, with: .color(pal.glow.alpha(min(1, 0.55 * w.glow * (1 + 0.4 * act.level))).color))
                 }
             }
         }
-        // One bloom for every lit word, in the aurora's light.
-        if !glows.isEmpty {
-            ctx.drawLayer { l in
-                l.blendMode = .plusLighter
-                l.addFilter(.blur(radius: p.fontSize * 0.22))
-                for (path, edge, x0, g) in glows {
-                    var c = l
-                    c.clip(to: Path(CGRect(x: x0 - 50, y: -1e5, width: edge - x0 + 50, height: 2e5)))
-                    c.fill(path, with: .color(pal.glow.mix(pal.hot, 0.25 + 0.25 * min(beatEnergy, 1.5)).alpha(min(1, 0.5 * g * surge)).color))
-                }
+        glowLayer(&ctx)
+
+        for w in placed {
+            // Contact shade under the letters so thin strokes hold their edge over the curtains.
+            ctx.fill(w.glyphs.offsetBy(dx: 0, dy: fs * 0.04), with: .color(.black.opacity(0.45 * w.alpha)))
+            wipe(&ctx, w.glyphs, x: w.x, edge: w.edge, feather: w.feather, lit: w.lit,
+                 unlit: unlitColor.alpha(w.alpha), litColor: litColor.alpha(w.alpha))
+            // The aurora rakes across the letters from above: its light follows the curtain overhead.
+            let x0 = w.x, x1 = w.x + max(w.width, 1)
+            var stops: [Gradient.Stop] = []
+            for k in 0...6 {
+                let f = Double(k) / 6
+                let a = lightAt(x0 + (x1 - x0) * f) * (0.13 + 0.09 * act.level) * w.alpha
+                stops.append(.init(color: skyLight.alpha(min(1, a)).color, location: f))
+            }
+            var c = ctx
+            c.blendMode = .plusLighter
+            c.fill(w.glyphs, with: .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: x0, y: 0), endPoint: CGPoint(x: x1, y: 0)))
+            if w.lit {
+                // A thin rim of aurora light keeps the letter edge crisp against the moving curtains.
+                ctx.stroke(w.glyphs, with: .color(pal.hot.alpha(min(1, (0.20 + 0.16 * act.level) * w.on * w.alpha)).color),
+                           style: StrokeStyle(lineWidth: max(0.7, 1.0 * u), lineJoin: .round))
             }
         }
-        drawIce(p, top: top, sky: sky, t: tm, detail: detail, pal: pal, foreground: true, ctx: &ctx)
-    }
 
-    // MARK: Atmosphere
-
-    /// A soft, warm horizon band under the curtains. It gives the sky depth and stops the aurora
-    /// from looking like it floats on a flat black rectangle.
-    private static func drawHorizonHaze(_ p: EffectLayout, top: Double, sky: Double, t: Double,
-                                        pal: AuroraPalette, detail: Double, energy: Double, ctx: inout GraphicsContext) {
-        let surge = 1 + 0.55 * min(energy, 1.6)
-        let W = p.W, u = p.unit
-        let y = top + sky * 0.66
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.addFilter(.blur(radius: 24 * u))
-            let band = Path(CGRect(x: -W * 0.1, y: y, width: W * 1.2, height: sky * 0.24))
-            l.fill(band, with: .linearGradient(Gradient(stops: [
-                .init(color: pal.lower.alpha(0.0).color, location: 0),
-                .init(color: pal.lower.alpha(min(1, 0.14 * surge * detail)).color, location: 0.42),
-                .init(color: pal.upper.alpha(min(1, 0.07 * surge * detail)).color, location: 0.72),
-                .init(color: pal.lower.alpha(0.0).color, location: 1),
-            ]), startPoint: CGPoint(x: 0, y: y), endPoint: CGPoint(x: 0, y: y + sky * 0.24)))
-        }
-        // A second, very wide band breathes slowly with the scene.
-        let breathe = 0.5 + 0.5 * sin(t * 0.09 + 1.7)
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.addFilter(.blur(radius: 42 * u))
-            l.fill(Path(ellipseIn: CGRect(x: W * 0.12, y: y - sky * 0.04, width: W * 0.76, height: sky * 0.14)),
-                   with: .color(pal.glow.alpha((0.025 + 0.025 * breathe) * surge * detail).color))
-        }
-    }
-
-    /// A handful of brighter stars that breathe, layered over the cached static sky plate.
-    private static func drawTwinkles(_ p: EffectLayout, top: Double, sky: Double, t: Double,
-                                     detail: Double, energy: Double, pal: AuroraPalette, ctx: inout GraphicsContext) {
-        let W = p.W, u = p.unit
-        let count = Int(Double(p.W > 900 ? 26 : 16) * detail)
-        guard count > 0 else { return }
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            for i in 0..<count {
-                let (a, b, c) = hash3(i, 8, 41, p.seed)
-                let x = a * W
-                let y = top + sky * (0.08 + 0.52 * b)
-                let phase = t * (0.35 + 0.55 * c) + a * 6.283 + b * 3.1
-                let tw = pow(max(0, sin(phase)), 7)
-                guard tw > 0.015 else { continue }
-                let r = (0.55 + 1.15 * c * c) * u
-                let cool = RGBA(0.82, 0.90, 1).mix(pal.hot, 0.32)
-                let warm = RGBA(1, 0.92, 0.82).mix(pal.upper, 0.30)
-                let col = (b < 0.55 ? cool : warm).alpha(min(1, 0.55 * tw * detail * (1 + 0.45 * min(energy, 1.5))))
-                l.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(col.color))
-                // A tiny four-point glint on the brightest stars.
-                if tw > 0.55 {
-                    let arm = r * 4.2
-                    var glint = Path()
-                    glint.move(to: CGPoint(x: x - arm, y: y)); glint.addLine(to: CGPoint(x: x + arm, y: y))
-                    glint.move(to: CGPoint(x: x, y: y - arm)); glint.addLine(to: CGPoint(x: x, y: y + arm))
-                    l.stroke(glint, with: .color(col.alpha(0.35 * tw).color), style: StrokeStyle(lineWidth: max(0.45, 0.6 * u), lineCap: .round))
+        // The lake mirrors the line (darker, softened by the water).
+        guard sc.H > sc.shore else { return }
+        var r = ctx
+        r.clip(to: Path(CGRect(x: 0, y: sc.shore + 1, width: W, height: sc.H - sc.shore)))
+        r.translateBy(x: 0, y: 2 * sc.shore)
+        r.scaleBy(x: 1, y: -1)
+        glowLayer(&r)
+        // Still water smears a reflection a little up and down and the swell sways it sideways.
+        var m = r
+        m.opacity = 0.34
+        m.addFilter(.blur(radius: 1.2 * u))
+        m.drawLayer { l in
+            for (k, (dy, a)) in reflectionSmear.enumerated() {
+                var q = l
+                q.opacity = a
+                q.translateBy(x: sin(Double(k) * 2.3 + tm * 0.9) * 1.4 * u, y: dy * u)
+                for w in placed {
+                    wipe(&q, w.glyphs, x: w.x, edge: w.edge, feather: w.feather, lit: w.lit,
+                         unlit: unlitColor.alpha(w.alpha * 0.8), litColor: litColor.alpha(w.alpha))
                 }
             }
         }
     }
 
-    /// Slow ice crystals / snow motes. They drift sideways with the upper-air wind, catch the
-    /// aurora's colour, and give the scene a foreground and background plane.
-    private static func drawIce(_ p: EffectLayout, top: Double, sky: Double, t: Double,
-                                detail: Double, pal: AuroraPalette, foreground: Bool, ctx: inout GraphicsContext) {
-        let W = p.W, u = p.unit
-        let count = Int(Double(foreground ? 26 : 44) * detail)
-        guard count > 0, sky > 1 else { return }
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            for i in 0..<count {
-                let (a, b, c) = hash3(i, foreground ? 9 : 4, 23, p.seed)
-                let speed = (foreground ? 0.020 : 0.010) + 0.014 * c
-                let drift = Double(foreground ? 12 : 7) * u * (0.4 + c)
-                var x = a * W + sin(t * (0.10 + 0.08 * b) + c * 6.283) * drift + t * 5 * u * (0.2 + c)
-                x = x.truncatingRemainder(dividingBy: W)
-                if x < 0 { x += W }
-                var y = top + (b * sky + t * speed * sky).truncatingRemainder(dividingBy: sky)
-                if y < top { y += sky }
-                let r = (foreground ? 0.75 : 0.45) * (0.55 + 1.5 * c * c) * u
-                let alpha = (foreground ? 0.26 : 0.14) * (0.45 + 0.55 * a) * detail
-                let col = RGBA(0.78, 0.90, 1.0).mix(pal.lower, 0.34).alpha(alpha)
-                l.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(col.color))
-                if foreground, c > 0.72 {
-                    // A few close crystals get a soft halo, like out-of-focus snow.
-                    let halo = r * 4.5
-                    l.fill(Path(ellipseIn: CGRect(x: x - halo, y: y - halo, width: halo * 2, height: halo * 2)),
-                           with: .radialGradient(Gradient(colors: [col.alpha(0.10).color, col.alpha(0).color]),
-                                                 center: CGPoint(x: x, y: y), startRadius: 0, endRadius: halo))
-                }
-            }
-        }
-    }
-
-    // MARK: Stars
-
-    private static func makeSkyPlate(_ p: EffectLayout, top: Double, sky: Double, fullScreen: Bool, night: RGBA, pal: AuroraPalette) -> CGImage? {
-        let W = p.W, H = p.H, u = p.unit
-        guard W > 1, H > 1, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        let scale = min(2.0, 3072.0 / max(W, 1))
-        let pxW = max(1, Int((W * scale).rounded()))
-        let pxH = max(1, Int((H * scale).rounded()))
-        guard let cg = CGContext(data: nil, width: pxW, height: pxH, bitsPerComponent: 8, bytesPerRow: 0,
-                                 space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        cg.translateBy(x: 0, y: CGFloat(pxH))
-        cg.scaleBy(x: CGFloat(pxW) / W, y: -CGFloat(pxH) / H)
-
-        if fullScreen {
-            let horizon = night.mix(pal.lower, 0.12)
-            let midSky = night.mix(pal.upper, 0.10)
-            let colors: [CGColor] = [
-                CGColor(srgbRed: night.r, green: night.g, blue: night.b, alpha: 0.88),
-                CGColor(srgbRed: midSky.r, green: midSky.g, blue: midSky.b, alpha: 0.78),
-                CGColor(srgbRed: horizon.r, green: horizon.g, blue: horizon.b, alpha: 0.66),
-                CGColor(srgbRed: night.r, green: night.g, blue: night.b, alpha: 0.74),
-            ]
-            let locs: [CGFloat] = [0, 0.45, 0.78, 1]
-            if let grad = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locs) {
-                cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: H), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-            }
-        }
-
-        var faint = [CGMutablePath](repeating: CGMutablePath(), count: 4)
-        for p in faint.indices { faint[p] = CGMutablePath() }
-        let count = Int(min(220, max(40, W * sky / 5200)))
-        for i in 0..<count {
-            let (a, b, c) = hash3(i, 3, 71, p.seed)
-            let (m, tint, _) = hash3(i, 5, 13, p.seed)
-            let y = top + sky * 0.64 * b
-            let fade = 1 - smoothstep(0.35, 0.64, b)
-            let mag = m * m * m
-            let r = max(0.45, (0.5 + 1.25 * mag) * u)
-            let x = a * W
-            if mag > 0.55 && c > 0.4 {
-                let cool = RGBA(0.82, 0.88, 1).mix(pal.hot, 0.34)
-                let warm = RGBA(1, 0.93, 0.82).mix(pal.upper, 0.32)
-                let col = (tint < 0.5 ? cool : warm).alpha(fade)
-                let halo = r * 3.2
-                let clear = CGColor(srgbRed: col.r, green: col.g, blue: col.b, alpha: 0)
-                let peak = CGColor(srgbRed: col.r, green: col.g, blue: col.b, alpha: 0.22 * fade)
-                if let grad = CGGradient(colorsSpace: space, colors: [peak, clear] as CFArray, locations: [0, 1]) {
-                    cg.drawRadialGradient(grad, startCenter: CGPoint(x: x, y: y), startRadius: 0,
-                                          endCenter: CGPoint(x: x, y: y), endRadius: halo, options: [])
-                }
-                cg.setFillColor(red: col.r, green: col.g, blue: col.b, alpha: 0.95 * fade)
-                cg.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-            } else {
-                let lv = min(3, Int((mag * 0.6 + c * 0.4) * 4 * fade))
-                faint[lv].addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-            }
-        }
-        for (lv, path) in faint.enumerated() {
-            cg.setFillColor(red: 0.9, green: 0.93, blue: 1, alpha: 0.22 + 0.17 * Double(lv))
-            cg.addPath(path)
-            cg.fillPath()
-        }
-        return cg.makeImage()
-    }
-
-    private static func drawStars(_ p: EffectLayout, top: Double, sky: Double, pal: AuroraPalette, ctx: inout GraphicsContext) {
-        let W = p.W, u = p.unit
-        // Magnitudes: most stars faint, a handful bright. Fixed in the sky (no twinkle).
-        var faint = [Path](repeating: Path(), count: 4)
-        var bright: [(CGPoint, Double, RGBA)] = []
-        let count = Int(min(220, max(40, W * sky / 5200)))
-        for i in 0..<count {
-            let (a, b, c) = hash3(i, 3, 71, p.seed)
-            let (m, tint, _) = hash3(i, 5, 13, p.seed)
-            let y = top + sky * 0.64 * b
-            let fade = 1 - smoothstep(0.35, 0.64, b)     // extinction towards the horizon
-            let mag = m * m * m
-            let r = max(0.45, (0.5 + 1.25 * mag) * u)
-            let x = a * W
-            if mag > 0.55 && c > 0.4 {
-                let cool = RGBA(0.82, 0.88, 1).mix(pal.hot, 0.34)
-                let warm = RGBA(1, 0.93, 0.82).mix(pal.upper, 0.32)
-                let col = tint < 0.5 ? cool : warm
-                bright.append((CGPoint(x: x, y: y), r, col.alpha(fade)))
-            } else {
-                let lv = min(3, Int((mag * 0.6 + c * 0.4) * 4 * fade))
-                faint[lv].addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-            }
-        }
-        for (lv, path) in faint.enumerated() {
-            ctx.fill(path, with: .color(RGBA(0.9, 0.93, 1).alpha(0.22 + 0.17 * Double(lv)).color))
-        }
-        for (c, r, col) in bright {
-            let halo = r * 3.2
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - halo, y: c.y - halo, width: halo * 2, height: halo * 2)),
-                     with: .radialGradient(Gradient(colors: [col.alpha(0.22).color, col.alpha(0).color]),
-                                           center: c, startRadius: 0, endRadius: halo))
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(col.alpha(0.95).color))
-        }
-    }
-
-    // MARK: Curtains
-
-    private struct Curtain {
-        let hem: Double       // lower border, as a fraction of the sky's height
-        let height: Double    // ray length, as a fraction of the sky's height
-        let gain: Double
-        let spacing: Double   // ray spacing along the sheet, in units
-        let rho: Double       // foreshortening of the folds (how much they swing the hem up and down)
-        let salt: Int
-        let phase: Double
-    }
-
-    private enum Seg {
-        /// Each ray, from its lower border up: the hot border, the bright band, the transition, the crown.
-        static let count = 4
-        static let frac: [Double] = [0, 0.07, 0.27, 0.56, 1.0]
-        static let alpha: [Double] = [0.7, 0.42, 0.2, 0.09]
-        /// Rays are dealt one of three fixed intensities (some rays are simply brighter).
-        static let levels = 3
-        static let level: [Double] = [0.4, 0.68, 1.0]
-    }
-
-    private struct BuiltCurtain {
-        var rays: [Path]      // [segment * levels + level]
-        var hem: Path
-        var fringe: Path
-        var sheet: [Path]     // diffuse body, nested bands from the hem up
-        var filaments: Path   // fine vertical structure inside the rays
-    }
-
-    private static func build(_ c: Curtain, _ p: EffectLayout, top: Double, sky: Double, t: Double,
-                              pulses: [(x: Double, a: Double, sigma: Double)], pal: AuroraPalette,
-                              beatEnergy: Double, detail: Double) -> BuiltCurtain {
-        let W = p.W, u = p.unit
-        let y0 = top + sky * c.hem
-        let H0 = sky * c.height
-        let ds = max(c.spacing * u / max(detail, 0.5), 1.1)
-        let seed = p.seed &+ UInt64(c.salt) &* 0x9E37_79B9
-        // Fold modes along the sheet: (amplitude, wavelength, speed) in canvas widths. The sum of
-        // amplitude x wavenumber stays below 1, so the sheet never crosses itself on screen.
-        let modes: [(Double, Double, Double)] = [(0.042, 0.62, 0.012), (0.0115, 0.24, -0.03), (0.0017, 0.09, 0.055)]
-
-        var rays = [Path](repeating: Path(), count: Seg.count * Seg.levels)
-        var hemTop: [CGPoint] = []
-        var hemBottom: [CGPoint] = []
-        var fringe: [CGPoint] = []
-        var fringeBottom: [CGPoint] = []
-        var base: [CGPoint] = []
-        var tops = [[CGPoint]](repeating: [], count: 3)
-        var filaments = Path()
-        let s0 = -0.1 * W
-        let n = min(Int(1.2 * W / ds), 2400)
-        hemTop.reserveCapacity(n); hemBottom.reserveCapacity(n)
-
-        for i in 0..<n {
-            let (j1, r2, r3) = hash3(i, c.salt, 31, p.seed)
-            let (r4, r5, _) = hash3(i, c.salt, 37, p.seed)
-            let s = s0 + (Double(i) + 0.85 * (j1 - 0.5)) * ds
-            var x = s
-            var yh = y0
-            for (k, m) in modes.enumerated() {
-                let kappa = 2 * Double.pi / (m.1 * W)
-                let th = kappa * (s - m.2 * W * t) + c.phase * Double(k + 1) + Double(c.salt) * 1.3
-                x += m.0 * W * sin(th)
-                yh -= m.0 * W * c.rho * cos(th)
-            }
-            // The arc bows down towards the ends of the sky and breathes slowly.
-            let sx = s / W - 0.5
-            yh += sky * 0.06 * sx * sx * 4 + 5 * u * sin(s / W * 7.1 + t * 0.23 + c.phase)
-
-            // Brightness: patches drift along the curtain, each ray pulses on its own, words swell it.
-            let patch = smoothstep(0.12, 0.88, valueNoise(s / W * 3.4 - t * 0.045 + Double(c.salt) * 7.7, seed: seed))
-            let flick = valueNoise(t * (0.32 + 0.3 * r5) + Double(i) * 17.31, seed: seed &+ 99)
-            var swell = 0.0
-            for q in pulses { let d = (x - q.x) / q.sigma; swell += q.a * exp(-d * d) }
-            // A travelling beat wave lifts the curtain in a visible pulse from left to right.
-            let beatWave = 0.5 + 0.5 * sin(s / W * 9.0 - t * 2.6 + Double(c.salt) * 1.4)
-            let env = 0.18 + 0.82 * patch
-            let bright = env * (0.45 + 0.85 * flick * flick)
-                * (1 + 1.65 * swell + 0.78 * beatEnergy * (0.55 + 0.65 * beatWave))
-
-            // Perspective: where the fold swings towards you (hem higher on screen) the rays are longer.
-            let persp = min(max(1 + 1.6 * (y0 - yh) / sky, 0.6), 1.5)
-            let h = H0 * (0.42 + 0.78 * r2) * persp * (0.75 + 0.25 * env)
-                * (1 + 0.38 * swell + 0.42 * beatEnergy * (0.55 + 0.65 * beatWave))
-            let w = (1.6 + 5.5 * r3 * r3) * u * min(bright, 2.2) * (1 + 0.35 * min(beatEnergy, 1.5))
-
-            // The diffuse body: bands whose heights follow the light (bright patches stand taller).
-            let hb = H0 * persp * (0.35 + 0.65 * env) * (1 + 0.3 * swell + 0.22 * beatEnergy)
-            base.append(CGPoint(x: x, y: yh + 0.5 * u))
-            for (k, f) in [0.12, 0.38, 0.8].enumerated() { tops[k].append(CGPoint(x: x, y: yh - hb * f * (0.6 + 0.4 * min(bright, 1.4)))) }
-
-            // Hem: a continuous lower border whose thickness follows the light above it.
-            let bb = min(bright, 1.6)
-            let th = (0.15 + 1.4 * bb * bb) * u
-            hemTop.append(CGPoint(x: x, y: yh - th))
-            hemBottom.append(CGPoint(x: x, y: yh + 0.4 * u))
-            fringe.append(CGPoint(x: x, y: yh + 0.4 * u))
-            fringeBottom.append(CGPoint(x: x, y: yh + (0.4 + 2.6 * min(bright, 1.4)) * u))
-
-            guard w > 0.12 else { continue }
-            // Rays lean slightly towards the zenith (they follow the converging field lines).
-            let lean = -(x - W / 2) / W * 0.10
-            let lv = r4 < 0.45 ? 0 : (r4 < 0.85 ? 1 : 2)
-            for seg in 0..<Seg.count {
-                let ya = yh - h * Seg.frac[seg], yb = yh - h * Seg.frac[seg + 1]
-                let xa = x + lean * h * Seg.frac[seg], xb = x + lean * h * Seg.frac[seg + 1]
-                // The crown tapers to nothing so each ray fades out instead of ending.
-                let wa = seg == Seg.count - 1 ? w : w
-                let wb = seg == Seg.count - 1 ? w * 0.15 : w
-                rays[seg * Seg.levels + lv].addLines([CGPoint(x: xa - wa / 2, y: ya), CGPoint(x: xb - wb / 2, y: yb),
-                                                     CGPoint(x: xb + wb / 2, y: yb), CGPoint(x: xa + wa / 2, y: ya)])
-                rays[seg * Seg.levels + lv].closeSubpath()
-            }
-            // Fine field-aligned filaments inside the broad rays: the vertical structure that makes
-            // a real curtain read as light through atmosphere, not a flat ribbon.
-            if i % 2 == 0 {
-                let fx = x + lean * h * 0.30
-                filaments.move(to: CGPoint(x: fx, y: yh - 0.4 * u))
-                filaments.addLine(to: CGPoint(x: fx + lean * h * 0.58, y: yh - h * 0.94))
-            }
-        }
-        var hem = Path()
-        hem.addLines(hemTop + hemBottom.reversed())
-        hem.closeSubpath()
-        var fr = Path()
-        fr.addLines(fringe + fringeBottom.reversed())
-        fr.closeSubpath()
-        var sheet: [Path] = []
-        for k in 0..<3 {
-            var b = Path()
-            b.addLines(tops[k] + base.reversed())
-            b.closeSubpath()
-            sheet.append(b)
-        }
-        return BuiltCurtain(rays: rays, hem: hem, fringe: fr, sheet: sheet, filaments: filaments)
-    }
-
-    // MARK: Text
+    /// Offsets (units) and weights of the copies that make a word's reflection.
+    static let reflectionSmear: [(Double, Double)] = [(-3.5, 0.30), (-1.2, 0.55), (0, 1.0), (1.6, 0.55), (4.0, 0.30)]
 
     /// The word unlit, then lit up to `edge` with a soft feathered edge.
     private static func wipe(_ ctx: inout GraphicsContext, _ path: Path, x: Double, edge: Double, feather: Double, lit: Bool,
@@ -614,155 +625,578 @@ enum AuroraFX {
         }
         l.fill(path, with: .color(litColor.color))
     }
+
+    // MARK: Twinkles and dust
+
+    /// A few bright stars scintillate (more near the horizon, where the air is thicker).
+    private static func drawTwinkles(_ p: EffectLayout, sc: Scene, t: Double, pal: AuroraPalette, detail: Double,
+                                     ctx: inout GraphicsContext) {
+        let u = sc.u
+        let count = Int(Double(sc.W > 900 ? 22 : 14) * detail)
+        var c = ctx
+        c.blendMode = .plusLighter
+        for i in 0..<count {
+            let (a, b, k) = hash3(i, 8, 41, p.seed)
+            let x = a * sc.W
+            let y = sc.top + (sc.shore - sc.top) * (0.05 + 0.78 * b)
+            let low = smoothstep(0.4, 0.85, b)
+            let tw = 0.5 + 0.5 * sin(t * (1.6 + 2.2 * k) + a * 40) * sin(t * (0.7 + 0.9 * b) + k * 17)
+            let mag = 0.25 + 0.75 * k * k
+            let alpha = mag * (0.35 + 0.65 * tw * (0.5 + 0.5 * low)) * (1 - 0.6 * low)
+            let r = (0.5 + 0.9 * mag) * u
+            let col = (k < 0.5 ? pal.starCool : pal.starWarm).alpha(min(1, 0.85 * alpha))
+            c.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(col.color))
+            let halo = r * 3.4
+            c.fill(Path(ellipseIn: CGRect(x: x - halo, y: y - halo, width: halo * 2, height: halo * 2)),
+                   with: .radialGradient(Gradient(colors: [col.alpha(0.28).color, col.alpha(0).color]),
+                                         center: CGPoint(x: x, y: y), startRadius: 0, endRadius: halo))
+        }
+    }
+
+    /// Diamond dust: a few ice crystals drifting in the cold air close by, glinting in the aurora light.
+    private static func drawDust(_ p: EffectLayout, sc: Scene, t: Double, pal: AuroraPalette, detail: Double,
+                                 act: Activity, ctx: inout GraphicsContext) {
+        let u = sc.u, W = sc.W
+        let count = Int(28 * detail)
+        guard count > 0 else { return }
+        var c = ctx
+        c.blendMode = .plusLighter
+        let col = pal.green.mix(RGBA(0.85, 0.92, 1), 0.6)
+        for i in 0..<count {
+            let (a, b, k) = hash3(i, 9, 23, p.seed)
+            let fall = (0.006 + 0.010 * k) * sc.sky
+            var x = a * W + sin(t * (0.13 + 0.09 * b) + k * 6.283) * 14 * u * (0.4 + k) + t * 3 * u * (0.2 + k)
+            x = x.truncatingRemainder(dividingBy: W); if x < 0 { x += W }
+            let span = sc.H - sc.top
+            var y = sc.top + (b * span + t * fall).truncatingRemainder(dividingBy: span)
+            if y < sc.top { y += span }
+            let glint = pow(max(0, sin(t * (0.9 + 1.3 * k) + a * 31)), 12)
+            let alpha = (0.05 + 0.10 * (0.5 + 0.5 * act.level) + 0.45 * glint) * (0.4 + 0.6 * a)
+            let r = (0.5 + 0.9 * k * k) * u
+            c.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(col.alpha(min(1, alpha)).color))
+        }
+    }
+
+    // MARK: Plates
+
+    /// Night sky and lake: gradient, airglow, Milky Way, stars, and the lake mirroring them.
+    private static func makeBackPlate(_ sc: Scene, pal: AuroraPalette, seed: UInt64, low: Bool) -> CGImage? {
+        let W = sc.W, H = sc.H, u = sc.u
+        guard W > 1, H > 1, let cg = plateContext(W, H, y0: 0) else { return nil }
+        let shore = sc.shore
+        let skyH = max(shore - sc.top, 1)
+
+        // Sky: deep zenith to a paler horizon, with the green airglow band 5-15 degrees up.
+        cgLinear(cg, rect: CGRect(x: 0, y: 0, width: W, height: shore), y0: sc.top, y1: shore,
+                 [(0, pal.zenith), (0.55, pal.zenith.mix(pal.horizon, 0.38)), (0.86, pal.horizon), (1, pal.horizon.mix(pal.horizonGlow, 0.6))])
+        cgLinear(cg, rect: CGRect(x: 0, y: shore - skyH * 0.42, width: W, height: skyH * 0.42), y0: shore - skyH * 0.42, y1: shore,
+                 [(0, pal.airglow.alpha(0)), (0.55, pal.airglow.alpha(0.07)), (0.82, pal.airglow.alpha(0.045)), (1, pal.airglow.alpha(0.0))])
+
+        // Milky Way: a faint band of unresolved stars with dark dust lanes, rising from the left.
+        let mwStart = CGPoint(x: W * 0.06, y: shore + skyH * 0.05)
+        let mwEnd = CGPoint(x: W * 0.80, y: sc.top - skyH * 0.10)
+        func mw(_ f: Double) -> (CGPoint, CGPoint) {      // a point on the band's spine, and its unit normal
+            let bend = sin(f * .pi) * skyH * 0.10
+            let x = mwStart.x + (mwEnd.x - mwStart.x) * f
+            let y = mwStart.y + (mwEnd.y - mwStart.y) * f - bend
+            let dx = mwEnd.x - mwStart.x, dy = mwEnd.y - mwStart.y - cos(f * .pi) * .pi * skyH * 0.10
+            let len = max(hypot(dx, dy), 1)
+            return (CGPoint(x: x, y: y), CGPoint(x: -dy / len, y: dx / len))
+        }
+        let bandW = min(W, skyH) * 0.16
+        cg.saveGState()
+        cg.clip(to: CGRect(x: 0, y: 0, width: W, height: shore))
+        let blobs = low ? 40 : 70
+        for i in 0..<blobs {
+            let (a, b, c) = hash3(i, 61, 5, seed)
+            let (pt, nrm) = mw(a)
+            let off = (b - 0.5) * bandW * 0.8
+            let r = bandW * (0.45 + 0.7 * c)
+            let core = 0.55 + 0.45 * sin(a * .pi)
+            cgBlob(cg, CGPoint(x: pt.x + nrm.x * off, y: pt.y + nrm.y * off), r, pal.milky.alpha(0.030 * core))
+        }
+        // Dust lanes, a little off the spine.
+        for i in 0..<(low ? 16 : 28) {
+            let (a, b, c) = hash3(i, 62, 9, seed)
+            let (pt, nrm) = mw(0.12 + 0.8 * a)
+            let off = (0.05 + 0.18 * (b - 0.5)) * bandW
+            let r = bandW * (0.12 + 0.20 * c)
+            cgBlob(cg, CGPoint(x: pt.x + nrm.x * off, y: pt.y + nrm.y * off), r, pal.zenith.alpha(0.38))
+        }
+        // Unresolved stars crowding the band.
+        let dust = low ? 260 : 620
+        for i in 0..<dust {
+            let (a, b, c) = hash3(i, 63, 3, seed)
+            let (pt, nrm) = mw(a)
+            let g = (b + c + hash3(i, 64, 4, seed).0 - 1.5) * 0.9      // roughly Gaussian across the band
+            let x = pt.x + nrm.x * g * bandW, y = pt.y + nrm.y * g * bandW
+            guard y < shore - 2 else { continue }
+            let r = max(0.32, 0.45 * u) * (0.7 + 0.6 * c)
+            cg.setFillColor(red: 0.92, green: 0.92, blue: 0.95, alpha: (0.18 + 0.30 * c) * (1 - abs(g)))
+            cg.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+        }
+        cg.restoreGState()
+
+        // Stars by magnitude: most faint, a few bright with a soft halo; extinction near the horizon.
+        let count = Int(min(low ? 300 : 900, max(60, W * skyH / (low ? 2600 : 1300))))
+        var reflections: [(CGPoint, Double, RGBA)] = []
+        for i in 0..<count {
+            let (a, b, c) = hash3(i, 3, 71, seed)
+            let (m, tint, _) = hash3(i, 5, 13, seed)
+            let x = a * W
+            let y = sc.top + skyH * b * 0.98
+            let ext = 1 - 0.75 * smoothstep(0.55, 1.0, b)
+            let mag = m * m * m
+            let r = max(0.38, (0.42 + 1.15 * mag) * u)
+            let col = (tint < 0.35 ? pal.starCool : (tint < 0.8 ? RGBA(0.94, 0.95, 1) : pal.starWarm))
+            let alpha = (0.25 + 0.75 * (0.35 * c + 0.65 * mag)) * ext
+            if mag > 0.42 {
+                cgBlob(cg, CGPoint(x: x, y: y), r * 3.6, col.alpha(0.20 * alpha))
+            }
+            cg.setFillColor(red: col.r, green: col.g, blue: col.b, alpha: min(1, alpha))
+            cg.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+            if mag > 0.3 { reflections.append((CGPoint(x: x, y: y), r, col.alpha(alpha))) }
+        }
+
+        // The lake: the sky mirrored about the far shore, darker with depth (less reflection
+        // looking down into the water close by), with the brighter stars trembling in it.
+        let lakeH = H - shore
+        if lakeH > 0 {
+            let reach = min(lakeH / skyH, 1)
+            cgLinear(cg, rect: CGRect(x: 0, y: shore, width: W, height: lakeH), y0: shore, y1: H,
+                     [(0, pal.horizon.mix(pal.horizonGlow, 0.6).mix(pal.water, 0.35)),
+                      (0.25, pal.horizon.mix(pal.water, 0.45)),
+                      (1, pal.horizon.mix(pal.zenith, min(1, reach * 1.2)).mix(pal.water, 0.62))])
+            cgLinear(cg, rect: CGRect(x: 0, y: shore, width: W, height: lakeH), y0: shore - skyH * 0.42 * 0 + 0, y1: shore + min(skyH * 0.42, lakeH),
+                     [(0, pal.airglow.alpha(0.03)), (0.6, pal.airglow.alpha(0.04)), (1, pal.airglow.alpha(0))])
+            for (pt, r, col) in reflections {
+                let y = sc.mirror(pt.y)
+                guard y < H + r, y > shore + 1 else { continue }
+                let depth = (y - shore) / lakeH
+                cg.setFillColor(red: col.r, green: col.g, blue: col.b, alpha: col.a * 0.42 * (1 - 0.5 * depth))
+                cg.fillEllipse(in: CGRect(x: pt.x - r * 0.9, y: y - r * 1.6, width: r * 1.8, height: r * 3.2))
+            }
+        }
+        return cg.makeImage()
+    }
+
+    /// The range, hills and trees, and their reflections in the lake.
+    private static func makeFrontPlate(_ sc: Scene, land: AuroraLand, pal: AuroraPalette) -> CGImage? {
+        let W = sc.W, H = sc.H, u = sc.u
+        let y0 = land.plateTop
+        guard W > 1, H - y0 > 1, let cg = plateContext(W, H - y0, y0: y0) else { return nil }
+        let shore = sc.shore
+
+        func scenery(_ mirrored: Bool) {
+            // Far range: snow catching the skylight, rock ribs and gullies, haze at its foot.
+            cg.saveGState()
+            cg.addPath(land.range.cgPath)
+            cg.clip()
+            cgLinear(cg, rect: CGRect(x: 0, y: land.rangeTop, width: W, height: shore - land.rangeTop), y0: land.rangeTop, y1: shore,
+                     [(0, pal.snow), (0.45, pal.snow.mix(pal.rock, 0.45)), (1, pal.rock.mix(pal.horizon, 0.25))])
+            cg.addPath(land.shade.cgPath)
+            let sh = pal.rock.mix(pal.snow, 0.32)
+            cg.setFillColor(red: sh.r, green: sh.g, blue: sh.b, alpha: 0.78)
+            cg.fillPath()
+            cg.addPath(land.ribs.cgPath)
+            cg.setFillColor(red: pal.rock.r, green: pal.rock.g, blue: pal.rock.b, alpha: 0.45)
+            cg.fillPath()
+            cgLinear(cg, rect: CGRect(x: 0, y: shore - sc.sky * 0.08, width: W, height: sc.sky * 0.08), y0: shore - sc.sky * 0.08, y1: shore,
+                     [(0, pal.horizon.alpha(0)), (1, pal.horizon.alpha(0.65))])
+            cg.restoreGState()
+            // Forested hills, then the spruces on them and along the shore.
+            cg.addPath(land.hills.cgPath)
+            cgFill(cg, pal.forest.mix(pal.horizon, 0.22))
+            cg.addPath(land.trees.cgPath)
+            cgFill(cg, pal.forest)
+            _ = mirrored
+        }
+        scenery(false)
+        if H > shore {
+            cg.saveGState()
+            cg.clip(to: CGRect(x: 0, y: shore, width: W, height: H - shore))
+            cg.saveGState()
+            cg.translateBy(x: 0, y: 2 * shore)
+            cg.scaleBy(x: 1, y: -1)
+            cg.setAlpha(0.86)
+            scenery(true)
+            cg.restoreGState()
+            // Water darkens what it mirrors, more so close by; a bright line where it meets the shore.
+            let lakeH = H - shore
+            cgLinear(cg, rect: CGRect(x: 0, y: shore, width: W, height: lakeH), y0: shore, y1: H,
+                     [(0, pal.water.alpha(0.18)), (1, pal.water.alpha(0.55))])
+            cg.setFillColor(red: pal.horizonGlow.r, green: pal.horizonGlow.g, blue: pal.horizonGlow.b, alpha: 0.16)
+            cg.fill(CGRect(x: 0, y: shore, width: W, height: max(0.6, 0.7 * u)))
+            // Wind lines: long thin streaks where the surface tilts towards the brighter sky.
+            let lines = Int(min(90, max(16, lakeH / (2.4 * u))))
+            for i in 0..<lines {
+                let (a, b, c) = hash3(i, 77, 19, UInt64(bitPattern: Int64(W.rounded())) &+ 5)
+                let depth = pow(b, 1.7)
+                let y = shore + 2 + depth * (lakeH - 2)
+                let len = W * (0.05 + 0.30 * c) * (0.4 + depth)
+                let x = a * W - len / 2
+                let th = max(0.5, (0.5 + 1.4 * depth) * u)
+                let col = pal.horizonGlow.mix(pal.airglow, 0.3)
+                cg.setFillColor(red: col.r, green: col.g, blue: col.b, alpha: (0.035 + 0.05 * c) * (1 - 0.4 * depth))
+                cg.fill(CGRect(x: x, y: y, width: len, height: th))
+            }
+            cg.restoreGState()
+        }
+        return cg.makeImage()
+    }
+
+    private static func plateContext(_ W: Double, _ H: Double, y0: Double) -> CGContext? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let scale = plateScale(W)
+        let pxW = max(1, Int((W * scale).rounded())), pxH = max(1, Int((H * scale).rounded()))
+        guard let cg = CGContext(data: nil, width: pxW, height: pxH, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        cg.translateBy(x: 0, y: CGFloat(pxH))
+        cg.scaleBy(x: CGFloat(pxW) / W, y: -CGFloat(pxH) / H)
+        cg.translateBy(x: 0, y: -y0)
+        return cg
+    }
+
+    static func plateScale(_ W: Double) -> Double { min(2.0, 3072.0 / max(W, 1)) }
+
+    private static func cgFill(_ cg: CGContext, _ c: RGBA) {
+        cg.setFillColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
+        cg.fillPath()
+    }
+
+    private static func cgLinear(_ cg: CGContext, rect: CGRect, y0: Double, y1: Double, _ stops: [(Double, RGBA)]) {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let g = CGGradient(colorsSpace: space,
+                                 colors: stops.map { CGColor(srgbRed: $0.1.r, green: $0.1.g, blue: $0.1.b, alpha: $0.1.a) } as CFArray,
+                                 locations: stops.map { CGFloat($0.0) }) else { return }
+        cg.saveGState()
+        cg.clip(to: rect)
+        cg.drawLinearGradient(g, start: CGPoint(x: 0, y: y0), end: CGPoint(x: 0, y: y1),
+                              options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        cg.restoreGState()
+    }
+
+    /// A soft round blob of light (or dark): the colour fading out to its rim.
+    private static func cgBlob(_ cg: CGContext, _ c: CGPoint, _ r: Double, _ col: RGBA) {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let g = CGGradient(colorsSpace: space,
+                                 colors: [CGColor(srgbRed: col.r, green: col.g, blue: col.b, alpha: col.a),
+                                          CGColor(srgbRed: col.r, green: col.g, blue: col.b, alpha: col.a * 0.45),
+                                          CGColor(srgbRed: col.r, green: col.g, blue: col.b, alpha: 0)] as CFArray,
+                                 locations: [0, 0.45, 1]) else { return }
+        cg.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: r, options: [])
+    }
+}
+
+// MARK: - Land
+
+/// The landscape's shapes, built once per canvas: the snowy range (low in the middle), the forested
+/// hills in front of it and the spruce silhouettes along the shore.
+struct AuroraLand: @unchecked Sendable {
+    let range: Path
+    let shade: Path
+    let ribs: Path
+    let snow: Path
+    let hills: Path
+    let trees: Path
+    let rangeTop: Double
+    let plateTop: Double
+
+    private static let lock = NSLock()
+    private static var cache: [(String, AuroraLand)] = []
+
+    static func make(_ sc: AuroraFX.Scene, seed: UInt64) -> AuroraLand {
+        let key = "\(Int(sc.W.rounded()))x\(Int(sc.H.rounded()))|\(Int(sc.top.rounded()))|\(seed)"
+        lock.lock()
+        if let hit = cache.first(where: { $0.0 == key })?.1 { lock.unlock(); return hit }
+        lock.unlock()
+        let built = build(sc, seed: seed)
+        lock.lock()
+        if cache.count >= 4 { cache.removeFirst() }
+        cache.append((key, built))
+        lock.unlock()
+        return built
+    }
+
+    /// Height of the range above the shore at x (points).
+    static func rangeHeight(_ x: Double, _ sc: AuroraFX.Scene, seed: UInt64) -> Double {
+        let xn = x / sc.W
+        let side = smoothstep(0.12, 0.50, abs(xn - 0.5))
+        let scale = 0.24 * sc.sky
+        var n = 0.0, amp = 0.55, f = x / scale
+        for o in 0..<5 {
+            let v = valueNoise(f + Double(o) * 13.1, seed: seed &+ UInt64(o) &* 977)
+            n += amp * (1 - abs(2 * v - 1))
+            amp *= 0.47
+            f *= 2.07
+        }
+        let shape = 0.30 + 0.70 * pow(min(n / 1.0, 1), 1.6)
+        return sc.sky * (0.030 + (0.025 + 0.24 * pow(side, 1.2)) * shape)
+    }
+
+    static func hillHeight(_ x: Double, _ sc: AuroraFX.Scene, seed: UInt64) -> Double {
+        let xn = x / sc.W
+        let side = smoothstep(0.10, 0.50, abs(xn - 0.5))
+        let f = x / (0.14 * sc.sky)
+        let n = 0.6 * valueNoise(f, seed: seed &+ 31) + 0.3 * valueNoise(f * 2.3 + 5, seed: seed &+ 37)
+            + 0.1 * valueNoise(f * 5.1 + 9, seed: seed &+ 41)
+        return sc.sky * (0.006 + (0.008 + 0.075 * pow(side, 1.4)) * n)
+    }
+
+    private static func build(_ sc: AuroraFX.Scene, seed: UInt64) -> AuroraLand {
+        let W = sc.W, u = sc.u, shore = sc.shore
+        let step = max(2.0, 2.5 * u)
+        let n = Int(W / step) + 2
+        var range = Path(), hills = Path()
+        var top = shore
+        var ridge: [CGPoint] = []
+        range.move(to: CGPoint(x: -2, y: shore + 1))
+        for i in 0...n {
+            let x = min(Double(i) * step, W + 2) - 1
+            let y = shore - rangeHeight(x, sc, seed: seed)
+            ridge.append(CGPoint(x: x, y: y))
+            range.addLine(to: CGPoint(x: x, y: y))
+            top = min(top, y)
+        }
+        range.addLine(to: CGPoint(x: W + 2, y: shore + 1))
+        range.closeSubpath()
+
+        // Shaded flanks: each summit's right-hand face, down to the next saddle, lies in shade (the
+        // sky glows brighter behind the left shoulders), which gives the range its relief.
+        var shade = Path()
+        let win = max(3, Int(0.03 * W / step))
+        var i = win
+        while i < ridge.count - win {
+            let y = ridge[i].y
+            var peak = shore - y > 8 * u
+            if peak {
+                for k in (i - win)...(i + win) where k != i && ridge[k].y < y { peak = false; break }
+            }
+            guard peak else { i += 1; continue }
+            var j = i + 1, lowest = i
+            while j < ridge.count - 1 {
+                if ridge[j].y > ridge[lowest].y { lowest = j }
+                if ridge[j].y < ridge[lowest].y - 4 * u { break }
+                j += 1
+            }
+            let (a, b, _) = hash3(i, 97, 3, seed)
+            let top = ridge[i], saddle = ridge[lowest]
+            let drop = shore - top.y
+            let lean = drop * (0.10 + 0.30 * a)
+            var face: [CGPoint] = [top]
+            face.append(contentsOf: ridge[(i + 1)...lowest])
+            face.append(CGPoint(x: saddle.x + (shore - saddle.y) * 0.12, y: shore + 1))
+            // The spur down from the summit, slightly broken.
+            for k in stride(from: 5, through: 1, by: -1) {
+                let f = Double(k) / 5
+                let jog = (hash3(i, 98 + k, 5, seed).0 - 0.5) * drop * 0.10 * (1 - f * 0.5)
+                face.append(CGPoint(x: top.x + lean * f + jog, y: top.y + drop * f))
+            }
+            shade.addLines(face)
+            shade.closeSubpath()
+            _ = b
+            i = max(lowest, i + 1)
+        }
+
+        // Rock ribs: dark wedges running down from the ridge along the fall line, breaking up the snow.
+        var ribs = Path()
+        for i in stride(from: 2, to: ridge.count - 2, by: 1) {
+            let (a, b, c) = hash3(i, 91, 7, seed)
+            guard a < 0.20 else { continue }
+            let p0 = ridge[i]
+            let hgt = shore - p0.y
+            guard hgt > 6 * u else { continue }
+            let slope = (ridge[i + 1].y - ridge[i - 1].y) / (2 * step)
+            let dir = slope > 0 ? 1.0 : -1.0
+            let len = hgt * (0.06 + 0.22 * b)
+            let wdt = (0.7 + 1.8 * c) * u
+            let drift = dir * len * (0.35 + 0.5 * abs(slope)) * (0.6 + 0.6 * c)
+            ribs.move(to: CGPoint(x: p0.x - wdt * 0.5, y: p0.y + 1))
+            ribs.addQuadCurve(to: CGPoint(x: p0.x + drift, y: p0.y + len),
+                              control: CGPoint(x: p0.x + drift * 0.3 - wdt, y: p0.y + len * 0.55))
+            ribs.addQuadCurve(to: CGPoint(x: p0.x + wdt * 0.5, y: p0.y + 1),
+                              control: CGPoint(x: p0.x + drift * 0.3 + wdt, y: p0.y + len * 0.45))
+            ribs.closeSubpath()
+        }
+
+        var hillRidge: [CGPoint] = []
+        hills.move(to: CGPoint(x: -2, y: shore + 1))
+        for i in 0...n {
+            let x = min(Double(i) * step, W + 2) - 1
+            let y = shore - hillHeight(x, sc, seed: seed)
+            hillRidge.append(CGPoint(x: x, y: y))
+            hills.addLine(to: CGPoint(x: x, y: y))
+        }
+        hills.addLine(to: CGPoint(x: W + 2, y: shore + 1))
+        hills.closeSubpath()
+
+        // Spruces: narrow, layered, denser and taller towards the sides; sparse in the middle.
+        var trees = Path()
+        var x = -4.0
+        var k = 0
+        while x < W + 4 {
+            let (a, b, c) = hash3(k, 93, 11, seed)
+            k += 1
+            let xn = x / W
+            let side = smoothstep(0.06, 0.46, abs(xn - 0.5))
+            x += (1.6 + 4.5 * a) * u * (1.4 - 0.6 * side)
+            guard b < 0.18 + 0.82 * side else { continue }
+            let i = min(max(Int((x + 1) / step), 0), hillRidge.count - 1)
+            let baseY = hillRidge[i].y + (1.5 + 2.5 * c) * u
+            let h = sc.sky * (0.012 + 0.07 * pow(side, 1.6) + 0.014 * c) * (0.75 + 0.5 * b)
+            addSpruce(&trees, x: x, baseY: baseY, h: h, seed: seed, k: k, u: u)
+        }
+        return AuroraLand(range: range, shade: shade, ribs: ribs, snow: range, hills: hills, trees: trees, rangeTop: top,
+                          plateTop: max(0, floor(top - 4)))
+    }
+
+    private static func addSpruce(_ p: inout Path, x: Double, baseY: Double, h: Double, seed: UInt64, k: Int, u: Double) {
+        let tiers = max(4, min(11, Int(h / (2.2 * u))))
+        let apex = CGPoint(x: x, y: baseY - h)
+        var right: [CGPoint] = [], left: [CGPoint] = []
+        for t in 1...tiers {
+            let f = Double(t) / Double(tiers)
+            let (a, b, _) = hash3(k, 95 + t, 13, seed)
+            let y = baseY - h + h * 0.92 * pow(f, 0.92)
+            let hw = h * (0.05 + 0.17 * f) * (0.8 + 0.4 * a)
+            let tierH = h * 0.92 / Double(tiers)
+            right.append(CGPoint(x: x + hw, y: y + tierH * 0.15))
+            right.append(CGPoint(x: x + hw * (0.30 + 0.2 * b), y: y + tierH * 0.45))
+            left.append(CGPoint(x: x - hw * (0.95 + 0.1 * b), y: y + tierH * 0.15))
+            left.append(CGPoint(x: x - hw * (0.30 + 0.2 * a), y: y + tierH * 0.45))
+        }
+        p.move(to: apex)
+        p.addLines([apex] + right + [CGPoint(x: x + max(0.5, 0.06 * h), y: baseY + h * 0.03),
+                                     CGPoint(x: x - max(0.5, 0.06 * h), y: baseY + h * 0.03)] + left.reversed())
+        p.closeSubpath()
+    }
+}
+
+// MARK: - Plate cache
+
+struct AuroraPlateKey: Hashable {
+    let w: Int, h: Int, top: Int, shore: Int
+    let seed: UInt64
+    let low: Bool
+    let colors: [Int]
+
+    init(sc: AuroraFX.Scene, pal: AuroraPalette, seed: UInt64, lowPower: Bool) {
+        w = Int(sc.W.rounded()); h = Int(sc.H.rounded()); top = Int(sc.top.rounded()); shore = Int(sc.shore)
+        self.seed = seed
+        low = lowPower
+        let tones: [RGBA] = [pal.zenith, pal.horizon, pal.horizonGlow, pal.airglow, pal.milky, pal.rock, pal.snow, pal.forest,
+                             pal.water, pal.starCool, pal.starWarm]
+        var out: [Int] = []
+        for c in tones {
+            out.append(Int((c.r * 1000).rounded()))
+            out.append(Int((c.g * 1000).rounded()))
+            out.append(Int((c.b * 1000).rounded()))
+        }
+        colors = out
+    }
+}
+
+enum AuroraPlates {
+    private static let lock = NSLock()
+    private static var entries: [(AuroraPlateKey, Bool, CGImage)] = []
+
+    static func image(key: AuroraPlateKey, front: Bool, _ render: () -> CGImage?) -> CGImage? {
+        lock.lock()
+        if let hit = entries.first(where: { $0.0 == key && $0.1 == front })?.2 { lock.unlock(); return hit }
+        lock.unlock()
+        guard let built = render() else { return nil }
+        lock.lock()
+        if entries.first(where: { $0.0 == key && $0.1 == front }) == nil {
+            if entries.count >= 4 { entries.removeFirst() }
+            entries.append((key, front, built))
+        }
+        lock.unlock()
+        return built
+    }
 }
 
 // MARK: - Palette
 
-/// The aurora's colours from the album's highlight. The album hue plays the bright lower band (the
-/// role of the 557.7 nm oxygen green); the crown leans towards magenta-red (the 630 nm oxygen red),
-/// interpolated around the hue wheel at full saturation so the transition never turns muddy.
-/// Aurora colours built from the active Color match palette: the album highlight is the primary
-/// curtain, and the strongest distinct tone from the lyric secondary, album light or album surface
-/// becomes the companion curtain. No fixed rainbow is mixed in, so an album's own colours fill the
-/// sky, curtains, hems, bloom and ice. Neutral artwork stays a soft silver aurora.
-private struct AuroraPalette {
-    let lower: RGBA
+/// The aurora's colours. By default a natural aurora: green 557.7 nm border, red 630 nm crown, a
+/// touch of blue-violet at the top and a pink N2 fringe in surges, over a deep blue night. With an
+/// album (or a coloured highlight) the emission mix leans towards it while staying an aurora: warm
+/// covers get a strong red crown and a yellower green, blue ones a teal border with violet tops,
+/// pink ones strong pink fringes. The night, the snow and the water take the album's dark tones.
+struct AuroraPalette {
+    let green: RGBA, red: RGBA, violet: RGBA, pink: RGBA
+    let wRed: Double, wViolet: Double, wPink: Double
     let hot: RGBA
-    let upper: RGBA
-    let fringe: RGBA
     let glow: RGBA
-    let night: RGBA
-    let seg: [RGBA]
-    let segSets: [[RGBA]]
-    let hemColors: [RGBA]
-    let fringeColors: [RGBA]
+    let zenith: RGBA, horizon: RGBA, horizonGlow: RGBA, airglow: RGBA, milky: RGBA
+    let rock: RGBA, snow: RGBA, forest: RGBA, water: RGBA
+    let starCool: RGBA, starWarm: RGBA
     let gain: Double
 
     init(colors: LyricColors, background: AlbumBackground?) {
-        let highlight = RGBA(colors.highlight.r, colors.highlight.g, colors.highlight.b, 1)
-        let secondary = RGBA(colors.secondary.r, colors.secondary.g, colors.secondary.b, 1)
-        let bgLight = background.map { RGBA($0.light.r, $0.light.g, $0.light.b, 1) }
-        let bgSurface = background.map { RGBA($0.surface.r, $0.surface.g, $0.surface.b, 1) }
-        let shadow = background.map { RGBA($0.shadow.r, $0.shadow.g, $0.shadow.b, 1) } ?? RGBA(0.02, 0.03, 0.07)
-
-        let hsvH = hsvOf(highlight)
-        let hsvS = hsvOf(secondary)
-        let bgHsv = [bgLight, bgSurface].compactMap { $0 }.map { hsvOf($0) }
-        var primaryHue = hsvH.0
-        var primarySat = hsvH.1
-        if primarySat < 0.12 {
-            if let pick = bgHsv.first(where: { $0.1 >= 0.12 }) {
-                primaryHue = pick.0
-                primarySat = pick.1
-            } else if hsvS.1 >= 0.12 {
-                primaryHue = hsvS.0
-                primarySat = hsvS.1
-            } else {
-                primaryHue = 0.58
-                primarySat = 0.12
+        let hl = RGBA(colors.highlight.r, colors.highlight.g, colors.highlight.b)
+        var (hue, sat, _) = auroraHSV(hl)
+        if sat < 0.15, let bg = background {
+            for c in [bg.light, bg.surface] {
+                let v = auroraHSV(RGBA(c.r, c.g, c.b))
+                if v.1 >= 0.15 { hue = v.0; sat = v.1; break }
             }
         }
-        let colorful = primarySat >= 0.22 || hsvS.1 >= 0.22 || bgHsv.contains(where: { $0.1 >= 0.22 })
-        let lowerSat = colorful ? min(max(primarySat, 0.62), 0.94) : 0.12
+        let pull = (background == nil ? 0.22 : 0.85) * smoothstep(0.12, 0.45, sat)
+        func near(_ c: Double, _ w: Double) -> Double { let d = abs(auroraHueDelta(hue, c)) / w; return exp(-d * d) }
+        let warm = near(0.04, 0.09), blue = near(0.59, 0.09), cyan = near(0.50, 0.07)
+        let violet = near(0.76, 0.08), pinkish = near(0.91, 0.07)
 
-        // Prefer the album's own secondary or background colour for the companion curtain.
-        var companionHue: Double?
-        var companionBaseSat = 0.0
-        var bestScore = -1.0
-        var candidates: [(Double, Double, Double)] = [hsvS]
-        candidates.append(contentsOf: bgHsv)
-        for candidate in candidates {
-            let h = candidate.0, s = candidate.1, v = candidate.2
-            let diff = abs(hueDelta(primaryHue, h))
-            let score = s * (0.55 + 0.75 * diff) + 0.10 * v + (diff > 0.04 ? 0.08 : 0)
-            if s >= 0.10 && score > bestScore {
-                bestScore = score
-                companionHue = h
-                companionBaseSat = s
-            }
+        let gHue = auroraWrap(0.365 + pull * min(max(auroraHueDelta(0.365, hue), -0.035), 0.13))
+        let rHue = auroraWrap(0.965 + pull * min(max(auroraHueDelta(0.965, hue), -0.06), 0.08))
+        green = RGBA.hsv(gHue, 0.80 - 0.10 * pull * cyan, 1.0)
+        red = RGBA.hsv(rHue, 0.82, 1.0)
+        self.violet = RGBA.hsv(auroraWrap(0.70 + 0.05 * pull * (violet - blue)), 0.62, 1.0)
+        pink = RGBA.hsv(auroraWrap(0.925 + 0.04 * pull * (pinkish - warm)), 0.58, 1.0)
+        wRed = 0.6 + pull * (1.1 * warm + 0.45 * pinkish + 0.35 * violet)
+        wViolet = 0.5 + pull * (0.9 * blue + 0.7 * violet + 0.35 * cyan)
+        wPink = 0.45 + pull * (1.1 * pinkish + 0.45 * violet + 0.35 * warm)
+        hot = green.mix(RGBA(1, 1, 1), 0.45)
+        glow = green.mix(RGBA(1, 1, 1), 0.38)
+
+        // The night and the land take the album's dark tones, kept dark and believable.
+        func toLum(_ c: RGBA, _ l: Double) -> RGBA {
+            let cur = max(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, 1e-4)
+            let k = l / cur
+            return RGBA(min(1, c.r * k), min(1, c.g * k), min(1, c.b * k))
         }
-        if companionHue == nil {
-            let shift = primaryHue < 0.5 ? 0.14 : -0.14
-            companionHue = hueLerp(primaryHue, wrap(primaryHue + shift), 1.0)
-            companionBaseSat = colorful ? max(primarySat * 0.82, 0.58) : 0.08
+        var zen = RGBA(0.008, 0.013, 0.036), hor = RGBA(0.040, 0.058, 0.090)
+        var tint = RGBA(0.30, 0.40, 0.60)
+        if let bg = background {
+            let sh = RGBA(bg.shadow.r, bg.shadow.g, bg.shadow.b), su = RGBA(bg.surface.r, bg.surface.g, bg.surface.b)
+            zen = zen.mix(toLum(sh.mix(su, 0.3), 0.015), 0.7)
+            hor = hor.mix(toLum(su, 0.065), 0.68)
+            tint = tint.mix(toLum(su, 0.40), 0.55)
         }
-        let cHue = companionHue ?? wrap(primaryHue + 0.14)
-        let companionSat = colorful ? min(max(companionBaseSat, 0.58), 0.90) : 0.10
-
-        let lowerC = RGBA.hsv(primaryHue, lowerSat, 1.0)
-        let upperC = RGBA.hsv(cHue, companionSat, 0.95)
-        let hotC = lowerC.mix(RGBA(1, 1, 1), 0.42)
-        let fringeC = RGBA.hsv(cHue, min(max(companionSat * 0.95, 0.42), 0.90), 0.92)
-        let glowC = lowerC.mix(upperC, 0.30).mix(RGBA(1, 1, 1), 0.22)
-
-        let mid = RGBA.hsv(hueLerp(primaryHue, cHue, 0.50), (lowerSat + companionSat) * 0.5, 0.97)
-        let whiteHot = RGBA(1, 0.98, 1.0).mix(hotC, 0.20)
-        let segC = [hotC, lowerC, lowerC.mix(mid, 0.55), mid.mix(upperC, 0.58)]
-
-        // Three curtains cut from the same album colours: companion, blend and main sheet.
-        let sets = [
-            [whiteHot, upperC.mix(lowerC, 0.35), RGBA.hsv(cHue, min(companionSat + 0.06, 1), 0.82), upperC.mix(whiteHot, 0.25)],
-            [whiteHot, lowerC.mix(RGBA(1, 1, 1), 0.08), lowerC.mix(upperC, 0.42), upperC.mix(lowerC, 0.25)],
-            segC,
-        ]
-        let hems = [
-            upperC.mix(whiteHot, 0.25),
-            lowerC.mix(upperC, 0.45),
-            lowerC.mix(whiteHot, 0.20),
-        ]
-        let fringes = [
-            upperC,
-            upperC.mix(lowerC, 0.35),
-            upperC.mix(whiteHot, 0.18),
-        ]
-
-        let base = shadow.mix(RGBA(0.004, 0.006, 0.012), 0.55)
-        let tint = RGBA.hsv(cHue, 0.55, 0.10)
-        var sky = base.mix(tint, 0.42)
-        if sky.luminance > 0.10 { sky = sky.mix(RGBA(0.004, 0.006, 0.012), 0.55) }
-
-        lower = lowerC
-        hot = hotC
-        upper = upperC
-        fringe = fringeC
-        glow = glowC
-        night = sky
-        seg = segC
-        segSets = sets
-        hemColors = hems
-        fringeColors = fringes
-        gain = min(max(pow(0.62 / max(lowerC.luminance, 0.12), 0.5), 0.8), 1.5)
+        zenith = zen
+        horizon = hor
+        horizonGlow = hor.mix(RGBA(0.30, 0.32, 0.34), 0.18)
+        airglow = RGBA(0.38, 0.78, 0.52).mix(green, 0.35)
+        milky = RGBA(0.86, 0.84, 0.80).mix(tint, 0.15)
+        rock = RGBA(0.020, 0.025, 0.036).mix(toLum(tint, 0.022), 0.4)
+        snow = RGBA(0.24, 0.275, 0.33).mix(toLum(tint, 0.27), 0.3)
+        forest = RGBA(0.006, 0.009, 0.012)
+        water = RGBA(0.004, 0.008, 0.016).mix(toLum(tint, 0.008), 0.4)
+        starCool = RGBA(0.78, 0.86, 1.0)
+        starWarm = RGBA(1.0, 0.86, 0.68)
+        gain = 1.0
     }
 }
 
-private func wrap(_ h: Double) -> Double { h - floor(h) }
+private func auroraWrap(_ h: Double) -> Double { h - floor(h) }
 
 /// Signed shortest hue difference from a to b, in turns (-0.5...0.5).
-private func hueDelta(_ a: Double, _ b: Double) -> Double {
-    var d = wrap(b - a)
+private func auroraHueDelta(_ a: Double, _ b: Double) -> Double {
+    var d = auroraWrap(b - a)
     if d > 0.5 { d -= 1 }
     return d
 }
 
-/// Hue interpolation that avoids passing through the yellow-olive band (0.12...0.24) when it can,
-/// since a dim yellow over a night sky reads as mud.
-private func hueLerp(_ a: Double, _ b: Double, _ f: Double) -> Double {
-    let short = hueDelta(a, b)
-    let long = short > 0 ? short - 1 : short + 1
-    func crossesOlive(_ d: Double) -> Bool {
-        var k = 1
-        while k < 20 {
-            let x = wrap(a + d * Double(k) / 20)
-            if x > 0.12 && x < 0.24 { return true }
-            k += 1
-        }
-        return false
-    }
-    let d = crossesOlive(short) && !crossesOlive(long) ? long : short
-    return wrap(a + d * f)
-}
-
-private func hsvOf(_ c: RGBA) -> (Double, Double, Double) {
+private func auroraHSV(_ c: RGBA) -> (Double, Double, Double) {
     let mx = max(c.r, c.g, c.b), mn = min(c.r, c.g, c.b), d = mx - mn
     var h = 0.0
     if d > 0 {

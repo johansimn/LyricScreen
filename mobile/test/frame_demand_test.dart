@@ -252,7 +252,7 @@ void main() {
     // Motion), while the demand sleeps before the first line's lead-in and after the last's tail.
     'DJ Booth': (env) => _mac(const DJBoothStyle(), env,
         (p, shown, t) => _outsideSong((at) => const DJBoothStyle().demand(p, at, env), shown) ? 'the club moves with no line up' : null),
-    'Aurora': (env) => _mac(const AuroraStyle(), env, (p, shown, t) => _auroraQuirk(p, t, env)),
+    'Aurora': (env) => _mac(const AuroraStyle(), env),
     'Ink': (env) => _mac(const InkStyle(), env, (p, shown, t) => _inkQuirk(p, t)),
     'Neon': (env) => _mac(const NeonStyle(), env),
     'Vinyl': (env) => _mac(const VinylStyle(), env),
@@ -473,15 +473,6 @@ String? _outsideSpansQuirk(EffectLayout p, double t) {
   if (p.spans.isEmpty) return null;
   final last = p.spans.map((s) => s.to).reduce(math.max);
   return t < p.spans.first.from + _step || t > last ? 'the scene twinkles outside the lines' : null;
-}
-
-/// The Mac's Effects demand drops the ambient 120 fps floor under Reduce Motion, leaving the
-/// spans, but word light keeps changing after a word's span: Aurora's lyric energy decays for
-/// 6 × 0.72 s after each word (it drives the curtains and waves).
-String? _auroraQuirk(EffectLayout p, double t, MacEnv env) {
-  if (!env.reduceMotion) return null;
-  final words = [for (final l in p.lines) ...l.words];
-  return _inAny([for (final w in words) (w.start, w.start + 0.72 * 6)], t) ? 'Reduce Motion: lyric energy decays past the word spans' : null;
 }
 
 /// Rain's letter and band glows (`exp(-age / 0.55)` up to 2.5 s after a letter, and
