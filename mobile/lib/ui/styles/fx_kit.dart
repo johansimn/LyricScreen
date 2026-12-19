@@ -219,10 +219,14 @@ class EffectLayout {
 
 abstract final class EffectTiming {
   /// Demand from spans; [ambient] keeps a floor rate while lyrics are around (visualizer effects).
-  static FrameDemand demand(EffectLayout p, double t, {double? ambient, required bool reduceMotion}) {
+  static FrameDemand demand(EffectLayout p, double t, {double? ambient, required bool reduceMotion}) =>
+      spansDemand(p.spans, t, ambient: ambient, reduceMotion: reduceMotion);
+
+  /// [demand] over a sorted span list (Departures builds its spans without an EffectLayout).
+  static FrameDemand spansDemand(List<EffectSpan> spans, double t, {double? ambient, required bool reduceMotion}) {
     var fps = 0.0;
     var next = double.infinity;
-    for (final s in p.spans) {
+    for (final s in spans) {
       if (s.from > t) {
         next = math.min(next, s.from);
         break;

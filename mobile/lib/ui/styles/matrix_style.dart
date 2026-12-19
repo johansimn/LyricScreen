@@ -6,6 +6,8 @@ import '../../core/album_colors.dart';
 import '../../core/models.dart';
 import '../color_utils.dart';
 import 'effect_stage.dart';
+import 'fx_kit.dart' show EffectSpan, EffectTiming;
+import 'mac_kit.dart' show FrameDemand, MacShownFrame, macDemandDue;
 
 /// Four fixed airport rows share a split-flap board with the current lyric.
 class MatrixStage extends StatefulWidget {
@@ -17,8 +19,25 @@ class MatrixStage extends StatefulWidget {
   State<MatrixStage> createState() => _MatrixStageState();
 }
 
+/// The stage's picture and frame demand at song time t, for tests.
+@visibleForTesting
+({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugMatrixFrames(EffectStageArgs args) {
+  final board = _MatrixBoard.build(
+    lyrics: args.lyrics,
+    canvas: args.canvas,
+    textScale: args.settings.textScale,
+    preview: args.preview,
+    reduceMotion: args.settings.reduceMotion,
+  );
+  return (
+    paint: (canvas, size, t) => _MatrixPainter(args.atTime(t), board, MacShownFrame()).paint(canvas, size),
+    demand: board.demand,
+  );
+}
+
 class _MatrixStageState extends State<MatrixStage> {
   _MatrixBoard? _board;
+  final _shown = MacShownFrame();
 
   @override
   Widget build(BuildContext context) {
@@ -43,21 +62,23 @@ class _MatrixStageState extends State<MatrixStage> {
       width: args.canvas.width,
       height: args.canvas.height,
       child: RepaintBoundary(
-        child: CustomPaint(painter: _MatrixPainter(args, board)),
+        child: CustomPaint(painter: _MatrixPainter(args, board, _shown)),
       ),
     );
   }
 }
 
 class _MatrixPainter extends CustomPainter {
-  _MatrixPainter(this.args, this.board);
+  _MatrixPainter(this.args, this.board, this.shown);
 
   final EffectStageArgs args;
   final _MatrixBoard board;
+  final MacShownFrame shown;
 
   @override
   void paint(Canvas canvas, Size size) {
     final t = args.time;
+    shown.t = t;
     final pal = _MatrixPalette(args.colors, args.albumBackground);
     final rich = !args.preview && !args.settings.reduceMotion;
 
@@ -111,8 +132,8 @@ class _MatrixPainter extends CustomPainter {
       }
     }
 
-    _drawFlaps(canvas, pal, lit, hot, flips, t, detail);
-    _drawGlass(canvas, pal, t, rich);
+    _drawFlaps(canvas, pal, lit, hot, flips, detail);
+    _drawGlass(canvas, pal, rich);
     canvas.restore();
   }
 
@@ -443,7 +464,7 @@ class _MatrixPainter extends CustomPainter {
   }
 
   void _drawFlaps(Canvas canvas, _MatrixPalette pal, Path lit, Path hot,
-      List<_FlipCell> flips, double t, double detail) {
+      List<_FlipCell> flips, double detail) {
     final pitch = board.pitch;
     if (lit.getBounds().isEmpty == false) {
       // Ambient light spilling around the board.
@@ -509,26 +530,6 @@ class _MatrixPainter extends CustomPainter {
         Paint()
           ..color = pal.led.withValues(alpha: 0.21 * detail)
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, pitch * 3.0),
-      );
-      canvas.restore();
-
-      // A slow specular glint sweeps across the lit letters, like light moving over glass.
-      canvas.save();
-      canvas.clipPath(lit);
-      final sweep = ((math.sin(t * 0.55) + 1) * 0.5) * (board.window.width * 1.5) - board.window.width * 0.25;
-      final glintRect = Rect.fromLTWH(board.window.left + sweep, board.window.top, board.window.width * 0.18, board.window.height);
-      canvas.drawRect(
-        glintRect,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [
-              Colors.white.withValues(alpha: 0),
-              Colors.white.withValues(alpha: 0.15 * detail),
-              Colors.white.withValues(alpha: 0),
-            ],
-          ).createShader(glintRect),
       );
       canvas.restore();
     }
@@ -611,7 +612,7 @@ class _MatrixPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _drawGlass(Canvas canvas, _MatrixPalette pal, double t, bool rich) {
+  void _drawGlass(Canvas canvas, _MatrixPalette pal, bool rich) {
     final window = board.window;
     final pitch = board.pitch;
     final winRRect = RRect.fromRectAndRadius(window, Radius.circular(math.max(1, pitch * 0.45)));
@@ -651,31 +652,7 @@ class _MatrixPainter extends CustomPainter {
         ).createShader(window),
     );
 
-    // A moving soft reflection bar adds life to the glass.
     if (rich) {
-      final sweep = ((math.sin(t * 0.25) + 1) * 0.5) * (window.width * 1.4) - window.width * 0.2;
-      final x0 = window.left + sweep;
-      final band = Path()
-        ..moveTo(x0, window.top)
-        ..lineTo(x0 + window.width * 0.11, window.top)
-        ..lineTo(x0 - window.width * 0.04, window.bottom)
-        ..lineTo(x0 - window.width * 0.15, window.bottom)
-        ..close();
-      final bandRect = Rect.fromLTWH(x0 - window.width * 0.15, window.top, window.width * 0.26, window.height);
-      canvas.drawPath(
-        band,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [
-              Colors.white.withValues(alpha: 0),
-              pal.glass.withValues(alpha: 0.055),
-              Colors.white.withValues(alpha: 0),
-            ],
-          ).createShader(bandRect),
-      );
-
       // Fine anti-reflective coating glints.
       final glints = Path();
       for (var i = 0; i < 4; i++) {
@@ -722,15 +699,22 @@ class _MatrixPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _MatrixPainter oldDelegate) =>
-      oldDelegate.args.time != args.time ||
-      oldDelegate.args.lineIndex != args.lineIndex ||
-      !identical(oldDelegate.args.lyrics, args.lyrics) ||
-      oldDelegate.args.canvas != args.canvas ||
-      oldDelegate.args.colors != args.colors ||
-      oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion ||
-      oldDelegate.args.settings.textScale != args.settings.textScale ||
-      oldDelegate.args.preview != args.preview;
+  bool shouldRepaint(covariant _MatrixPainter oldDelegate) {
+    if (!identical(oldDelegate.board, board) ||
+        oldDelegate.args.lineIndex != args.lineIndex ||
+        !identical(oldDelegate.args.lyrics, args.lyrics) ||
+        oldDelegate.args.canvas != args.canvas ||
+        oldDelegate.args.colors != args.colors ||
+        oldDelegate.args.albumBackground != args.albumBackground ||
+        oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion ||
+        oldDelegate.args.settings.textScale != args.settings.textScale ||
+        oldDelegate.args.preview != args.preview) {
+      return true;
+    }
+    // The Mac's frame driver: sleep while the Effects demand over MatrixFX.spans says nothing moves.
+    final last = shown.t;
+    return last == null || macDemandDue(board.demand, args.settings.reduceMotion, last, args.time);
+  }
 }
 
 class _FlipCell {
@@ -869,6 +853,9 @@ class _MatrixPalette {
   late final Color glass;
   late final Color screw;
 }
+
+/// MatrixFX's Scan.out: a line before a gap is scanned off over this long.
+const double _scanOut = 0.3;
 
 class _MatrixBoard {
   _MatrixBoard({
@@ -1104,6 +1091,28 @@ class _MatrixBoard {
     final h = pitch * 0.72;
     return Rect.fromCenter(center: Offset(cx, cy), width: w, height: h);
   }
+
+  /// MatrixFX.spans: each line's refresh scan, every word turning its cards and settling, and the
+  /// scan that clears a line before a gap. Sorted by start, as EffectLayout keeps them.
+  late final List<EffectSpan> spans = () {
+    final lines = lyrics.lines;
+    final out = <EffectSpan>[];
+    for (var i = 0; i < lines.length; i++) {
+      final l = lines[i];
+      final d = scanDuration(lines, i);
+      out.add(EffectSpan(l.start - d - 0.03, l.start + 0.06, 120));
+      for (final w in l.words) {
+        out.add(EffectSpan(w.start - 0.02, math.max(w.end, w.start + 0.1) + 0.8, 120));
+      }
+      if (i + 1 >= lines.length || l.end < lines[i + 1].start - 1e-6) {
+        out.add(EffectSpan(l.end - 0.03, l.end + _scanOut + 0.06, 120));
+      }
+    }
+    return out..sort((a, b) => a.from.compareTo(b.from));
+  }();
+
+  /// EffectsStyle.demand for Departures: its spans, no ambient floor.
+  FrameDemand demand(double t) => EffectTiming.spansDemand(spans, t, reduceMotion: reduceMotion);
 
   static double scanDuration(List<LyricLine> lines, int i) {
     if (i <= 0) return 0.3;
