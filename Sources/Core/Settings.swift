@@ -110,7 +110,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .darts: return "A dart lands on the angled board for each word."
         case .slime: return "A pool of liquid at the center flows into the lyrics and draws them back in."
         case .cereal: return "Letters rise through the milk, float as they’re sung and sink beneath the surface."
-        case .fireworks: return "Rockets climb the night sky and burst into each word as it’s sung."
+        case .fireworks: return "Rockets climb over a night skyline and burst into each word; finished lines fall away as golden willow sparks."
         case .stainedGlass: return "Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters."
         }
     }

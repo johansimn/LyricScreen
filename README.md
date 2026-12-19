@@ -201,7 +201,7 @@ https://github.com/user-attachments/assets/8228aefb-ab84-44c4-ad18-ce36be21a60c
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/real/styles/stained-glass.jpg" alt="Stained Glass style, captured from the LyricScreen app" width="100%"><br><strong>Stained Glass</strong><br><sub>Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters.</sub></td>
-<td width="50%"></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/fireworks.jpg" alt="Fireworks style, rendered by LyricScreen" width="100%"><br><strong>Fireworks</strong> <sub>(Mac only for now)</sub><br><sub>Rockets climb over a night skyline and burst into each word; finished lines fall away as golden willow sparks.</sub></td>
 </tr>
 </table>
 
