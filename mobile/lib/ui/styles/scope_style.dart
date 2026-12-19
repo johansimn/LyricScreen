@@ -20,6 +20,12 @@ class ScopeStyle extends FxStyle {
   String get id => 'scope';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) => [
+        for (final l in lines)
+          EffectSpan(math.min(l.start - 0.5, (l.words.isEmpty ? l.start : l.words.first.start) - sweepIn) - 0.02, l.end + 0.9, 120),
+      ];
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 46, wrap: 0.70, lineSpacing: 2.5);
 
   static const sweepIn = 0.45, sweepOut = 0.35, persistence = 1.1;

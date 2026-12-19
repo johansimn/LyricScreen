@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'effect_stage.dart';
 import 'glyph_fx.dart';
+import 'mac_kit.dart' show FrameAnimating, FrameDemand, FrameIdle, MacShownFrame, macDemandDue;
 
 /// Cereal: individual toasted letters break the milk surface, float through the lyric, and sink
 /// back through a moving meniscus. While a word is sung the karaoke edge frosts each letter with an
@@ -13,13 +14,32 @@ import 'glyph_fx.dart';
 /// Flutter twin of the macOS `CerealStyle` (1.1.27). The bowl, the milk and every cereal piece
 /// (each letter toasted, frosted and its milk shadow) are baked once into images; a frame draws one
 /// plate, a few dozen sprites and a handful of batched paths. Everything is closed-form in song time.
-class CerealStage extends StatelessWidget {
+class CerealStage extends StatefulWidget {
   const CerealStage({super.key, required this.args});
 
   final EffectStageArgs args;
 
   @override
+  State<CerealStage> createState() => _CerealStageState();
+}
+
+/// The stage's picture and frame demand at song time t, for tests.
+@visibleForTesting
+({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugCerealFrames(EffectStageArgs args) {
+  final p = _cerealPrepared(args);
+  final rm = args.settings.reduceMotion;
+  return (
+    paint: (canvas, size, t) => _CerealPainter(p, t, rm, args.preview, MacShownFrame()).paint(canvas, size),
+    demand: (t) => p.demand(t, reduceMotion: rm, lowPower: args.preview),
+  );
+}
+
+class _CerealStageState extends State<CerealStage> {
+  final _shown = MacShownFrame();
+
+  @override
   Widget build(BuildContext context) {
+    final args = widget.args;
     final p = _cerealPrepared(args);
     return SizedBox(
       width: args.canvas.width,
@@ -27,7 +47,7 @@ class CerealStage extends StatelessWidget {
       child: RepaintBoundary(
         child: CustomPaint(
           size: args.canvas,
-          painter: _CerealPainter(p, args.time, args.settings.reduceMotion, args.preview),
+          painter: _CerealPainter(p, args.time, args.settings.reduceMotion, args.preview, _shown),
         ),
       ),
     );
@@ -203,6 +223,18 @@ class _CerealPrepared {
   final _Geometry geo;
   final GlyphFont font;
   final double baseline, W, H, fontSize, unit;
+
+  /// CerealStyle.demand: asleep until half a second before the first line enters and from half a
+  /// second after the last line is done.
+  FrameDemand demand(double t, {required bool reduceMotion, required bool lowPower}) {
+    if (lines.isEmpty) return const FrameIdle(null);
+    final firstEvent = enters.first;
+    final lastEvent = lines.map((l) => l.done).reduce(math.max);
+    if (t < firstEvent - 0.5) return FrameIdle(firstEvent - 0.5);
+    if (t > lastEvent + 0.5) return const FrameIdle(null);
+    if (reduceMotion) return const FrameAnimating(30);
+    return FrameAnimating(lowPower ? 60 : 120);
+  }
 }
 
 const double _lead = 0.62; // a word starts to breach this long before it is sung
@@ -892,19 +924,26 @@ class _Pose {
 }
 
 class _CerealPainter extends CustomPainter {
-  _CerealPainter(this.p, this.t, this.rm, this.lowPower);
+  _CerealPainter(this.p, this.t, this.rm, this.lowPower, this.shown);
 
   final _CerealPrepared p;
   final double t;
   final bool rm, lowPower;
+  final MacShownFrame shown;
 
   _CerealPalette get pal => p.palette;
 
   @override
-  bool shouldRepaint(covariant _CerealPainter old) => old.p != p || old.t != t || old.rm != rm || old.lowPower != lowPower;
+  bool shouldRepaint(covariant _CerealPainter old) {
+    if (old.p != p || old.rm != rm || old.lowPower != lowPower) return true;
+    // The Mac's frame driver: sleep while CerealStyle.demand says nothing moves.
+    final last = shown.t;
+    return last == null || macDemandDue((at) => p.demand(at, reduceMotion: rm, lowPower: lowPower), rm, last, t);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    shown.t = t;
     final plate = p.plate;
     if (plate != null) {
       canvas.drawImageRect(plate, Rect.fromLTWH(0, 0, plate.width.toDouble(), plate.height.toDouble()),

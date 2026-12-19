@@ -463,7 +463,7 @@ class _Stop {
 }
 
 class MapPrepared {
-  MapPrepared(this.city, this.stops, this.total, this.card, this.theta, this.camX, this.camY, this.camZ, this.pulses, this.s, this.hud)
+  MapPrepared(this.city, this.stops, this.total, this.card, this.theta, this.camX, this.camY, this.camZ, this.pulses, this.schedule, this.s, this.hud)
       : starts = [for (final st in stops) st.start];
   final MapCity city;
   final List<_Stop> stops;
@@ -473,6 +473,7 @@ class MapPrepared {
   final double theta;
   final SettledSteps camX, camY, camZ;
   final List<(double, double)> pulses;
+  final PhoneSchedule schedule;
   final double s, hud;
 }
 
@@ -491,10 +492,15 @@ class MapStyle extends MacStyle<MapPrepared> {
 
   static int blocks(int count) => (count / 2.2).round().clamp(1, 4);
 
-  static (Offset, double, bool) legFraming(List<Offset> points, Offset pin, Size callout, double s, double theta, double initialZoom, double minimumZoom, Size fit) {
+  /// [pitch] squashes the rotated frame vertically (Japan Map's tilted camera; 1 for Map).
+  static (Offset, double, bool) legFraming(List<Offset> points, Offset pin, Size callout, double s, double theta, double initialZoom, double minimumZoom, Size fit,
+      {double pitch = 1}) {
     final c = math.cos(theta), sn = math.sin(theta);
-    Offset proj(Offset v) => Offset(v.dx * c - v.dy * sn, v.dx * sn + v.dy * c);
-    Offset unproj(Offset v) => Offset(v.dx * c + v.dy * sn, -v.dx * sn + v.dy * c);
+    Offset proj(Offset v) => Offset(v.dx * c - v.dy * sn, (v.dx * sn + v.dy * c) * pitch);
+    Offset unproj(Offset v) {
+      final y = v.dy / pitch;
+      return Offset(v.dx * c + y * sn, -v.dx * sn + y * c);
+    }
     final end = proj((points.isEmpty ? pin : points.last) - pin);
     final above = !(end.dy < -end.dx.abs() * 0.6);
     var z = initialZoom;
@@ -536,6 +542,7 @@ class MapStyle extends MacStyle<MapPrepared> {
     final stops = <_Stop>[];
     final times = <double>[], xs = <double>[], ys = <double>[], zs = <double>[];
     final pulses = <(double, double)>[];
+    final windows = <(double, double, double)>[];
     for (var li = 0; li < tl.lines.length; li++) {
       final line = tl.lines[li];
       final para = PhoneKit.layout(line.words, 32 * s, FontWeight.w600, lyricMax - 32 * s, 3, minScale: 0.7, leading: 1.16);
@@ -557,6 +564,12 @@ class MapStyle extends MacStyle<MapPrepared> {
       xs.add(cam.dx);
       ys.add(cam.dy);
       zs.add(math.log(z));
+      windows.add((line.words.first.start - 0.95, line.words.first.start + camTime, 60));
+      for (final w in line.words) {
+        windows.add((w.start - 0.02, w.end + 0.5, 60));
+      }
+
+      // A long break: pull back to an overview around where the walk paused.
       final lastEnd = line.words.last.end;
       if (li + 1 < tl.lines.length && next - lastEnd > 6.5) {
         final rest = city.route[b];
@@ -564,12 +577,18 @@ class MapStyle extends MacStyle<MapPrepared> {
         xs.add(rest.dx);
         ys.add(rest.dy);
         zs.add(math.log(z * 0.62));
+        windows.add((lastEnd + 0.98, lastEnd + 1.0 + camTime, 60));
         pulses.add((lastEnd + 0.6, next));
       }
     }
     final start0 = city.route.isEmpty ? Offset.zero : city.route.first;
     final z0 = math.log(zBase * 0.55);
     if (stops.isNotEmpty) pulses.insert(0, (-1e9, stops.first.start));
+    if (!env.reduceMotion) {
+      for (final (a, b) in pulses) {
+        windows.add((math.max(a, -1), b, 30));
+      }
+    }
     return MapPrepared(
       city,
       stops,
@@ -580,10 +599,14 @@ class MapStyle extends MacStyle<MapPrepared> {
       SettledSteps(times: times, values: ys, initial: start0.dy, duration: camTime),
       SettledSteps(times: times, values: zs, initial: z0, duration: camTime),
       pulses,
+      PhoneSchedule(windows),
       s,
       hud,
     );
   }
+
+  @override
+  FrameDemand demand(MapPrepared p, double t, MacEnv env) => p.schedule.demand(t);
 
   static double _walked(MapPrepared p, double t) {
     final li = PhoneKit.lastIndex(p.starts, t);
@@ -611,7 +634,7 @@ class MapStyle extends MacStyle<MapPrepared> {
     ..color = c;
 
   /// CoreGraphics dashing: [phase] is how far into the on/off pattern the path starts.
-  static Path _dashed(Path path, double on, double off, double phase) {
+  static Path dashed(Path path, double on, double off, double phase) {
     final out = Path();
     final period = on + off;
     if (period <= 0) return path;
@@ -743,17 +766,17 @@ class MapStyle extends MacStyle<MapPrepared> {
     canvas.drawPath(city.riverCurrents, riverPaint(PhoneKit.color(0x86C9E5, 0.14 + detail * 0.10), math.max(1.1, pixel)));
     const bs = MapCity.blockSize;
     if (motion) {
-      canvas.drawPath(_dashed(city.riverCurrents, bs * 0.10, bs * 0.30, -t * bs * 0.16), riverPaint(PhoneKit.color(0xB8E4F4, 0.10 + detail * 0.12), math.max(1.0, street * 0.035)));
+      canvas.drawPath(dashed(city.riverCurrents, bs * 0.10, bs * 0.30, -t * bs * 0.16), riverPaint(PhoneKit.color(0xB8E4F4, 0.10 + detail * 0.12), math.max(1.0, street * 0.035)));
     }
     canvas.drawPath(city.riverGlints, _stroke(PhoneKit.color(0xCBEEFF, 0.22 + detail * 0.22), math.max(0.85, street * 0.040), cap: StrokeCap.round));
     if (motion && detail > 0.08) {
-      canvas.drawPath(_dashed(city.riverGlints, bs * 0.045, bs * 0.19, -t * bs * 0.34),
+      canvas.drawPath(dashed(city.riverGlints, bs * 0.045, bs * 0.19, -t * bs * 0.34),
           _stroke(Color.fromRGBO(255, 255, 255, 0.10 + 0.12 * detail), math.max(0.7, street * 0.026), cap: StrokeCap.round));
     }
     canvas.drawPath(city.bridges, _stroke(PhoneKit.color(0x080A0D), street * 1.72));
     canvas.drawPath(city.bridges, _stroke(PhoneKit.color(0x4A5563), street * 1.46));
     canvas.drawPath(city.bridges, _stroke(avenue, street * 1.18));
-    canvas.drawPath(_dashed(city.bridges, street * 0.55, street * 0.95, 0), _stroke(PhoneKit.color(0xA9B7C7, 0.34), math.max(0.85, street * 0.055)));
+    canvas.drawPath(dashed(city.bridges, street * 0.55, street * 0.95, 0), _stroke(PhoneKit.color(0xA9B7C7, 0.34), math.max(0.85, street * 0.055)));
     canvas.restore();
     canvas.drawRect(
         card,
@@ -803,13 +826,13 @@ class MapStyle extends MacStyle<MapPrepared> {
     }
     if (city.route.isNotEmpty) {
       final q = T(city.route.last);
-      if (card.inflate(40 * s).contains(q)) _drawFlag(canvas, q, s, li == p.stops.length - 1);
+      if (card.inflate(40 * s).contains(q)) drawFlag(canvas, q, s, li == p.stops.length - 1);
     }
     if (li >= 1) {
       for (var k = math.max(0, li - 30); k < li; k++) {
         final q = T(p.stops[k].pin);
         if (!card.inflate(20).contains(q)) continue;
-        _drawMarker(canvas, q, s, 0.9);
+        drawMarker(canvas, q, s, 0.9);
       }
     }
     if (li >= 0) {
@@ -822,11 +845,11 @@ class MapStyle extends MacStyle<MapPrepared> {
         canvas.drawOval(Rect.fromCenter(center: q, width: 2 * r, height: r), _stroke(pinInk.alpha(0.7 * (1 - rk)).color, 2 * s));
       }
       final settle = smoothstep(stp.next - 0.3, stp.next, t);
-      if (settle > 0) _drawMarker(canvas, q, s, 0.9 * settle);
+      if (settle > 0) drawMarker(canvas, q, s, 0.9 * settle);
       if (settle < 1) {
         final age = t - (stp.start - 0.42);
         final drop = motion ? Ease.spring(age, response: 0.42, damping: 0.55) : smoothstep(0, 0.3, age);
-        _drawPin(canvas, q, (1 - drop) * 70 * s, 1 - 0.4 * settle, smoothstep(0, 0.12, age) * (1 - settle), s);
+        drawPin(canvas, q, (1 - drop) * 70 * s, 1 - 0.4 * settle, smoothstep(0, 0.12, age) * (1 - settle), s);
       }
     }
     final (pos, _) = city.along(sNow);
@@ -845,7 +868,7 @@ class MapStyle extends MacStyle<MapPrepared> {
         }
       }
     }
-    _drawDot(canvas, dq, heading, breathe, s);
+    drawDot(canvas, dq, heading, breathe, s);
     if (li >= 0) {
       if (li >= 1) _drawCallout(canvas, p.stops[li - 1], p, T, t);
       _drawCallout(canvas, p.stops[li], p, T, t);
@@ -856,17 +879,19 @@ class MapStyle extends MacStyle<MapPrepared> {
     canvas.drawRRect(cardRR.deflate(math.max(1.5 * s, 0.75) / 2), _stroke(const Color.fromRGBO(255, 255, 255, 0.14), math.max(1.5 * s, 0.75)));
   }
 
-  static void _drawMarker(Canvas canvas, Offset q, double s, double alpha) {
+  static void drawMarker(Canvas canvas, Offset q, double s, double alpha) {
     final r = 7 * s;
     canvas.drawCircle(q, r + 2 * s, Paint()..color = Color.fromRGBO(255, 255, 255, alpha));
     canvas.drawCircle(q, r, Paint()..color = pinInk.alpha(alpha).color);
   }
 
-  static void _drawPin(Canvas canvas, Offset q, double lift, double scale, double alpha, double s) {
+  static void drawPin(Canvas canvas, Offset q, double lift, double scale, double alpha, double s) {
     if (alpha <= 0.01) return;
-    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, alpha.clamp(0.0, 1.0)));
+    // `g.opacity` fades each drawing on its own (CoreGraphics alpha), not the pin as one layer.
+    final a = alpha.clamp(0.0, 1.0);
+    canvas.save();
     final sh = 11 * s * (1 - math.min(lift / (90 * s), 0.6));
-    canvas.drawOval(Rect.fromCenter(center: q, width: 2 * sh, height: sh * 0.64), Paint()..color = const Color.fromRGBO(0, 0, 0, 0.35));
+    canvas.drawOval(Rect.fromCenter(center: q, width: 2 * sh, height: sh * 0.64), Paint()..color = Color.fromRGBO(0, 0, 0, 0.35 * a));
     canvas.translate(q.dx, q.dy - lift);
     canvas.scale(scale);
     final r = 13 * s, cy = -31 * s;
@@ -875,13 +900,17 @@ class MapStyle extends MacStyle<MapPrepared> {
       ..lineTo(-r * 0.62, cy + r * 0.62)
       ..arcTo(Rect.fromCircle(center: Offset(0, cy), radius: r), 135 * math.pi / 180, 270 * math.pi / 180, false)
       ..close();
-    canvas.drawPath(pin, Paint()..shader = ui.Gradient.linear(Offset(0, cy - r), Offset.zero, [PhoneKit.color(0xFF8A7A), pinInk.color]));
-    canvas.drawPath(pin, _stroke(const Color.fromRGBO(255, 255, 255, 0.9), 1.6 * s));
-    canvas.drawCircle(Offset(0, cy), r * 0.38, Paint()..color = const Color(0xFFFFFFFF));
+    canvas.drawPath(
+        pin,
+        Paint()
+          ..color = Color.fromRGBO(0, 0, 0, a)
+          ..shader = ui.Gradient.linear(Offset(0, cy - r), Offset.zero, [PhoneKit.color(0xFF8A7A), pinInk.color]));
+    canvas.drawPath(pin, _stroke(Color.fromRGBO(255, 255, 255, 0.9 * a), 1.6 * s));
+    canvas.drawCircle(Offset(0, cy), r * 0.38, Paint()..color = Color.fromRGBO(255, 255, 255, a));
     canvas.restore();
   }
 
-  static void _drawFlag(Canvas canvas, Offset q, double s, bool lit) {
+  static void drawFlag(Canvas canvas, Offset q, double s, bool lit) {
     final a = lit ? 1.0 : 0.6;
     canvas.drawOval(Rect.fromCenter(center: q, width: 18 * s, height: 6 * s), Paint()..color = Color.fromRGBO(0, 0, 0, 0.35 * a));
     canvas.drawLine(q, Offset(q.dx, q.dy - 34 * s), _stroke(Color.fromRGBO(255, 255, 255, a), 2.4 * s, cap: StrokeCap.round));
@@ -893,7 +922,7 @@ class MapStyle extends MacStyle<MapPrepared> {
     canvas.drawPath(flag, Paint()..color = route.alpha(a).color);
   }
 
-  static void _drawDot(Canvas canvas, Offset q, double heading, double breathe, double s) {
+  static void drawDot(Canvas canvas, Offset q, double heading, double breathe, double s) {
     final r = 46 * s;
     const half = 0.48;
     final cone = Path()

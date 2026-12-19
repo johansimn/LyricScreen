@@ -34,6 +34,7 @@ class MacEnv {
     required this.reduceMotion,
     required this.lowPower,
     required this.seed,
+    this.topInset = 0,
   });
 
   final Size canvas;
@@ -49,6 +50,9 @@ class MacEnv {
   /// Gallery tiles: the lighter paths (the Mac's lowPower).
   final bool lowPower;
   final int seed;
+
+  /// The full-screen safe area's top inset (a notch or status bar), as the Mac's `topInset`.
+  final double topInset;
 
   double get W => canvas.width;
   double get H => canvas.height;
@@ -68,11 +72,12 @@ class MacEnv {
         lowPower: a.preview,
         // The demo song's ID is "style-preview" on the Mac, so layouts match it exactly.
         seed: identical(a.lyrics, StyleSample.lyrics) ? macStableHash('style-preview') : fxSongSeed(a.lyrics),
+        topInset: a.fullScreen ? a.topInset : 0,
       );
 
   /// Everything prepare() may depend on.
   String get key =>
-      '${canvas.width.toStringAsFixed(1)}x${canvas.height.toStringAsFixed(1)}|${font.name}|${sizeScale.toStringAsFixed(3)}|$fullScreen|$reduceMotion|$lowPower|$seed|'
+      '${canvas.width.toStringAsFixed(1)}x${canvas.height.toStringAsFixed(1)}|${font.name}|${sizeScale.toStringAsFixed(3)}|$fullScreen|$reduceMotion|$lowPower|$seed|${topInset.toStringAsFixed(1)}|'
       '${colors.text.color.toARGB32()}|${colors.highlight.color.toARGB32()}|${colors.secondary.color.toARGB32()}|'
       '${album?.surface.color.toARGB32()}|${album?.light.color.toARGB32()}|${album?.shadow.color.toARGB32()}';
 }
@@ -468,6 +473,44 @@ Shader macRadial(Offset c, double startR, double endR, List<Color> colors, [List
   return ui.Gradient.radial(c, math.max(endR, 0.001), colors, [for (final x in base) s0 + (1 - s0) * x]);
 }
 
+/// `Path(roundedRect:cornerRadius:style: .continuous)`: Apple's smooth corners, with the control
+/// points SwiftUI produces. A corner runs 1.52866 r along each side in three cubics; on a side too
+/// short for that the outer cubics tighten toward a circular corner, and below 2 r the radius
+/// shrinks to half the side, exactly as SwiftUI does.
+Path macContinuousRect(Rect rect, double radius) {
+  final w = rect.width, h = rect.height;
+  final r = math.max(0.0, math.min(radius, math.min(w, h) / 2));
+  if (r <= 0) return Path()..addRect(rect);
+  const ext = 1.52866495, d = 0.0749114, e = 0.631494, f = 0.16906001, g = 0.372824;
+  double tight(double half) => ((math.min(ext * r, half) - r) / ((ext - 1) * r)).clamp(0.0, 1.0);
+  final tx = tight(w / 2), ty = tight(h / 2);
+  // Per side: how far the corner reaches, and its two outer control points.
+  final x = (r + tx * (ext - 1) * r, (0.96 + 0.12849001 * tx) * r, (0.82 + 0.04840701 * tx) * r);
+  final y = (r + ty * (ext - 1) * r, (0.96 + 0.12849001 * ty) * r, (0.82 + 0.04840701 * ty) * r);
+  final path = Path();
+  var first = true;
+  void corner(Offset c, Offset inward, Offset outward, (double, double, double) sideIn, (double, double, double) sideOut) {
+    Offset pt(double a, double b) => c + inward * a + outward * b;
+    final start = pt(sideIn.$1, 0);
+    if (first) {
+      path.moveTo(start.dx, start.dy);
+      first = false;
+    } else {
+      path.lineTo(start.dx, start.dy);
+    }
+    void cubic(Offset p1, Offset p2, Offset p3) => path.cubicTo(p1.dx, p1.dy, p2.dx, p2.dy, p3.dx, p3.dy);
+    cubic(pt(sideIn.$2, 0), pt(sideIn.$3, 0), pt(e * r, d * r));
+    cubic(pt(g * r, f * r), pt(f * r, g * r), pt(d * r, e * r));
+    cubic(pt(0, sideOut.$3), pt(0, sideOut.$2), pt(0, sideOut.$1));
+  }
+
+  corner(rect.bottomRight, const Offset(0, -1), const Offset(-1, 0), y, x);
+  corner(rect.bottomLeft, const Offset(1, 0), const Offset(0, -1), x, y);
+  corner(rect.topLeft, const Offset(0, 1), const Offset(1, 0), y, x);
+  corner(rect.topRight, const Offset(-1, 0), const Offset(0, 1), x, y);
+  return path..close();
+}
+
 Path macCircle(Offset c, double r) => Path()..addOval(Rect.fromCircle(center: c, radius: r));
 
 Paint macFill(Color c) => Paint()..color = c;
@@ -486,12 +529,60 @@ Paint macGlow(Color c, double radius) => Paint()
 
 // MARK: - The stage
 
+/// `FrameDemand`: how often the stage must redraw at song time t.
+sealed class FrameDemand {
+  const FrameDemand();
+}
+
+/// Nothing moves until song time [until] (null: nothing moves again).
+final class FrameIdle extends FrameDemand {
+  const FrameIdle(this.until);
+  final double? until;
+}
+
+/// Something moves; [fps] is the lowest rate at which it still looks smooth.
+final class FrameAnimating extends FrameDemand {
+  const FrameAnimating(this.fps);
+  final double fps;
+}
+
 /// A ported style: `prepare` once per song and environment, `paint` per frame.
 abstract class MacStyle<P> {
   const MacStyle();
   String get id;
   P prepare(MacTimeline tl, MacEnv env);
   void paint(Canvas canvas, Size size, P p, double t, MacEnv env);
+
+  /// What the frame driver needs at t (`LyricStyle.demand`). Default: always animating at 60.
+  FrameDemand demand(P p, double t, MacEnv env) => const FrameAnimating(60);
+}
+
+/// The Mac's frame driver (`StageClock`): it sleeps while a style is idle, and with Reduce Motion
+/// on it draws an animating style at the style's own rate, at most 60 fps; otherwise every
+/// display frame. [last] is the song time of the frame on screen.
+bool macFrameDue<P>(MacStyle<P> style, P p, MacEnv env, double last, double t) =>
+    macDemandDue((at) => style.demand(p, at, env), env.reduceMotion, last, t);
+
+/// [macFrameDue] for a stage that is not a [MacStyle]: [demand] is its port of the Mac style's
+/// `demand(_:at:env:)`, asked at [last], the song time of the frame on screen.
+bool macDemandDue(FrameDemand Function(double t) demand, bool reduceMotion, double last, double t) {
+  if (t < last) return true; // a seek or a loop
+  if (t == last) return false;
+  switch (demand(last)) {
+    case FrameIdle(:final until):
+      return until != null && t >= until;
+    case FrameAnimating(:final fps):
+      if (!reduceMotion) return true;
+      final rate = math.min(fps, 60.0);
+      // A little slack so a 60 Hz display does not drop a frame to timer jitter.
+      return rate <= 0 || t - last >= 1 / rate - 0.004;
+  }
+}
+
+/// The song time of the frame on screen, shared by a stage's successive painters (kept in the
+/// stage's State, so each stage on screen has its own).
+class MacShownFrame {
+  double? t;
 }
 
 class _Prepared {
@@ -503,11 +594,21 @@ class _Prepared {
 final LinkedHashMap<String, _Prepared> _preparedCache = LinkedHashMap();
 
 /// Draws a [MacStyle] for the stage arguments, keeping its prepared layout across frames.
-class MacStyleStage<P> extends StatelessWidget {
+class MacStyleStage<P> extends StatefulWidget {
   const MacStyleStage({super.key, required this.style, required this.args});
 
   final MacStyle<P> style;
   final EffectStageArgs args;
+
+  @override
+  State<MacStyleStage<P>> createState() => _MacStyleStageState<P>();
+}
+
+class _MacStyleStageState<P> extends State<MacStyleStage<P>> {
+  final _shown = MacShownFrame();
+
+  MacStyle<P> get style => widget.style;
+  EffectStageArgs get args => widget.args;
 
   @override
   Widget build(BuildContext context) {
@@ -519,22 +620,28 @@ class MacStyleStage<P> extends StatelessWidget {
     hit ??= _Prepared(key, style.prepare(MacTimeline.of(lyrics, duration), env));
     _preparedCache[key] = hit;
     if (_preparedCache.length > 90) _preparedCache.remove(_preparedCache.keys.first);
-    return CustomPaint(
-      size: args.canvas,
-      painter: _MacPainter<P>(style, hit.value as P, args.time, env, GlyphSampler.revision),
+    // Its own layer: the stage around it relays out every tick, which would repaint a shared
+    // layer and draw the frames the demand skips.
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: args.canvas,
+        painter: _MacPainter<P>(style, hit.value as P, args.time, env, _shown, GlyphSampler.revision),
+      ),
     );
   }
 }
 
 class _MacPainter<P> extends CustomPainter {
-  _MacPainter(this.style, this.prepared, this.t, this.env, Listenable repaint) : super(repaint: repaint);
+  _MacPainter(this.style, this.prepared, this.t, this.env, this.shown, Listenable repaint) : super(repaint: repaint);
   final MacStyle<P> style;
   final P prepared;
   final double t;
   final MacEnv env;
+  final MacShownFrame shown;
 
   @override
   void paint(Canvas canvas, Size size) {
+    shown.t = t;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     style.paint(canvas, size, prepared, t, env);
@@ -542,7 +649,11 @@ class _MacPainter<P> extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MacPainter<P> old) => old.t != t || !identical(old.prepared, prepared) || old.env.key != env.key;
+  bool shouldRepaint(_MacPainter<P> old) {
+    if (!identical(old.prepared, prepared) || old.env.key != env.key || !identical(old.style, style)) return true;
+    final last = shown.t;
+    return last == null || macFrameDue(style, prepared, env, last, t);
+  }
 }
 
 // MARK: - Glyph samples

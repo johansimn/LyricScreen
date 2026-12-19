@@ -28,6 +28,16 @@ class StardustStyle extends FxStyle {
   String get id => 'stardust';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) {
+    final end = lines.isEmpty ? 0.0 : lines.last.end;
+    return [
+      for (final l in lines) EffectSpan(l.start - enter - 0.02, l.end + 2.0, 120),
+      // The dust field keeps breathing between lines, at a lower rate.
+      if (end > 0) EffectSpan(0, end + 2, 60),
+    ];
+  }
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 74, wrap: 0.76, lineSpacing: 1.24, weight: FontWeight.w800);
 
   static const dotPitch = 0.044;

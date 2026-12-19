@@ -18,6 +18,12 @@ class RainStyle extends FxStyle {
   String get id => 'rain';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) => EffectTiming.standard(lines, enter: enter, wordAfter: 1.6, exit: exit);
+
+  @override
+  double? get ambient => 120;
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 54, wrap: 0.74, lineSpacing: 1.5);
 
   static const enter = 0.5, exit = 0.8;

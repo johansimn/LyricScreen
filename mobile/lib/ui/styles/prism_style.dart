@@ -18,6 +18,15 @@ class PrismStyle extends FxStyle {
   String get id => 'prism';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) => [
+        for (final l in lines) ...[
+          EffectSpan(l.start - enter - 0.02, l.start + 0.05, 120),
+          for (final w in l.words) EffectSpan(w.start - 0.04, math.max(w.end, w.start + 0.1) + coolTo + 0.05, 120),
+          EffectSpan(l.end - enter * 0.5 - 0.02, l.end - enter * 0.5 + exit + 0.02, 120),
+        ],
+      ];
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 56, wrap: 0.76, lineSpacing: 1.45);
 
   static const enter = 0.5, exit = 0.6, coolFrom = 0.25, coolTo = 1.2;

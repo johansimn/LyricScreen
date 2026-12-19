@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/style_catalog.dart';
 import 'effect_stage.dart';
 import 'glyph_fx.dart';
+import 'mac_kit.dart' show FrameAnimating, FrameDemand, FrameIdle, MacShownFrame, macDemandDue;
 
 /// Stained Glass: every word is cut from leaded jewel glass. Shards of ruby, cobalt, amber and
 /// emerald spiral in and slot into the letter shapes, molten lead traces around each piece, then
@@ -18,13 +19,32 @@ import 'glyph_fx.dart';
 /// sweep, brightness, crack and fall timings. A shard is its letter's text clipped to a convex
 /// cell (Flutter has no glyph outlines to intersect), and the lead between shards is the dark
 /// letter showing through the gap between neighbouring cells.
-class StainedGlassStage extends StatelessWidget {
+class StainedGlassStage extends StatefulWidget {
   const StainedGlassStage({super.key, required this.args});
 
   final EffectStageArgs args;
 
   @override
+  State<StainedGlassStage> createState() => _StainedGlassStageState();
+}
+
+/// The stage's picture and frame demand at song time t, for tests.
+@visibleForTesting
+({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugStainedGlassFrames(EffectStageArgs args) {
+  final p = _glassPrepared(args);
+  final rm = args.settings.reduceMotion;
+  return (
+    paint: (canvas, size, t) => _GlassPainter(p, t, rm, args.preview, MacShownFrame()).paint(canvas, size),
+    demand: (t) => p.demand(t, reduceMotion: rm, lowPower: args.preview),
+  );
+}
+
+class _StainedGlassStageState extends State<StainedGlassStage> {
+  final _shown = MacShownFrame();
+
+  @override
   Widget build(BuildContext context) {
+    final args = widget.args;
     final p = _glassPrepared(args);
     return SizedBox(
       width: args.canvas.width,
@@ -32,7 +52,7 @@ class StainedGlassStage extends StatelessWidget {
       child: RepaintBoundary(
         child: CustomPaint(
           size: args.canvas,
-          painter: _GlassPainter(p, args.time, args.settings.reduceMotion, args.preview),
+          painter: _GlassPainter(p, args.time, args.settings.reduceMotion, args.preview, _shown),
         ),
       ),
     );
@@ -238,6 +258,7 @@ class _GlassPrepared {
   const _GlassPrepared({
     required this.lines,
     required this.enters,
+    required this.busy,
     required this.plate,
     required this.plateScale,
     required this.rose,
@@ -255,6 +276,9 @@ class _GlassPrepared {
 
   final List<_GlassLine> lines;
   final List<double> enters;
+
+  /// Building, singing and breaking (from, to), sorted by start: full frame rate on the Mac.
+  final List<(double, double)> busy;
   final ui.Image? plate;
   final double plateScale;
   final Offset rose;
@@ -264,6 +288,26 @@ class _GlassPrepared {
   final GlyphFont font;
   final double baseline, fontSize, unit, width, height;
   final int seed;
+
+  /// StainedGlassStyle.demand: full rate in a busy span, the dust's rate between them (asleep
+  /// with Reduce Motion), asleep before the first line and after the last one is gone.
+  FrameDemand demand(double t, {required bool reduceMotion, required bool lowPower}) {
+    if (lines.isEmpty) return const FrameIdle(null);
+    final first = lines.first, last = lines.last;
+    if (t < first.enter - 0.05) return FrameIdle(first.enter - 0.05);
+    if (t > last.gone + 0.1) return const FrameIdle(null);
+    final fast = reduceMotion ? 30.0 : (lowPower ? 60.0 : 120.0);
+    var next = double.infinity;
+    for (final (from, to) in busy) {
+      if (from > t) {
+        next = math.min(next, from);
+        break;
+      }
+      if (t < to) return FrameAnimating(fast);
+    }
+    if (reduceMotion) return FrameIdle(next.isFinite ? next : null);
+    return FrameAnimating(lowPower ? 20 : 30);
+  }
 }
 
 // Timing (seconds).
@@ -578,9 +622,18 @@ _GlassPrepared _prepareGlass(EffectStageArgs args) {
           mrng.range(0.7, 1.9) * math.max(unit, 0.5), i % 4 == 0),
   ];
 
+  final busy = <(double, double)>[
+    for (final l in lines) ...[
+      (l.enter - 0.05, math.max(l.assembled, l.sweepEnd) + 0.5),
+      for (final w in l.words) (w.start - 0.08, w.end + 0.55),
+      (l.exit - 0.02, l.gone),
+    ],
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+
   return _GlassPrepared(
     lines: lines,
     enters: [for (final l in lines) l.enter],
+    busy: busy,
     plate: plate,
     plateScale: plateScale,
     rose: rose,
@@ -1026,23 +1079,29 @@ ui.Image? _makePlate(double W, double H, double top, Offset rose, double roseR, 
 // MARK: - Painting
 
 class _GlassPainter extends CustomPainter {
-  _GlassPainter(this.p, this.t, this.reduce, this.lowPower);
+  _GlassPainter(this.p, this.t, this.reduce, this.lowPower, this.shown);
 
   final _GlassPrepared p;
   final double t;
   final bool reduce, lowPower;
+  final MacShownFrame shown;
 
   _GlassPalette get pal => p.palette;
   double get fs => p.fontSize;
 
   @override
-  bool shouldRepaint(covariant _GlassPainter old) =>
-      old.p != p || old.t != t || old.reduce != reduce || old.lowPower != lowPower;
+  bool shouldRepaint(covariant _GlassPainter old) {
+    if (old.p != p || old.reduce != reduce || old.lowPower != lowPower) return true;
+    // The Mac's frame driver: sleep while StainedGlassStyle.demand says nothing moves.
+    final last = shown.t;
+    return last == null || macDemandDue((at) => p.demand(at, reduceMotion: reduce, lowPower: lowPower), reduce, last, t);
+  }
 
   static final Paint _add = Paint()..blendMode = BlendMode.plus;
 
   @override
   void paint(Canvas canvas, Size size) {
+    shown.t = t;
     final W = p.width, H = p.height;
     final plate = p.plate;
     if (plate != null) {

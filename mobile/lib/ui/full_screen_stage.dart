@@ -5,11 +5,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/models.dart';
 import '../core/settings.dart';
 import '../core/style_catalog.dart';
 import '../core/window_control.dart';
 import '../state/lyric_controller.dart';
 import 'lyric_stage.dart';
+import 'styles/japan_map_style.dart';
 
 /// Full Screen Lyrics, as on the Mac: the stage fills the display, the controls fade out (with
 /// the pointer) after a moment of stillness, Esc leaves, ← → change the style and Space plays or
@@ -46,6 +48,20 @@ class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProv
   late final Ticker _ticker;
   Duration? _lastTick;
 
+  /// The overview scene's clock: seconds since it started, restarting each time it comes back
+  /// (the Mac's `overviewStart`).
+  double _ambient = 0;
+  double? _overviewStart;
+
+  /// With no timed lyrics (waiting, looking, none, instrumental, plain), a style that draws
+  /// without lyrics plays its overview, as the Mac's Full Screen does.
+  bool get _overview {
+    if (!_style.drawsWithoutLyrics) return false;
+    final c = widget.controller;
+    if (c.lyrics.isInstrumental || c.lyrics.lines.isEmpty) return true;
+    return c.following && c.lyricsState != LyricsState.found;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -60,6 +76,15 @@ class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProv
     if (interval != null && _lastTick != null && elapsed - _lastTick! < interval) return;
     _lastTick = elapsed;
     widget.controller.tick();
+    if (_overview) {
+      final now = elapsed.inMicroseconds / 1e6;
+      _overviewStart ??= now;
+      // Reduce Motion holds the overview's first frame, as the Mac stops its display link.
+      if (!widget.settings.reduceMotion) setState(() => _ambient = now - _overviewStart!);
+    } else {
+      _overviewStart = null;
+      _ambient = 0;
+    }
   }
 
   void _stepStyle(int d) {
@@ -136,8 +161,8 @@ class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProv
                         key: ValueKey('${style.name}|${controller.track.id}'),
                         child: LyricStage(
                           style: style,
-                          lyrics: controller.lyrics,
-                          time: controller.time,
+                          lyrics: _overview ? const Lyrics(lines: []) : controller.lyrics,
+                          time: _overview ? (settings.reduceMotion ? 0 : _ambient % JapanMapStyle.ambientDuration) : controller.time,
                           colors: controller.colors,
                           albumBackground: controller.albumBackground,
                           settings: settings,
@@ -170,6 +195,10 @@ class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProv
   String? _status(LyricController c) {
     if (c.settings.followPlayers && c.canFollowPlayers && !c.following) return 'Play a song in your music player.';
     if (!c.following) return null;
+    if (_style.drawsWithoutLyrics) {
+      if (c.lyrics.isInstrumental) return 'Instrumental track';
+      if (c.lyricsState == LyricsState.idle || c.lyricsState == LyricsState.loading) return 'Looking for lyrics…';
+    }
     return switch (c.lyricsState) {
       LyricsState.notFound => 'No lyrics for this song.',
       LyricsState.unavailable => 'Lyrics are unavailable right now.',
@@ -177,7 +206,7 @@ class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProv
     };
   }
 
-  Widget _statusView(LyricController c, String message, Color ink) => Center(
+  Widget _statusView(LyricController c, String message, Color ink) => _style.drawsWithoutLyrics ? _statusChip(message, ink) : Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -188,6 +217,24 @@ class _FullScreenStageState extends State<FullScreenStage> with SingleTickerProv
           ],
         ),
       );
+
+  /// Over an overview scene the status is a small capsule in the corner, leaving the map in view.
+  Widget _statusChip(String message, Color ink) {
+    final safe = MediaQuery.paddingOf(context);
+    return Align(
+      alignment: Alignment.topLeft,
+      child: Padding(
+        padding: EdgeInsets.only(left: safe.left + 24, top: safe.top + 22),
+        child: DecoratedBox(
+          decoration: const ShapeDecoration(color: Color.fromRGBO(0, 0, 0, 0.65), shape: StadiumBorder()),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            child: Text(message, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: ink)),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _plainLyrics(LyricController c, Color ink) => Center(
         child: ConstrainedBox(

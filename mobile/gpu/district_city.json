@@ -1,0 +1,4 @@
+{
+  "DistrictCityVertex": {"type": "vertex", "file": "gpu/district_city.vert"},
+  "DistrictCityFragment": {"type": "fragment", "file": "gpu/district_city.frag"}
+}

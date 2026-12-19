@@ -30,6 +30,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Japan Map's buildings against a depth buffer, as the Mac draws them (see district_gpu.dart).
+  flutter_gpu:
+    sdk: flutter
   material_ui: ^1.1.0
   path_provider: ^2.1.5
 
@@ -69,6 +72,13 @@ flutter:
   # GPU shading for styles that the Mac draws per pixel (Slime's liquid surface).
   shaders:
     - shaders/slime.frag
+
+  # Japan Map: OpenStreetMap data (ODbL) and GSI Japan elevation for the Osaka walk.
+  # District-data-NOTICE.txt carries the attribution and license terms.
+  assets:
+    - assets/district/District-osaka.json
+    - assets/district/District-data-NOTICE.txt
+    - assets/district/district_city.shaderbundle
 
   # To add assets to your application, add an assets section, like this:
   # assets:

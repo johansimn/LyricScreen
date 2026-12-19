@@ -18,6 +18,12 @@ class HaloStyle extends FxStyle {
   String get id => 'halo';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) => EffectTiming.standard(lines, enter: enter, wordAfter: 0.85, exit: exit);
+
+  @override
+  double? get ambient => 120;
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 54, wrap: 0.66, lineSpacing: 1.68);
 
   static const enter = 0.55, exit = 0.75, spinRate = 0.55;
