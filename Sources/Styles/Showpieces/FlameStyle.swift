@@ -2,16 +2,21 @@ import SwiftUI
 import AppKit
 import CoreText
 
-/// Flame: each lyric line burns above a full-width live fire bed and a roaring wall of side
-/// flames. Large, widely spaced words stay crisp and white-hot in a protected reading corridor,
-/// while layered teardrop tongues, licking side columns, smoke, heat ribbons, streaks of embers
-/// and word-ignition jets fill the whole stage. The 120 bpm beat and every sung word drive the
-/// fire's height and brightness. Nothing crosses the safe gap under the words, so no flame eats
-/// the letters.
+/// Flame: each lyric line hangs in the dark above a real fire. A bed of glowing coals runs along
+/// the bottom; out of it rise turbulent flame sheets coloured like a flame really is (a pale
+/// yellow-white core at the root, orange bodies, deep red tips), their outlines pushed by noise
+/// that travels up the flame, so tongues lick, neck and tear off as flamelets that shrink and die.
+/// Brightness and height flicker on several time scales, smoke rises off the tips, sparks fly up
+/// cooling from yellow to red, and the firelight lights the words from below.
 ///
-/// Pure function of song time. Layout, glyph outlines, colours and every particle are built once
-/// or derived from closed-form hash functions, so there is no per-frame state and every seek
-/// renders the same picture. Blur is limited to one far-fire layer and one text-bloom layer.
+/// The lyrics feed the fire: a sung word heats like metal (white-hot as it is sung, cooling to a
+/// warm glow), its letters lick with small flames, the fire under it flares and throws sparks, and
+/// every new line arrives with a surge. Flames stay below a clear gap under the words and rise
+/// tall only beside them.
+///
+/// Pure function of song time. Layout and glyph outlines are built once; every flame, spark and
+/// puff of smoke is a closed-form function of time and hashes, so every seek renders the same
+/// picture. Blur is limited to the fire's glow and body, the sung words' glow and the veil.
 struct FlameStyle: LyricStyle {
     struct FlameWord: Sendable {
         let word: LyricWord
@@ -44,14 +49,18 @@ struct FlameStyle: LyricStyle {
         let lineHeight: Double
         let wordGap: Double
         let unit: Double
+        let fire: Double           // size of the fire: the room between the words and the bottom
         let seed: UInt64
         let lowPower: Bool
         let reduceMotion: Bool
     }
 
     static let enterLead = 0.44       // line pre-heats before its first word
-    static let exitTail = 1.0         // embers and smoke after a line hands off
-    static let beatBPM = 120.0
+    static let exitTail = 1.0         // the fire dies down after the last line
+    static let igniteLead = 1.0       // the fire catches this long before the first line arrives
+    static let igniteTime = 1.6       // and takes this long to reach full height
+    static let wordLife = 1.8         // a sung word's flare and sparks
+    static let surgeLife = 2.6        // a new line's surge
 
     func prepare(_ tl: LyricsTimeline, env: StyleEnvironment) -> Prepared {
         let W = Double(env.canvas.width), H = Double(env.canvas.height)
@@ -108,114 +117,128 @@ struct FlameStyle: LyricStyle {
         }
 
         let starts = lines.map(\.enter)
+        let top = Double(env.topInset)
+        let room = H - (top + max(H - top, 1) * 0.425 + (ascent + descent) * 0.5 + fontSize * 0.44)
         return Prepared(lines: lines, starts: starts, width: W, height: H, fontSize: fontSize,
                         ascent: ascent, descent: descent, lineHeight: lineHeight, wordGap: wordGap,
-                        unit: unit, seed: env.seed, lowPower: env.lowPower, reduceMotion: env.reduceMotion)
+                        unit: unit, fire: max(fontSize * 0.8, room / 2.6), seed: env.seed, lowPower: env.lowPower,
+                        reduceMotion: env.reduceMotion)
     }
 
     @MainActor
     func view(_ p: Prepared, at t: Double, env: StyleEnvironment) -> some View {
-        Canvas(colorMode: .extendedLinear) { ctx, _ in
-            guard !p.lines.isEmpty else { return }
-            let current = Self.lineOnStage(p, t: t)
-            guard current >= 0 else { return }
-            let line = p.lines[current]
-            let beat = env.dynamics.map { 0.65 * $0.hit + 0.35 * $0.bass } ?? Self.beatPulse(t, anchor: line.start)
-            let motion = env.reduceMotion ? 0.24 : 1.0
-            let detail = env.reduceMotion ? 0.36 : (p.lowPower ? 0.58 : 1.0)
-            let geo = Self.layout(line, p: p, env: env, t: t, isPrevious: false)
-
-            Self.drawBackdrop(p, line: line, geo: geo, t: t, env: env, beat: beat, motion: motion, detail: detail, ctx: &ctx)
-            Self.drawFireWall(p, geo: geo, t: t, env: env, beat: beat, motion: motion, detail: detail, ctx: &ctx)
-            Self.drawForegroundBed(p, geo: geo, t: t, env: env, beat: beat, motion: motion, detail: detail, ctx: &ctx)
-
-            // The previous line lifts away while the next one ignites, so two large lines never
-            // sit on top of one another for long.
-            if current > 0 {
-                let prev = p.lines[current - 1]
-                if t < prev.exit + Self.exitTail {
-                    let pg = Self.layout(prev, p: p, env: env, t: t, isPrevious: true)
-                    Self.drawLine(prev, geo: pg, p: p, t: t, env: env, beat: beat, motion: motion,
-                                  detail: detail, isPrevious: true, ctx: &ctx)
-                }
-            }
-            Self.drawLine(line, geo: geo, p: p, t: t, env: env, beat: beat, motion: motion,
-                          detail: detail, isPrevious: false, ctx: &ctx)
-            Self.drawForegroundSparks(p, geo: geo, t: t, env: env, beat: beat, motion: motion, detail: detail, ctx: &ctx)
-
-            // The window stage lays its white title and family label over the bottom-left of the
-            // preview; keep that corner smoky so the header stays legible over the white-hot fire.
-            if env.surface == .preview && p.width >= 900 {
-                ctx.drawLayer { l in
-                    l.translateBy(x: 0, y: p.height)
-                    l.scaleBy(x: 1, y: 0.36)
-                    let reach = max(620 * max(p.unit, 0.8), p.height * 1.20)
-                    let rect = CGRect(x: 0, y: -reach, width: reach, height: reach)
-                    l.fill(Path(rect), with: .radialGradient(Gradient(stops: [
-                        .init(color: RGBA(0.02, 0.01, 0.01, 0.86).color, location: 0),
-                        .init(color: RGBA(0.02, 0.01, 0.01, 0.70).color, location: 0.42),
-                        .init(color: RGBA(0.02, 0.01, 0.01, 0.30).color, location: 0.74),
-                        .init(color: RGBA(0.02, 0.01, 0.01, 0).color, location: 1),
-                    ]), center: .zero, startRadius: 0, endRadius: reach))
-                }
-            }
+        Canvas { ctx, _ in
+            Self.draw(p, t: t, env: env, ctx: &ctx)
         }
         .frame(width: env.canvas.width, height: env.canvas.height)
     }
 
     func demand(_ p: Prepared, at t: Double, env: StyleEnvironment) -> FrameDemand {
-        guard let first = p.lines.first, let last = p.lines.last else { return .idle(until: nil) }
-        if t < first.enter { return .idle(until: first.enter) }
+        guard let last = p.lines.last else { return .idle(until: nil) }
+        let start = Self.fireStart(p)
+        if t < start { return .idle(until: start) }
         if t > last.exit + Self.exitTail { return .idle(until: nil) }
-        let idx = Self.lineOnStage(p, t: t)
-        guard idx >= 0 else {
-            let next = p.starts.first { $0 > t }
-            return .idle(until: next)
-        }
-        let line = p.lines[idx]
-        let active = line.words.contains { w in
-            t >= w.word.start - 0.20 && t <= w.word.end + 0.35
-        }
-        if active { return .animating(fps: env.lowPower || env.reduceMotion ? 60 : 120) }
-        return .animating(fps: env.lowPower || env.reduceMotion ? 24 : 60)
+        // The fire burns (and changes every frame) all the way through; words and surges ask for more.
+        let slow = env.lowPower || env.reduceMotion
+        return .animating(fps: Self.lively(p, t: t) ? (slow ? 60 : 120) : (slow ? 24 : 60))
     }
 
     // MARK: - Timing
 
+    static func fireStart(_ p: Prepared) -> Double { max(0, (p.lines.first?.enter ?? 0) - igniteLead) }
+
+    /// The line whose words are on stage (it entered and has not yet finished leaving), or -1.
     static func lineOnStage(_ p: Prepared, t: Double) -> Int {
+        let i = lastEntered(p, t: t)
+        guard i >= 0, t <= p.lines[i].exit + exitTail else { return -1 }
+        return i
+    }
+
+    /// The last line that has entered by t, or -1.
+    static func lastEntered(_ p: Prepared, t: Double) -> Int {
         guard !p.lines.isEmpty, t >= p.lines[0].enter else { return -1 }
         var lo = 0, hi = p.lines.count
         while lo < hi {
             let mid = (lo + hi) / 2
             if p.lines[mid].enter <= t { lo = mid + 1 } else { hi = mid }
         }
-        let i = lo - 1
-        guard i >= 0, t <= p.lines[i].exit + Self.exitTail else { return -1 }
-        return i
+        return lo - 1
     }
 
-    /// Smooth 120 bpm pulse, phase-locked to the line start.
-    @inline(__always) static func beatPulse(_ t: Double, anchor: Double) -> Double {
-        let beats = (t - anchor) * (beatBPM / 60.0)
-        let wave = 0.5 + 0.5 * cos(2 * Double.pi * beats)
-        return wave * wave * wave
+    /// Words being sung or flaring, or a line's surge, at t.
+    static func lively(_ p: Prepared, t: Double) -> Bool {
+        let i = lastEntered(p, t: t)
+        guard i >= 0 else { return false }
+        for j in max(0, i - 1)...i {
+            let l = p.lines[j]
+            if let s0 = l.words.first?.word.start, t >= s0 - 0.2, t <= s0 + surgeLife { return true }
+            for w in l.words where t >= w.word.start - 0.2 && t <= max(w.word.end, w.word.start + wordLife) { return true }
+        }
+        return false
     }
 
-    @inline(__always) static func ignitionBurst(word: LyricWord, t: Double) -> Double {
-        let age = t - word.start
-        guard age >= -0.04 else { return 0 }
-        return exp(-max(age, 0) / 0.24) * smoothstep(-0.04, 0.02, age)
+    /// Fire strength: catches before the first line, calms a little in long gaps, dies after the last.
+    static func fireLevel(_ p: Prepared, t: Double) -> (grow: Double, level: Double) {
+        guard let first = p.lines.first, let last = p.lines.last else { return (0, 0) }
+        let start = fireStart(p)
+        let grow = smoothstep(start, max(start + igniteTime, first.enter + 0.4), t) * (1 - smoothstep(last.exit, last.exit + exitTail, t))
+        var level = grow
+        let i = lastEntered(p, t: t)
+        if i >= 0, i + 1 < p.lines.count {
+            let gap = smoothstep(p.lines[i].exit, p.lines[i].exit + 1.5, t) * (1 - smoothstep(p.lines[i + 1].enter - 0.8, p.lines[i + 1].enter, t))
+            level *= 1 - 0.3 * gap
+        }
+        return (grow, level)
     }
 
-    @inline(__always) static func wordHeat(word: LyricWord, t: Double, lineEnd: Double) -> Double {
-        let rise = smoothstep(word.start - 0.22, word.start + 0.06, t)
-        let fall = 1 - smoothstep(max(word.end, word.start + 0.2), lineEnd + 0.8, t)
-        return rise * fall
+    /// Firelight flicker on several time scales (about 0.78...1.02).
+    static func flicker(_ tt: Double, seed: UInt64) -> Double {
+        0.78 + 0.12 * valueNoise(tt * 0.7, seed: seed &+ 11) + 0.07 * valueNoise(tt * 2.3 + 4.1, seed: seed &+ 12)
+            + 0.05 * valueNoise(tt * 6.1 + 9.7, seed: seed &+ 13)
+    }
+
+    struct Flare { let x: Double; let sigma: Double; let a: Double }
+
+    struct Activity {
+        var flares: [Flare] = []
+        var surge = 0.0
+        func flare(at x: Double) -> Double {
+            var s = 0.0
+            for f in flares {
+                let d = (x - f.x) / f.sigma
+                s += f.a * exp(-d * d)
+            }
+            return s
+        }
+    }
+
+    /// Lyric timing drives the fire: each sung word flares it locally, each line opens with a surge.
+    static func activity(_ p: Prepared, t: Double) -> Activity {
+        var a = Activity()
+        let i = lastEntered(p, t: t)
+        guard i >= 0 else { return a }
+        for j in max(0, i - 1)...i {
+            let l = p.lines[j]
+            for w in l.words {
+                let age = t - w.word.start
+                guard age > 0, age < wordLife else { continue }
+                let k = Attack.light(age, tau: 0.05) * exp(-age / 0.55) * smoothstep(wordLife, wordLife * 0.6, age)
+                a.flares.append(Flare(x: p.width / 2 + w.x + w.width / 2, sigma: p.fontSize * 0.9 + w.width * 0.5, a: k))
+            }
+            guard let s0 = l.words.first?.word.start else { continue }
+            let age = t - s0
+            if age > 0, age < surgeLife {
+                let gap = j > 0 ? s0 - p.lines[j - 1].lastWordEnd : 4
+                let strength = 0.6 + 0.4 * smoothstep(0.3, 3, gap)
+                a.surge += strength * Attack.light(age, tau: 0.1) * exp(-age / 0.9) * smoothstep(surgeLife, surgeLife * 0.55, age)
+            }
+        }
+        return a
     }
 
     // MARK: - Stage geometry
 
-    /// The readable text block and the clear gap between it and any flame tip.
+    /// The readable text block of a line, as it moves on and off stage.
     struct SceneLayout {
         let W, H: Double
         let top, fs, unit, halfGlyph, lineHeight: Double
@@ -224,18 +247,19 @@ struct FlameStyle: LyricStyle {
         let enter, exit: Double
         let isPrevious: Bool
         let textLeft, textRight, textTop, textBottom: Double
-        let safeBottom: Double       // no flame tip may rise above this line
-        let floorY: Double
 
         func rowY(_ row: Int) -> Double {
             cy + (Double(row) - Double(rows - 1) / 2) * lineHeight
         }
     }
 
+    static func baseCenterY(_ p: Prepared, env: StyleEnvironment) -> Double {
+        let top = Double(env.topInset)
+        return top + max(p.height - top, 1) * 0.425
+    }
+
     static func layout(_ line: FlameLine, p: Prepared, env: StyleEnvironment, t: Double, isPrevious: Bool) -> SceneLayout {
         let top = Double(env.topInset)
-        let usableH = max(p.height - top, 1)
-        let baseCy = top + usableH * 0.425
         let enter = smoothstep(line.enter, line.enter + 0.44, t)
         let exit: Double
         if isPrevious {
@@ -250,704 +274,653 @@ struct FlameStyle: LyricStyle {
         // Lift the old line well clear of the incoming one; bring the new line in from below.
         let shift = isPrevious ? -Ease.outCubic(exit) * p.lineHeight * 1.05
                              : (1 - enter) * p.lineHeight * 0.26 - exit * p.lineHeight * 0.32
-        let cy = baseCy + shift
+        let cy = baseCenterY(p, env: env) + shift
         let halfGlyph = (p.ascent + p.descent) * 0.5
-        var minX = Double.infinity, maxX = -Double.infinity
-        for w in line.words {
-            minX = min(minX, Double(w.x))
-            maxX = max(maxX, Double(w.x + w.width))
-        }
-        if !minX.isFinite { minX = -p.fontSize; maxX = p.fontSize }
+        let (minX, maxX) = extent(line, p: p)
         let centerX = p.width / 2
         let rowTop = cy - Double(line.rows - 1) / 2 * p.lineHeight
         let rowBottom = cy + Double(line.rows - 1) / 2 * p.lineHeight
         let pad = p.fontSize * 0.16
-        let textLeft = centerX + minX - pad
-        let textRight = centerX + maxX + pad
-        let textTop = rowTop - halfGlyph - p.fontSize * 0.04
-        let textBottom = rowBottom + halfGlyph + p.fontSize * 0.10
-        let floorY = p.height * 0.975
         return SceneLayout(W: p.width, H: p.height, top: top, fs: p.fontSize, unit: p.unit,
                            halfGlyph: halfGlyph, lineHeight: p.lineHeight, centerX: centerX, cy: cy,
                            rows: line.rows, enter: enter, exit: exit, isPrevious: isPrevious,
-                           textLeft: textLeft, textRight: textRight, textTop: textTop, textBottom: textBottom,
-                           safeBottom: textBottom + p.fontSize * 0.34, floorY: floorY)
+                           textLeft: centerX + minX - pad, textRight: centerX + maxX + pad,
+                           textTop: rowTop - halfGlyph - p.fontSize * 0.04,
+                           textBottom: rowBottom + halfGlyph + p.fontSize * 0.10)
     }
 
-    // MARK: - Atmosphere
-
-    static func drawBackdrop(_ p: Prepared, line: FlameLine, geo: SceneLayout, t: Double, env: StyleEnvironment,
-                             beat: Double, motion: Double, detail: Double, ctx: inout GraphicsContext) {
-        let W = p.width, H = p.height, u = p.unit
-        let c = env.colors
-        let hot = RGBA(1.0, 0.95, 0.84).mix(c.text, 0.14)
-        let amber = RGBA(1.0, 0.52, 0.16).mix(c.highlight, 0.34)
-        let ember = RGBA(1.0, 0.23, 0.10).mix(c.highlight, 0.22)
-        let deep = RGBA(0.10, 0.035, 0.02).mix(c.secondary, 0.12)
-        let smoke = RGBA(0.13, 0.085, 0.075).mix(c.secondary, 0.24)
-
-        // Deep, smoky stage that still lets the album wallpaper tint show through at the top.
-        ctx.fill(Path(CGRect(x: 0, y: 0, width: W, height: H)),
-                 with: .linearGradient(Gradient(stops: [
-                    .init(color: RGBA(0.015, 0.012, 0.020, 0.34).color, location: 0),
-                    .init(color: deep.alpha(0.24).color, location: 0.56),
-                    .init(color: deep.alpha(0.48).color, location: 1),
-                 ]), startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: H)))
-
-        // Huge warm furnace glow across the lower stage; the beat pushes it up and out.
-        let furnaceC = CGPoint(x: W * 0.5, y: H * 0.86)
-        let furnaceR = max(W, H) * (0.72 + 0.035 * beat)
-        ctx.fill(Path(CGRect(x: 0, y: 0, width: W, height: H)),
-                 with: .radialGradient(Gradient(stops: [
-                    .init(color: amber.alpha((0.24 + 0.10 * beat) * c.highlight.a).color, location: 0),
-                    .init(color: ember.alpha(0.16 + 0.05 * beat).color, location: 0.30),
-                    .init(color: ember.alpha(0.045).color, location: 0.62),
-                    .init(color: ember.alpha(0).color, location: 1),
-                 ]), center: furnaceC, startRadius: 0, endRadius: furnaceR))
-
-        // A dark elliptical veil behind the lyric block keeps the words clean over the glow and
-        // visually pulls them forward from the fire.
-        let blockCenter = CGPoint(x: (geo.textLeft + geo.textRight) / 2, y: (geo.textTop + geo.textBottom) / 2)
-        let veilW = max(geo.textRight - geo.textLeft + p.fontSize * 2.0, p.fontSize * 4)
-        let veilH = max(geo.textBottom - geo.textTop + p.fontSize * 1.4, p.fontSize * 2.8)
-        let veil = CGRect(x: blockCenter.x - veilW / 2, y: blockCenter.y - veilH / 2, width: veilW, height: veilH)
-        ctx.drawLayer { l in
-            l.addFilter(.blur(radius: max(14, 30 * p.unit)))
-            l.fill(Path(ellipseIn: veil.insetBy(dx: veilW * 0.08, dy: veilH * 0.10)),
-                    with: .color(RGBA(0.025, 0.015, 0.015, 0.44).color))
+    static func extent(_ line: FlameLine, p: Prepared) -> (Double, Double) {
+        var minX = Double.infinity, maxX = -Double.infinity
+        for w in line.words {
+            minX = min(minX, w.x)
+            maxX = max(maxX, w.x + w.width)
         }
+        if !minX.isFinite { minX = -p.fontSize; maxX = p.fontSize }
+        return (minX, maxX)
+    }
 
-        // Slow smoke plumes in the upper corners, made from soft radial gradients (no blur pass).
-        let plumes = p.reduceMotion ? 2 : (p.lowPower ? 3 : 5)
-        for i in 0..<plumes {
-            let a = hashUnit(i, 3, 17, p.seed)
-            let b = hashUnit(i, 4, 18, p.seed)
-            let x = W * (0.04 + 0.92 * a) + sin(t * (0.12 + 0.09 * b) + a * 8) * W * 0.045 * motion
-            let y = geo.top + H * (0.04 + 0.26 * b) - sin(t * 0.17 + b * 5) * H * 0.02 * motion
-            let rx = p.fontSize * (2.3 + 3.0 * a) * (0.75 + 0.25 * motion)
-            let ry = p.fontSize * (1.6 + 2.2 * b)
-            let rect = CGRect(x: x - rx, y: y - ry, width: rx * 2, height: ry * 2)
-            ctx.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [
-                smoke.alpha(0.13 + 0.07 * a).color, smoke.alpha(0.05).color, smoke.alpha(0).color,
-            ]), center: CGPoint(x: x, y: y), startRadius: 0, endRadius: max(rx, ry)))
-        }
+    /// The clear gap under the words that no flame tip crosses, and its span.
+    struct Corridor { var left, right, bottom: Double }
 
-        // Broad heat shimmer ribbons hugging the fire line.
-        let ribbons = p.reduceMotion ? 2 : (p.lowPower ? 3 : 5)
-        for i in 0..<ribbons {
-            let k = Double(i + 1)
-            let baseY = H * (0.62 + 0.072 * k)
-            var band = Path()
-            band.move(to: CGPoint(x: -W * 0.04, y: baseY))
-            let steps = 30
-            for s in 1...steps {
-                let x = -W * 0.04 + W * 1.08 * Double(s) / Double(steps)
-                let phase = Double(s) / Double(steps) * 2 * Double.pi * (1.25 + 0.17 * k)
-                let y = baseY + sin(phase + t * (0.46 + 0.08 * k) + k * 1.5) * H * 0.020 * motion
-                    + sin(phase * 2.2 - t * 0.31 + k * 2.1) * H * 0.008 * motion
-                band.addLine(to: CGPoint(x: x, y: y))
+    static func settledCorridor(_ line: FlameLine, p: Prepared, env: StyleEnvironment) -> Corridor {
+        let (minX, maxX) = extent(line, p: p)
+        let halfGlyph = (p.ascent + p.descent) * 0.5
+        let rowBottom = baseCenterY(p, env: env) + Double(line.rows - 1) / 2 * p.lineHeight
+        let pad = p.fontSize * 0.16
+        return Corridor(left: p.width / 2 + minX - pad, right: p.width / 2 + maxX + pad,
+                        bottom: rowBottom + halfGlyph + p.fontSize * 0.10 + p.fontSize * 0.34)
+    }
+
+    /// The corridor eases from one line's text block to the next one's as the new line arrives.
+    static func corridor(_ p: Prepared, t: Double, env: StyleEnvironment) -> Corridor {
+        let i = max(lastEntered(p, t: t), 0)
+        let cur = settledCorridor(p.lines[i], p: p, env: env)
+        guard i > 0 else { return cur }
+        let prev = settledCorridor(p.lines[i - 1], p: p, env: env)
+        let k = smoothstep(p.lines[i].enter, p.lines[i].enter + 0.7, t)
+        return Corridor(left: prev.left + (cur.left - prev.left) * k, right: prev.right + (cur.right - prev.right) * k,
+                        bottom: prev.bottom + (cur.bottom - prev.bottom) * k)
+    }
+
+    /// The highest a flame tip at x may reach: just under the gap below the words, tall beside them.
+    @inline(__always) static func capY(_ x: Double, _ c: Corridor, p: Prepared, top: Double) -> Double {
+        let fs = p.fontSize
+        let dx = max(c.left - x, x - c.right, 0)
+        let r = smoothstep(fs * 0.35, fs * 2.8, dx)
+        let side = top + (p.height - top) * 0.20
+        return c.bottom + (min(side, c.bottom) - c.bottom) * r
+    }
+
+    // MARK: - Frame
+
+    static func draw(_ p: Prepared, t: Double, env: StyleEnvironment, ctx: inout GraphicsContext) {
+        guard let last = p.lines.last else { return }
+        guard t >= fireStart(p), t <= last.exit + exitTail else { return }
+        let pal = FlamePalette(colors: env.colors, background: env.albumBackground)
+        let rm = env.reduceMotion
+        let tt = rm ? t * 0.3 : t                 // fire time: calm under Reduce Motion
+        let detail = p.lowPower ? 0.6 : 1.0
+        let (grow, level) = fireLevel(p, t: t)
+        let act = activity(p, t: t)
+        let light = level * flicker(tt, seed: p.seed) * (1 + 0.22 * act.surge)
+        let corridor = corridor(p, t: t, env: env)
+        let top = Double(env.topInset)
+
+        let current = lineOnStage(p, t: t)
+        var visible: [(FlameLine, SceneLayout)] = []
+        if current >= 0 {
+            if current > 0 {
+                let prev = p.lines[current - 1]
+                if t < prev.exit + exitTail { visible.append((prev, layout(prev, p: p, env: env, t: t, isPrevious: true))) }
             }
-            let alpha = (0.10 + 0.045 * beat) * (i % 2 == 0 ? 1.0 : 0.72)
-            ctx.stroke(band, with: .linearGradient(Gradient(colors: [
-                .clear, amber.alpha(alpha).color, hot.alpha(alpha * 0.55).color, ember.alpha(alpha * 0.7).color, .clear,
-            ]), startPoint: CGPoint(x: 0, y: baseY), endPoint: CGPoint(x: W, y: baseY)),
-                       style: StrokeStyle(lineWidth: (1.1 + 0.65 * k) * max(u, 0.65), lineCap: .round))
+            let line = p.lines[current]
+            visible.append((line, layout(line, p: p, env: env, t: t, isPrevious: false)))
         }
 
-        // Wide, soft smoke drifts around the bottom corners.
-        for i in 0..<4 {
-            let side: Double = i % 2 == 0 ? 0.08 : 0.92
-            let h = hashUnit(i, 29, 31, p.seed)
-            let x = W * side + sin(t * 0.22 + h * 7) * W * 0.05 * motion
-            let y = H * (0.86 + 0.06 * h)
-            let rx = p.fontSize * (2.8 + 1.6 * h)
-            let ry = p.fontSize * (0.9 + 0.5 * h)
-            let rect = CGRect(x: x - rx, y: y - ry, width: rx * 2, height: ry * 2)
-            ctx.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [
-                smoke.alpha(0.20).color, smoke.alpha(0.07).color, smoke.alpha(0).color,
-            ]), center: CGPoint(x: x, y: y), startRadius: 0, endRadius: max(rx, ry)))
+        drawBackdrop(p, top: top, pal: pal, light: light, ctx: &ctx)
+        drawSmoke(p, corridor: corridor, top: top, tt: tt, pal: pal, level: level, detail: detail, ctx: &ctx)
+        for (line, geo) in visible { drawVeil(line, geo: geo, p: p, pal: pal, ctx: &ctx) }
+        // The window stage lays its white title and family label over the bottom-left of the
+        // preview: the fire burns low there, and that corner is kept smoky.
+        let corner = env.surface == .preview && p.width >= 900 ? max(620 * max(p.unit, 0.8), p.height * 1.20) : 0
+        var flames = mainFlames(p, corridor: corridor, top: top, tt: tt, act: act, grow: grow, light: light,
+                                detail: detail, motion: !rm, corner: corner)
+        if !rm {
+            for (line, geo) in visible { flames += wordFlames(line, geo: geo, p: p, t: t, tt: tt) }
         }
+        drawFire(p, flames: flames, top: top, pal: pal, light: light, tt: tt, ctx: &ctx)
+        drawBed(p, tt: tt, pal: pal, light: light, detail: detail, ctx: &ctx)
+        drawSparks(p, t: t, tt: tt, pal: pal, level: level, act: act, visible: visible, detail: detail, rm: rm, ctx: &ctx)
+        for (line, geo) in visible { drawLine(line, geo: geo, p: p, t: t, pal: pal, light: light, ctx: &ctx) }
+        drawBokeh(p, tt: tt, pal: pal, level: level, rm: rm, ctx: &ctx)
 
-        // Ambient embers drift up across the whole stage, behind the fire wall.
-        drawAmbientEmbers(p, t: t, env: env, beat: beat, motion: motion, detail: detail, front: false, ctx: &ctx)
+        if corner > 0 {
+            ctx.drawLayer { l in
+                l.translateBy(x: 0, y: p.height)
+                l.scaleBy(x: 1, y: 0.36)
+                let reach = corner
+                let rect = CGRect(x: 0, y: -reach, width: reach, height: reach)
+                l.fill(Path(rect), with: .radialGradient(Gradient(stops: [
+                    .init(color: RGBA(0.02, 0.01, 0.01, 0.66).color, location: 0),
+                    .init(color: RGBA(0.02, 0.01, 0.01, 0.52).color, location: 0.42),
+                    .init(color: RGBA(0.02, 0.01, 0.01, 0.22).color, location: 0.74),
+                    .init(color: RGBA(0.02, 0.01, 0.01, 0).color, location: 1),
+                ]), center: .zero, startRadius: 0, endRadius: reach))
+            }
+        }
     }
 
-    static func drawAmbientEmbers(_ p: Prepared, t: Double, env: StyleEnvironment, beat: Double,
-                                  motion: Double, detail: Double, front: Bool, ctx: inout GraphicsContext) {
+    // MARK: - Night, smoke and veil
+
+    static func drawBackdrop(_ p: Prepared, top: Double, pal: FlamePalette, light: Double, ctx: inout GraphicsContext) {
         let W = p.width, H = p.height
-        let c = env.colors
-        let hot = RGBA(1.0, 0.95, 0.84).mix(c.text, 0.14)
-        let amber = RGBA(1.0, 0.54, 0.17).mix(c.highlight, 0.34)
-        let ember = RGBA(1.0, 0.22, 0.10).mix(c.highlight, 0.22)
-        let count = Int((front ? 30.0 : 74.0) * detail)
-        guard count > 0 else { return }
-        var buckets = [Path](repeating: Path(), count: 3)
+        ctx.fill(Path(CGRect(x: 0, y: 0, width: W, height: H)), with: .linearGradient(Gradient(stops: [
+            .init(color: pal.skyTop.alpha(0.62).color, location: 0),
+            .init(color: pal.skyMid.alpha(0.80).color, location: 0.55),
+            .init(color: pal.skyLow.alpha(0.92).color, location: 1),
+        ]), startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: H)))
+        // Firelight in the air, from the fire along the bottom.
+        let rx = W * 0.78, ry = max(H - top, 1) * 0.95
+        var c = ctx
+        c.blendMode = .plusLighter
+        c.translateBy(x: W / 2, y: H + p.fire * 0.5)
+        c.scaleBy(x: 1, y: ry / rx)
+        c.fill(Path(ellipseIn: CGRect(x: -rx, y: -rx, width: rx * 2, height: rx * 2)), with: .radialGradient(Gradient(stops: [
+            .init(color: pal.glow.alpha(min(1, 0.30 * light)).color, location: 0),
+            .init(color: pal.glow.alpha(min(1, 0.15 * light)).color, location: 0.35),
+            .init(color: pal.glow.alpha(min(1, 0.05 * light)).color, location: 0.7),
+            .init(color: pal.glow.alpha(0).color, location: 1),
+        ]), center: .zero, startRadius: 0, endRadius: rx))
+    }
+
+    /// Smoke rising off the flame tips, lit warm from below, cooling grey as it climbs.
+    static func drawSmoke(_ p: Prepared, corridor: Corridor, top: Double, tt: Double, pal: FlamePalette, level: Double,
+                          detail: Double, ctx: inout GraphicsContext) {
+        let W = p.width, H = p.height, fz = p.fire
+        let count = Int((p.reduceMotion ? 10.0 : 20.0) * detail)
+        let wind = windAt(tt, seed: p.seed)
         for i in 0..<count {
-            let salt = front ? 700 : 600
-            let a = hashUnit(i, salt + 1, 11, p.seed)
-            let b = hashUnit(i, salt + 2, 12, p.seed)
-            let c2 = hashUnit(i, salt + 3, 13, p.seed)
-            let period = 3.0 + 4.2 * a
-            let speed = front ? (0.80 + 0.45 * b) : (0.42 + 0.38 * b)
-            let raw = t * speed * (front ? 1 : 0.85 + 0.15 * motion) + c2 * period
-            let age = raw.truncatingRemainder(dividingBy: period)
-            let life = age / period
-            let x0 = W * (front ? (0.02 + 0.96 * b) : (0.02 + 0.96 * a))
-            let x = x0 + sin(t * (0.22 + 0.34 * c2) + a * 19) * W * (front ? 0.055 : 0.035) * motion
-            let y = H * (0.99 - 1.04 * life) + sin(t * 0.42 + c2 * 11) * 8 * p.unit * motion
-            let fade = sin(.pi * clamp01(life)) * (0.42 + 0.46 * c2) * (0.68 + 0.32 * beat)
-            guard fade > 0.015 else { continue }
-            let r = (front ? 0.75 + 2.25 * c2 * c2 : 0.55 + 1.65 * c2 * c2) * max(p.unit, 0.55) * (front ? 1.0 : 0.88)
-            let bucket = min(2, Int(fade * 3))
-            let px = max(-10, min(W + 10, x)), py = max(-10, min(H + 10, y))
-            buckets[bucket].addEllipse(in: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2))
-            if c2 > (front ? 0.62 : 0.70) {
-                let dx = sin(t * (1.1 + a) + c2 * 9) * r * (front ? 1.7 : 1.0)
-                buckets[bucket].addLines([CGPoint(x: px + dx, y: py + r * (front ? 3.4 : 2.6)), CGPoint(x: px, y: py)])
-            }
-        }
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            for (i, path) in buckets.enumerated() where !path.isEmpty {
-                let col = [ember, amber, hot][i]
-                l.fill(path, with: .color(col.alpha((front ? 0.36 : 0.26) + 0.16 * Double(i)).color))
-            }
+            let (a, b, _) = hash3(i, 91, 5, p.seed)
+            let period = 6.0 + 5.0 * a
+            let phase = tt + b * period
+            let cycle = Int(floor(phase / period))
+            let life = (phase - Double(cycle) * period) / period
+            let (xr, sr, kr) = hash3(i, cycle, 92, p.seed)
+            let x0 = W * (-0.05 + 1.1 * xr)
+            let base = H + fz * 0.05
+            let y0 = base - (base - capY(x0, corridor, p: p, top: top)) * (0.55 + 0.3 * kr)
+            let y = y0 - life * (y0 - top + fz) * 0.95
+            let x = x0 + (wind * 2.5 + 0.9 * (valueNoise(life * 1.3 + Double(i) * 2.7, seed: p.seed &+ 93) - 0.5)) * fz * 3 * life
+            let r = fz * (0.8 + 2.6 * life) * (0.8 + 0.4 * sr)
+            let alpha = 0.12 * pow(sin(.pi * life), 1.5) * level
+            guard alpha > 0.003 else { continue }
+            let col = pal.smokeLit.mix(pal.smokeHigh, smoothstep(0, 0.7, life))
+            // Tall soft puffs that overlap into a rising haze.
+            var c = ctx
+            c.translateBy(x: x, y: y)
+            c.scaleBy(x: 0.8, y: 1.3)
+            c.fill(Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)), with: .radialGradient(Gradient(stops: [
+                .init(color: col.alpha(alpha).color, location: 0),
+                .init(color: col.alpha(alpha * 0.6).color, location: 0.45),
+                .init(color: col.alpha(alpha * 0.2).color, location: 0.75),
+                .init(color: col.alpha(0).color, location: 1),
+            ]), center: .zero, startRadius: 0, endRadius: r))
         }
     }
 
-    // MARK: - Fire wall and foreground bed
-
-    /// The highest a flame tip at `x` may reach: tall outside the lyric block, held below the
-    /// protected gap under the words.
-    @inline(__always) static func clearanceHeight(x: Double, geo: SceneLayout, env: StyleEnvironment, p: Prepared, baseY: Double) -> Double {
-        let margin = geo.fs * 0.62
-        let inside = x > geo.textLeft - margin && x < geo.textRight + margin
-        let tipLimit = inside ? geo.safeBottom : geo.top + geo.fs * 0.12
-        return max(0, baseY - tipLimit)
-    }
-
-    static func drawFireWall(_ p: Prepared, geo: SceneLayout, t: Double, env: StyleEnvironment,
-                             beat: Double, motion: Double, detail: Double, ctx: inout GraphicsContext) {
-        let W = p.width, H = p.height, fs = p.fontSize, m = motion
-        let c = env.colors
-        let hot = RGBA(1.0, 0.96, 0.86).mix(c.text, 0.14)
-        let amber = RGBA(1.0, 0.54, 0.17).mix(c.highlight, 0.34)
-        let ember = RGBA(1.0, 0.23, 0.10).mix(c.highlight, 0.22)
-        let rose = RGBA(1.0, 0.31, 0.23).mix(c.secondary, 0.16)
-        let floorY = geo.floorY
-
-        var farOuter = Path(), farMid = Path(), farCore = Path()
-        var nearOuter = Path(), nearMid = Path(), nearCore = Path()
-        var scratch = Path()
-
-        // Main wall: a dense row of flames across the whole canvas. Flames behind the lyric
-        // block are capped below the safe gap; side and corner flames are huge.
-        let wallCount = max(9, Int((W / (fs * 0.52)) * detail))
-        for i in 0..<wallCount {
-            let h1 = hashUnit(i, 11, 1, p.seed)
-            let h2 = hashUnit(i, 12, 2, p.seed)
-            let h3 = hashUnit(i, 13, 3, p.seed)
-            let x = -fs * 0.45 + (W + fs * 0.9) * (Double(i) + 0.5 + (h1 - 0.5) * 0.55) / Double(wallCount)
-            let baseY = floorY + fs * (0.05 + 0.10 * h3)
-            let maxH = clearanceHeight(x: x, geo: geo, env: env, p: p, baseY: baseY)
-            guard maxH > fs * 0.16 else { continue }
-            let beatLift = 0.86 + 0.28 * beat
-            let body = (0.36 + 0.58 * pow(h2, 0.72)) * beatLift
-            let tall = min(maxH, maxH * body + fs * 0.44 * beat * h3)
-            let flick = 1 + m * (0.16 * sin(t * (3.1 + 2.6 * h1) + h2 * 17)
-                + 0.085 * sin(t * (6.4 + 2.0 * h3) + h1 * 11)
-                + 0.045 * cos(t * (10.2 + h2 * 3.0) + h3 * 7))
-            let height = max(fs * 0.36, tall * flick * 1.12)
-            let sway = sin(t * (1.8 + 1.8 * h2) + h3 * 13) * fs * (0.16 + 0.22 * h1) * m
-                + sin(t * 4.4 + h1 * 8) * fs * 0.065 * m + beat * fs * 0.06 * (h3 - 0.5)
-            let width = fs * (0.26 + 0.26 * h1) * (0.88 + 0.24 * beat)
-            addFlame(&farOuter, &farMid, &farCore, base: CGPoint(x: x, y: baseY), width: width,
-                     height: height, sway: sway, seed: h1, hot: false)
-
-            // A smaller licking companion breaks up the rhythm of the wall.
-            let side = (h3 > 0.5 ? 1.0 : -1.0) * width * (0.75 + 0.35 * h2)
-            let sx = x + side
-            let sMax = clearanceHeight(x: sx, geo: geo, env: env, p: p, baseY: baseY)
-            if sMax > fs * 0.22 {
-                let sHeight = min(sMax, height * (0.48 + 0.34 * h2) + fs * 0.1 * beat)
-                let sSway = -sway * 0.52 + sin(t * (2.2 + 1.7 * h3) + h1 * 7) * fs * 0.08 * m
-                addFlame(&farOuter, &farMid, &scratch, base: CGPoint(x: sx, y: baseY + fs * 0.02), width: width * 0.62,
-                         height: sHeight, sway: sSway, seed: h3, hot: false)
-            }
-        }
-
-        // Hero columns at the far left and right of the lyric block: the big framing fire.
-        let margin = fs * 0.62
-        let leftEnd = geo.textLeft - margin
-        let rightStart = geo.textRight + margin
-        let heroBase = floorY + fs * 0.06
-        for side in 0..<2 {
-            let zoneStart = side == 0 ? max(-fs * 0.15, 0) : rightStart
-            let zoneEnd = side == 0 ? leftEnd : min(W + fs * 0.15, W)
-            let zone = zoneEnd - zoneStart
-            guard zone > fs * 0.34 else { continue }
-            let count = p.reduceMotion ? 1 : (zone > fs * 1.2 ? 3 : 2)
-            for k in 0..<count {
-                let h1 = hashUnit(side, 71 + k, 41, p.seed)
-                let h2 = hashUnit(side, 72 + k, 42, p.seed)
-                let h3 = hashUnit(side, 73 + k, 43, p.seed)
-                let frac = (Double(k) + 0.5 + (h1 - 0.5) * 0.35) / Double(count)
-                let x = zoneStart + zone * frac
-                let maxH = clearanceHeight(x: x, geo: geo, env: env, p: p, baseY: heroBase)
-                guard maxH > fs * 0.5 else { continue }
-                let height = maxH * (0.62 + 0.34 * h2) * (0.84 + 0.30 * beat)
-                    * (1 + m * 0.085 * sin(t * (2.0 + 1.3 * h1) + h2 * 14))
-                let sway = sin(t * (1.15 + 0.9 * h2) + h3 * 9 + Double(side)) * fs * (0.26 + 0.20 * h1) * m
-                    + (side == 0 ? -1 : 1) * fs * 0.12 * (1 + 0.3 * beat)
-                let width = fs * (0.34 + 0.20 * h1) * (0.90 + 0.16 * beat)
-                addFlame(&farOuter, &farMid, &farCore, base: CGPoint(x: x, y: heroBase), width: width,
-                         height: height, sway: sway, seed: h1, hot: true)
-            }
-        }
-
-        // Colour depth: a cool blue gas root under the orange body and a hot white seam right at
-        // the floor. This keeps the fire from reading as flat orange and makes the white-hot
-        // flames pop.
-        let blue = RGBA(0.20, 0.50, 1.0).mix(c.highlight, 0.08)
-        let whiteHot = RGBA(1.0, 0.97, 0.90)
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            let rootRect = CGRect(x: 0, y: floorY - fs * 0.28, width: W, height: H - (floorY - fs * 0.28))
-            l.fill(Path(rootRect), with: .linearGradient(Gradient(stops: [
-                .init(color: blue.alpha(0).color, location: 0),
-                .init(color: blue.alpha(0.16 + 0.08 * beat).color, location: 0.40),
-                .init(color: RGBA(0.55, 0.75, 1.0).alpha(0.26 + 0.12 * beat).color, location: 0.72),
-                .init(color: blue.alpha(0.05).color, location: 1),
-            ]), startPoint: CGPoint(x: 0, y: rootRect.minY), endPoint: CGPoint(x: 0, y: rootRect.maxY)))
-            l.addFilter(.blur(radius: max(1.2, fs * 0.06)))
-            var seam = Path()
-            seam.move(to: CGPoint(x: 0, y: floorY + fs * 0.04))
-            seam.addLine(to: CGPoint(x: W, y: floorY + fs * 0.04))
-            l.stroke(seam, with: .color(whiteHot.alpha(0.30 + 0.14 * beat).color),
-                     style: StrokeStyle(lineWidth: max(1.2, fs * 0.055), lineCap: .round))
-        }
-        // A wide red-orange furnace glow behind the whole wall, pumping with the beat.
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.addFilter(.blur(radius: max(8, fs * 0.55)))
-            let furnace = Path(ellipseIn: CGRect(x: -W * 0.10, y: geo.top + (H - geo.top) * 0.34,
-                                                 width: W * 1.20, height: (H - geo.top) * 0.95))
-            l.fill(furnace, with: .radialGradient(Gradient(stops: [
-                .init(color: ember.alpha(0.16 + 0.10 * beat).color, location: 0),
-                .init(color: amber.alpha(0.10 + 0.07 * beat).color, location: 0.55),
-                .init(color: ember.alpha(0).color, location: 1),
-            ]), center: CGPoint(x: W * 0.5, y: H * 0.92), startRadius: 0, endRadius: max(W * 0.62, H * 0.8)))
-        }
-
-        // Far fire: one soft additive layer across the whole wall.
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.addFilter(.blur(radius: max(2.0, fs * (p.lowPower ? 0.13 : 0.19))))
-            l.fill(farOuter, with: .linearGradient(Gradient(stops: [
-                .init(color: ember.alpha(0.48 * (0.8 + 0.3 * beat)).color, location: 0),
-                .init(color: amber.alpha(0.56 * (0.8 + 0.3 * beat)).color, location: 0.42),
-                .init(color: hot.alpha(0.52).color, location: 0.72),
-                .init(color: amber.alpha(0).color, location: 1),
-            ]), startPoint: CGPoint(x: 0, y: H), endPoint: CGPoint(x: 0, y: geo.top - fs * 0.2)))
-        }
-        // Crisp inner tongues and white-hot cores.
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.fill(farMid, with: .linearGradient(Gradient(stops: [
-                .init(color: hot.alpha(0.58 + 0.12 * beat).color, location: 0),
-                .init(color: amber.alpha(0.52 + 0.10 * beat).color, location: 0.48),
-                .init(color: rose.alpha(0.0).color, location: 1),
-            ]), startPoint: CGPoint(x: 0, y: H), endPoint: CGPoint(x: 0, y: geo.top - fs * 0.1)))
-            l.fill(farCore, with: .linearGradient(Gradient(stops: [
-                .init(color: hot.alpha(0.72).color, location: 0),
-                .init(color: amber.alpha(0.46).color, location: 0.55),
-                .init(color: amber.alpha(0).color, location: 1),
-            ]), startPoint: CGPoint(x: 0, y: H), endPoint: CGPoint(x: 0, y: geo.top + fs * 0.5)))
-        }
-
-        // Near fire: a crisp, brighter bed along the bottom edge, kept below the safe gap.
-        let nearCount = max(10, Int((W / (fs * 0.46)) * detail))
-        for i in 0..<nearCount {
-            let h1 = hashUnit(i, 21, 51, p.seed)
-            let h2 = hashUnit(i, 22, 52, p.seed)
-            let h3 = hashUnit(i, 23, 53, p.seed)
-            let x = -fs * 0.2 + (W + fs * 0.4) * (Double(i) + 0.5 + (h1 - 0.5) * 0.5) / Double(nearCount)
-            let baseY = H + fs * (0.12 + 0.10 * h3)
-            let maxH = clearanceHeight(x: x, geo: geo, env: env, p: p, baseY: baseY)
-            guard maxH > fs * 0.22 else { continue }
-            let body = (0.28 + 0.42 * pow(h2, 0.8)) * (0.90 + 0.24 * beat)
-            let flick = 1 + m * (0.14 * sin(t * (3.2 + 2.1 * h1) + h2 * 13) + 0.06 * sin(t * 6.4 + h3 * 9))
-            let height = min(maxH, maxH * body * flick + fs * 0.18 * beat)
-            let sway = sin(t * (1.8 + 1.4 * h2) + h3 * 11) * fs * (0.14 + 0.16 * h1) * m
-                + beat * fs * 0.04 * (h2 - 0.5)
-            let width = fs * (0.16 + 0.15 * h1) * (0.86 + 0.22 * beat)
-            addFlame(&nearOuter, &nearMid, &nearCore, base: CGPoint(x: x, y: baseY), width: width,
-                     height: height, sway: sway, seed: h1, hot: true)
-        }
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.fill(nearOuter, with: .linearGradient(Gradient(stops: [
-                .init(color: ember.alpha(0.42).color, location: 0),
-                .init(color: amber.alpha(0.56).color, location: 0.46),
-                .init(color: amber.alpha(0).color, location: 1),
-            ]), startPoint: CGPoint(x: 0, y: H), endPoint: CGPoint(x: 0, y: geo.top + fs * 0.5)))
-            l.fill(nearMid, with: .linearGradient(Gradient(stops: [
-                .init(color: hot.alpha(0.72).color, location: 0),
-                .init(color: amber.alpha(0.50).color, location: 0.48),
-                .init(color: rose.alpha(0).color, location: 1),
-            ]), startPoint: CGPoint(x: 0, y: H), endPoint: CGPoint(x: 0, y: geo.top + fs * 0.5)))
-            l.fill(nearCore, with: .linearGradient(Gradient(stops: [
-                .init(color: hot.alpha(0.86).color, location: 0),
-                .init(color: amber.alpha(0.44).color, location: 0.55),
-                .init(color: amber.alpha(0).color, location: 1),
-            ]), startPoint: CGPoint(x: 0, y: H), endPoint: CGPoint(x: 0, y: geo.top + fs * 0.8)))
-        }
-        // Bright blue-white roots licking up through the nearest tongues, plus a line of white-hot
-        // sparks right on the fire bed.
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            let rootH = fs * (0.58 + 0.22 * beat)
-            l.fill(Path(CGRect(x: 0, y: H - rootH, width: W, height: rootH)), with: .linearGradient(Gradient(stops: [
-                .init(color: blue.alpha(0).color, location: 0),
-                .init(color: blue.alpha(0.08 + 0.04 * beat).color, location: 0.35),
-                .init(color: blue.alpha(0.22 + 0.08 * beat).color, location: 0.68),
-                .init(color: whiteHot.alpha(0.40 + 0.14 * beat).color, location: 1),
-            ]), startPoint: CGPoint(x: 0, y: H - rootH), endPoint: CGPoint(x: 0, y: H)))
-            var embers = Path()
-            let emberCount = p.reduceMotion ? 12 : Int(56 * detail)
-            for i in 0..<emberCount {
-                let a = hashUnit(i, 311, 7, p.seed)
-                let b = hashUnit(i, 312, 9, p.seed)
-                let c2 = hashUnit(i, 313, 11, p.seed)
-                let rise = (t * (0.28 + 0.45 * a) + c2).truncatingRemainder(dividingBy: 1)
-                let x = W * a + sin(t * 0.8 + c2 * 12) * fs * 0.5
-                let y = H * (1.0 - 0.42 * b) - rise * fs * (0.25 + 0.75 * b)
-                let r = max(0.55, fs * (0.008 + 0.014 * c2) * (0.7 + 0.5 * sin(.pi * rise)))
-                embers.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-            }
-            l.fill(embers, with: .color(whiteHot.alpha(0.50 + 0.20 * beat).color))
-            l.fill(embers, with: .color(amber.alpha(0.30).color))
-        }
-    }
-
-    static func drawForegroundBed(_ p: Prepared, geo: SceneLayout, t: Double, env: StyleEnvironment,
-                                  beat: Double, motion: Double, detail: Double, ctx: inout GraphicsContext) {
-        let W = p.width, H = p.height, fs = p.fontSize, u = p.unit
-        let c = env.colors
-        let amber = RGBA(1.0, 0.55, 0.17).mix(c.highlight, 0.34)
-        let ember = RGBA(1.0, 0.24, 0.10).mix(c.highlight, 0.22)
-        // A low ember horizon glows along the bottom edge, making the fire bed feel grounded.
-        let horizon = CGPoint(x: W / 2, y: H + fs * 0.12)
-        let glowRect = CGRect(x: 0, y: H - fs * 1.08, width: W, height: fs * 1.45)
-        ctx.fill(Path(glowRect), with: .linearGradient(Gradient(stops: [
-            .init(color: ember.alpha(0).color, location: 0),
-            .init(color: ember.alpha(0.20 + 0.08 * beat).color, location: 0.58),
-            .init(color: amber.alpha(0.32 + 0.10 * beat).color, location: 1),
-        ]), startPoint: CGPoint(x: 0, y: glowRect.minY), endPoint: CGPoint(x: 0, y: glowRect.maxY)))
-        // A handful of bright ember sparks sitting right above the bed.
-        let sparks = Int((p.reduceMotion ? 6.0 : (p.lowPower ? 14.0 : 30.0)) * detail)
-        var sparkPath = Path()
-        for i in 0..<sparks {
-            let a = hashUnit(i, 41, 91, p.seed)
-            let b = hashUnit(i, 42, 92, p.seed)
-            let c2 = hashUnit(i, 43, 93, p.seed)
-            let x = W * (0.02 + 0.96 * a) + sin(t * (0.8 + b) + c2 * 8) * fs * 0.18 * motion
-            let lift = (b * 0.8 + 0.05) * fs * (0.8 + 0.4 * beat)
-            let y = H - lift + sin(t * 1.9 + a * 10) * fs * 0.04 * motion
-            let r = fs * (0.012 + 0.022 * c2 * c2)
-            sparkPath.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-        }
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.fill(sparkPath, with: .color(amber.alpha(0.48 + 0.14 * beat).color))
-        }
-        _ = (u, horizon)
-    }
-
-    static func drawForegroundSparks(_ p: Prepared, geo: SceneLayout, t: Double, env: StyleEnvironment,
-                                     beat: Double, motion: Double, detail: Double, ctx: inout GraphicsContext) {
+    /// A soft dark pocket behind a line keeps it readable over the firelit air.
+    static func drawVeil(_ line: FlameLine, geo: SceneLayout, p: Prepared, pal: FlamePalette, ctx: inout GraphicsContext) {
+        let presence = geo.enter * (1 - geo.exit) * (geo.isPrevious ? 0.8 : 1)
+        guard presence > 0.01 else { return }
         let fs = p.fontSize
-        let c = env.colors
-        let hot = RGBA(1.0, 0.95, 0.84).mix(c.text, 0.14)
-        let amber = RGBA(1.0, 0.54, 0.17).mix(c.highlight, 0.34)
-        let count = Int((p.reduceMotion ? 8.0 : (p.lowPower ? 16.0 : 42.0)) * detail)
-        guard count > 0 else { return }
+        let w = max(geo.textRight - geo.textLeft + fs * 1.6, fs * 4)
+        let h = max(geo.textBottom - geo.textTop + fs * 1.1, fs * 2.4)
+        var c = ctx
+        c.addFilter(.blur(radius: max(10, fs * 0.30)))
+        c.drawLayer { l in
+            l.fill(Path(ellipseIn: CGRect(x: geo.centerX - w / 2, y: (geo.textTop + geo.textBottom) / 2 - h / 2, width: w, height: h)),
+                   with: .color(pal.skyTop.alpha(0.42 * presence).color))
+        }
+    }
+
+    // MARK: - Fire
+
+    /// One flame: a root on the coal bed, a nominal height and the heat that sets its brightness.
+    struct Flame {
+        let x, base, halfW, height, heat, sway: Double
+        let limit: Double          // no part of the flame rises above this y
+        let speed, phase: Double
+        let seed: UInt64
+        let layers: Int            // 2: outer and body only (the far row); 3: with a white core
+    }
+
+    @inline(__always) static func windAt(_ tt: Double, seed: UInt64) -> Double {
+        (valueNoise(tt * 0.11 + 3.3, seed: seed &+ 9) - 0.5) * 0.16
+    }
+
+    /// The fire: a far row of tall, dimmer flames and a near row of shorter, brighter ones.
+    static func mainFlames(_ p: Prepared, corridor: Corridor, top: Double, tt: Double, act: Activity, grow: Double,
+                           light: Double, detail: Double, motion: Bool, corner: Double) -> [Flame] {
+        let W = p.width, H = p.height, fs = p.fontSize, fz = p.fire
+        let base = H + fz * 0.05
+        let wind = windAt(tt, seed: p.seed)
+        var out: [Flame] = []
+        let rows: [(spacing: Double, heat: Double, tall: Double, wide: Double, salt: Int, layers: Int)] = [
+            (0.62, 0.55, 2.0, 1.2, 1, 2),
+            (0.40, 1.0, 1.6, 1.0, 2, 3),
+        ]
+        for row in rows {
+            let step = fz * row.spacing / detail
+            let n = Int(ceil((W + fz * 1.2) / step))
+            for i in 0..<n {
+                let (a, b, c) = hash3(i, row.salt, 71, p.seed)
+                let x = -fz * 0.6 + (Double(i) + 0.5 + 0.7 * (a - 0.5)) * step
+                let limit = capY(x, corridor, p: p, top: top)
+                let cap = base - limit
+                guard cap > fs * 0.3 else { continue }
+                let fseed = p.seed &+ UInt64(row.salt * 4099 + i) &* 0x9E3779B9
+                let group = valueNoise(x / (fz * 2.2) + Double(row.salt) * 3.7, seed: p.seed &+ 50)
+                let flick = 0.80 + 0.16 * valueNoise(tt * 0.9 + Double(i) * 1.37, seed: fseed &+ 5)
+                    + 0.10 * valueNoise(tt * 2.9 + Double(i) * 2.11, seed: fseed &+ 6) - 0.04
+                let flare = act.flare(at: x)
+                // Now and then a flame licks up much taller than its neighbours.
+                let lick = pow(valueNoise(tt * 0.6 + Double(i) * 3.1, seed: fseed &+ 7), 3)
+                var h = cap * row.tall * (0.35 + 0.65 * pow(group, 1.5)) * (0.7 + 0.5 * b) * (flick + 0.6 * lick)
+                h *= (motion ? 1 + 0.55 * flare + 0.35 * act.surge : 1) * (0.25 + 0.75 * grow)
+                h = cap * 1.05 * tanh(h / (cap * 1.05))
+                let calm = corner > 0 ? smoothstep(corner * 0.25, corner, x) : 1
+                h *= 0.45 + 0.55 * calm
+                let halfW = (fz * 0.10 + 0.13 * h) * (0.75 + 0.5 * c) * row.wide * (1 + 0.15 * flare)
+                let shimmer = 0.8 + 0.3 * valueNoise(tt * 2.1 + Double(i) * 1.9, seed: fseed &+ 8)
+                let sway = (valueNoise(tt * 0.3 + Double(i) * 0.71, seed: fseed &+ 4) - 0.5) * 0.25 * h + wind * h
+                out.append(Flame(x: x, base: base + fz * 0.04 * b, halfW: halfW, height: h,
+                                 heat: row.heat * light * shimmer * (1 + 0.6 * flare) * (0.25 + 0.75 * calm), sway: sway, limit: limit,
+                                 speed: 2.4 + 0.8 * c, phase: a * 37.1, seed: fseed, layers: row.layers))
+            }
+        }
+        return out
+    }
+
+    /// A sung word catches: small flames lick up off the top of its lit letters, then die down.
+    static func wordFlames(_ line: FlameLine, geo: SceneLayout, p: Prepared, t: Double, tt: Double) -> [Flame] {
+        let presence = geo.enter * (1 - geo.exit)
+        guard presence > 0.05 else { return [] }
+        let fs = p.fontSize
+        var out: [Flame] = []
+        for (wi, w) in line.words.enumerated() {
+            let age = t - w.word.start
+            let dur = max(w.word.end - w.word.start, 0.12)
+            guard age > 0, age < dur + 0.9 else { continue }
+            let k = Attack.light(age, tau: 0.06) * (1 - smoothstep(dur, dur + 0.9, age)) * presence
+            guard k > 0.01 else { continue }
+            let ox = geo.centerX + w.x
+            let edge = ox + w.width * clamp01(age / dur)
+            let oy = geo.rowY(w.row)
+            let n = max(1, Int(w.width / (fs * 0.26)))
+            for j in 0..<n {
+                let (a, b, c) = hash3(line.index * 64 + wi, j, 131, p.seed)
+                let x = ox + w.width * (Double(j) + 0.5 + 0.5 * (a - 0.5)) / Double(n)
+                guard x < edge else { continue }
+                // Flames lick irregularly across the word, hottest just behind the sung edge.
+                let lick = smoothstep(0.25, 0.75, valueNoise(tt * 1.3 + Double(j) * 2.7 + Double(wi) * 5.1, seed: p.seed &+ 133))
+                let near = 0.45 + 0.55 * exp(-max(0, edge - x) / (fs * 1.5))
+                let h = fs * (0.25 + 0.6 * b) * k * lick * near
+                guard h > fs * 0.06 else { continue }
+                out.append(Flame(x: x, base: oy - geo.halfGlyph * 0.25, halfW: fs * (0.07 + 0.04 * c), height: h,
+                                 heat: 0.85 * k, sway: (valueNoise(tt * 0.8 + Double(j), seed: p.seed &+ 132) - 0.5) * 0.3 * h, limit: -1e9,
+                                 speed: 3.0 + 0.8 * c, phase: a * 23.3, seed: p.seed &+ UInt64(line.index * 977 + wi * 31 + j) &* 0x2545F491,
+                                 layers: 3))
+            }
+        }
+        return out
+    }
+
+    /// Positions in each flame's gradient, base (0) to the top of its tallest flamelet (1).
+    static let outerStops: [Double] = [0, 0.25, 0.5, 0.72, 0.9, 1]
+    static let bodyStops: [Double] = [0, 0.25, 0.5, 0.7]
+    static let coreStops: [Double] = [0, 0.12, 0.26, 0.36]
+
+    static func drawFire(_ p: Prepared, flames: [Flame], top: Double, pal: FlamePalette, light: Double, tt: Double,
+                         ctx: inout GraphicsContext) {
+        let fs = p.fontSize, H = p.height
+        let n = p.lowPower ? 14 : 20
+        var shapes: [(Flame, Path, Path, Path)] = []
+        shapes.reserveCapacity(flames.count)
+        var all = Path()
+        for f in flames where f.height > fs * 0.05 && f.heat > 0.005 {
+            let (o, m, c) = flameShape(f, tt: tt, samples: n)
+            shapes.append((f, o, m, c))
+            all.addPath(o)
+        }
+        guard !shapes.isEmpty else { return }
+
+        // Glow: the fire lights the air around it.
+        do {
+            var c = ctx
+            c.blendMode = .plusLighter
+            c.addFilter(.blur(radius: p.fire * 0.40))
+            c.drawLayer { l in
+                l.blendMode = .plusLighter
+                l.fill(all, with: .linearGradient(Gradient(stops: [
+                    .init(color: pal.orange.alpha(min(1, 0.34 * light)).color, location: 0),
+                    .init(color: pal.red.alpha(min(1, 0.20 * light)).color, location: 0.5),
+                    .init(color: pal.red.alpha(0).color, location: 1),
+                ]), startPoint: CGPoint(x: 0, y: H), endPoint: CGPoint(x: 0, y: top + (H - top) * 0.15)))
+            }
+        }
+        // Flame bodies, softened a little: outer sheet, body, white-yellow core.
+        var c = ctx
+        c.blendMode = .plusLighter
+        c.addFilter(.blur(radius: max(1, p.fire * 0.04)))
+        c.drawLayer { l in
+            l.blendMode = .plusLighter
+            for (f, o, m, core) in shapes {
+                let a = CGPoint(x: 0, y: f.base), b = CGPoint(x: 0, y: f.base - f.height * 1.2)
+                l.fill(o, with: .linearGradient(Gradient(stops: stops(outerColors(pal, heat: f.heat), outerStops)), startPoint: a, endPoint: b))
+                l.fill(m, with: .linearGradient(Gradient(stops: stops(bodyColors(pal, heat: f.heat), bodyStops)), startPoint: a, endPoint: b))
+                if f.layers > 2 {
+                    l.fill(core, with: .linearGradient(Gradient(stops: stops(coreColors(pal, heat: f.heat), coreStops)), startPoint: a, endPoint: b))
+                }
+            }
+        }
+    }
+
+    static func stops(_ colors: [RGBA], _ at: [Double]) -> [Gradient.Stop] {
+        zip(colors, at).map { .init(color: $0.color, location: $1) }
+    }
+
+    static func outerColors(_ pal: FlamePalette, heat: Double) -> [RGBA] {
+        let h = heat
+        return [pal.orange.alpha(min(1, 0.42 * h)), pal.orange.mix(pal.red, 0.5).alpha(min(1, 0.42 * h)), pal.red.alpha(min(1, 0.42 * h)),
+                pal.deep.alpha(min(1, 0.38 * h)), pal.deep.alpha(min(1, 0.16 * h)), pal.deep.alpha(0)]
+    }
+
+    static func bodyColors(_ pal: FlamePalette, heat: Double) -> [RGBA] {
+        let h = heat
+        return [pal.yellow.mix(pal.orange, 0.35).alpha(min(1, 0.40 * h)), pal.orange.alpha(min(1, 0.32 * h)),
+                pal.orange.mix(pal.red, 0.4).alpha(min(1, 0.16 * h)), pal.red.alpha(0)]
+    }
+
+    static func coreColors(_ pal: FlamePalette, heat: Double) -> [RGBA] {
+        let h = heat
+        return [pal.core.alpha(min(1, 0.70 * h)), pal.yellow.alpha(min(1, 0.45 * h)), pal.yellow.alpha(min(1, 0.12 * h)), pal.orange.alpha(0)]
+    }
+
+    /// One flame's outlines: its width and centre line are pushed by noise travelling up the flame
+    /// (in s - speed * t), so bulges rise, necks form and the tops tear off as separate flamelets.
+    static func flameShape(_ f: Flame, tt: Double, samples n: Int) -> (Path, Path, Path) {
+        let sMax = 1.2
+        var xs = [Double](repeating: 0, count: n), ys = xs, wo = xs, wm = xs, wc = xs
+        let wander = 0.5 * f.halfW + 0.16 * f.height
+        for j in 0..<n {
+            let s = sMax * Double(j) / Double(n - 1)
+            let q = s * 2.0 - tt * f.speed
+            let m = valueNoise(q + f.phase, seed: f.seed)
+            let m2 = valueNoise(q * 2.2 + f.phase * 1.7 - tt * 0.8, seed: f.seed &+ 1)
+            let d = (s - 0.15) / 0.18
+            let prof = pow(max(0, 1 - s / sMax), 0.7) * (0.85 + 0.4 * exp(-d * d))
+            let y = f.base - s * f.height
+            // Near its limit the flame thins out to nothing, so no tip crosses the gap under the words.
+            let w = f.halfW * (prof * (0.38 + 0.82 * m + 0.22 * m2) - 0.40 * smoothstep(0.35, 1.15, s)
+                - 1.6 * smoothstep(f.limit + 0.22 * f.height, f.limit, y))
+            let lat = wander * pow(s, 1.2) * (1.5 * (valueNoise(s * 1.2 - tt * 1.5 + f.phase * 2.3, seed: f.seed &+ 2) - 0.5)
+                + 0.7 * (valueNoise(s * 3.0 - tt * 3.3 + f.phase * 3.1, seed: f.seed &+ 3) - 0.5))
+            xs[j] = f.x + lat + f.sway * pow(s, 1.5)
+            ys[j] = y
+            wo[j] = w
+            wm[j] = w * 0.62 - f.halfW * 0.20 * smoothstep(0.15, 0.7, s)
+            wc[j] = w * 0.42 - f.halfW * 0.40 * smoothstep(0.0, 0.5, s)
+        }
+        let eps = f.halfW * 0.03
+        return (runs(xs, ys, wo, eps), runs(xs, ys, wm, eps), runs(xs, ys, wc, eps))
+    }
+
+    /// The pieces of a flame where its width is positive, each a smooth closed outline with
+    /// pointed ends where the width runs out.
+    static func runs(_ xs: [Double], _ ys: [Double], _ ws: [Double], _ eps: Double) -> Path {
         var path = Path()
+        let n = ws.count
+        func crossing(_ a: Int, _ b: Int) -> CGPoint {
+            let f = (eps - ws[a]) / (ws[b] - ws[a])
+            return CGPoint(x: xs[a] + (xs[b] - xs[a]) * f, y: ys[a] + (ys[b] - ys[a]) * f)
+        }
+        var j = 0
+        while j < n {
+            guard ws[j] > eps else { j += 1; continue }
+            let s = j
+            while j + 1 < n, ws[j + 1] > eps { j += 1 }
+            let e = j
+            var pts: [CGPoint] = []
+            if s > 0 { pts.append(crossing(s - 1, s)) }
+            for k in s...e { pts.append(CGPoint(x: xs[k] - ws[k], y: ys[k])) }
+            pts.append(e < n - 1 ? crossing(e + 1, e) : CGPoint(x: xs[e], y: ys[e]))
+            for k in stride(from: e, through: s, by: -1) { pts.append(CGPoint(x: xs[k] + ws[k], y: ys[k])) }
+            addSmooth(&path, pts)
+            j = e + 1
+        }
+        return path
+    }
+
+    /// A closed outline through the midpoints of `pts`, rounded at every point.
+    static func addSmooth(_ path: inout Path, _ pts: [CGPoint]) {
+        let n = pts.count
+        guard n >= 3 else { return }
+        func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+        path.move(to: mid(pts[n - 1], pts[0]))
+        for i in 0..<n { path.addQuadCurve(to: mid(pts[i], pts[(i + 1) % n]), control: pts[i]) }
+        path.closeSubpath()
+    }
+
+    // MARK: - Coal bed
+
+    @inline(__always) static func bedTop(_ x: Double, p: Prepared) -> Double {
+        let fz = p.fire
+        return p.height - fz * (0.10 + 0.12 * valueNoise(x / (fz * 0.5), seed: p.seed &+ 60)
+            + 0.05 * valueNoise(x / (fz * 0.17), seed: p.seed &+ 61))
+    }
+
+    /// The fuel: a dark bed of coals hiding the flame roots, lit along its top, with coals that glow.
+    static func drawBed(_ p: Prepared, tt: Double, pal: FlamePalette, light: Double, detail: Double, ctx: inout GraphicsContext) {
+        let W = p.width, H = p.height, fz = p.fire
+        let step = max(2, fz * 0.12)
+        var ridge: [CGPoint] = []
+        var x = -2.0
+        while x < W + step { ridge.append(CGPoint(x: x, y: bedTop(x, p: p))); x += step }
+        var bed = Path()
+        bed.move(to: CGPoint(x: -2, y: H + 2))
+        for pt in ridge { bed.addLine(to: pt) }
+        bed.addLine(to: CGPoint(x: ridge.last.map { Double($0.x) } ?? W, y: H + 2))
+        bed.closeSubpath()
+        ctx.fill(bed, with: .color(pal.char.color))
+        var rim = Path()
+        rim.addLines(ridge)
+        var c = ctx
+        c.blendMode = .plusLighter
+        c.stroke(rim, with: .color(pal.orange.alpha(min(1, 0.40 * light)).color), lineWidth: max(1, fz * 0.03))
+        let count = Int(W / (fz * 0.22) * detail)
         for i in 0..<count {
-            let a = hashUnit(i, 91, 131, p.seed)
-            let b = hashUnit(i, 92, 132, p.seed)
-            let c2 = hashUnit(i, 93, 133, p.seed)
-            let period = 1.8 + 2.4 * a
-            let age = (t * (0.75 + 0.45 * b) + c2 * period).truncatingRemainder(dividingBy: period)
-            let life = age / period
-            // Keep sparks off the letter cores: bias them to the sides and above/below the block.
-            let side = a < 0.5 ? 0.0 : 1.0
-            let x = geo.W * (0.02 + 0.96 * (side == 0 ? c2 : 0.52 + 0.46 * c2))
-                + sin(t * 0.9 + a * 12) * fs * 0.35 * motion
-            let y = geo.H * (0.92 - 1.02 * life) + sin(t * 1.3 + b * 9) * fs * 0.12 * motion
-            let fade = sin(.pi * life) * (0.55 + 0.35 * c2) * (0.75 + 0.25 * beat)
-            guard fade > 0.02 else { continue }
-            let r = fs * (0.012 + 0.022 * c2 * c2) * (0.7 + 0.5 * fade)
-            path.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-            if c2 > 0.68 {
-                path.addLines([CGPoint(x: x - sin(t + a * 7) * r * 1.6, y: y + r * 3.8), CGPoint(x: x, y: y)])
+            let (a, b, k) = hash3(i, 61, 3, p.seed)
+            let cx = (Double(i) + a) * W / Double(max(count, 1))
+            let cy = bedTop(cx, p: p) + fz * (0.03 + 0.10 * b)
+            let r = fz * (0.04 + 0.07 * k)
+            let n = valueNoise(tt * (0.35 + 0.4 * k) + Double(i) * 1.91, seed: p.seed &+ 62)
+            let pulse = 0.35 + 0.65 * n * n
+            let col = pal.red.mix(pal.yellow, 0.7 * pulse)
+            let alpha = min(1, (0.25 + 0.6 * pulse) * light)
+            var q = c
+            q.translateBy(x: cx, y: cy)
+            q.scaleBy(x: 1.6, y: 1)
+            q.fill(Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)), with: .radialGradient(Gradient(stops: [
+                .init(color: col.alpha(alpha).color, location: 0),
+                .init(color: col.alpha(alpha * 0.4).color, location: 0.5),
+                .init(color: col.alpha(0).color, location: 1),
+            ]), center: .zero, startRadius: 0, endRadius: r))
+        }
+    }
+
+    // MARK: - Sparks
+
+    /// Sparks fly up from the fire, drift and curl in the hot air and cool from yellow to red.
+    /// A sung word throws a burst of them from the fire under it.
+    static func drawSparks(_ p: Prepared, t: Double, tt: Double, pal: FlamePalette, level: Double, act: Activity,
+                           visible: [(FlameLine, SceneLayout)], detail: Double, rm: Bool, ctx: inout GraphicsContext) {
+        let W = p.width, H = p.height, fz = p.fire
+        let wind = windAt(tt, seed: p.seed)
+        var buckets = [Path](repeating: Path(), count: 12)     // 3 colours x 2 sizes x 2 brightnesses
+
+        func add(_ i: Int, age: Double, life: Double, x0: Double, y0: Double, v0: Double, vT: Double, vx: Double = 0,
+                 big: Bool, fade: Double) {
+            guard age > 0, age < life else { return }
+            func pos(_ a: Double) -> CGPoint {
+                let tau = 0.35
+                let y = y0 - (vT * a + (v0 - vT) * tau * (1 - exp(-a / tau)))
+                let x = x0 + vx * 0.5 * (1 - exp(-a / 0.5)) + wind * a * fz * 1.6 + fz * 0.9 * (valueNoise(a * 1.1 + Double(i) * 3.3, seed: p.seed &+ 84) - 0.5) * a
+                    + fz * 0.12 * sin(a * (3 + 2.5 * Double(i % 7) / 7) + Double(i))
+                return CGPoint(x: x, y: y)
+            }
+            let head = pos(age), tail = pos(max(0, age - 0.022))
+            let temp = 1 - age / life
+            let alpha = smoothstep(0, 0.06, age) * (1 - smoothstep(life * 0.7, life, age)) * fade
+                * (0.75 + 0.25 * sin(age * 23 + Double(i) * 1.7))
+            guard alpha > 0.04, head.y > -fz, head.y < H + fz else { return }
+            let colour = temp > 0.62 ? 2 : (temp > 0.3 ? 1 : 0)
+            let bucket = colour * 4 + (big ? 2 : 0) + (alpha > 0.5 ? 1 : 0)
+            buckets[bucket].move(to: tail)
+            buckets[bucket].addLine(to: head)
+        }
+
+        let ambient = Int((rm ? 20.0 : 56.0) * detail)
+        for i in 0..<ambient {
+            let (a, b, d) = hash3(i, 81, 7, p.seed)
+            let period = 2.2 + 2.6 * a
+            let phase = tt + b * period
+            let cycle = Int(floor(phase / period))
+            let age = phase - Double(cycle) * period
+            let (xr, vr, lr) = hash3(i, cycle, 83, p.seed)
+            let life = period * (0.35 + 0.4 * lr)
+            add(i, age: age, life: life, x0: W * (-0.02 + 1.04 * xr), y0: H - fz * (0.2 + 0.6 * d),
+                v0: fz * (2.5 + 3 * vr), vT: fz * (0.5 + 0.7 * d), big: lr > 0.8, fade: level)
+        }
+        if !rm {
+            for (line, geo) in visible {
+                let presence = geo.enter * (1 - geo.exit)
+                for (wi, w) in line.words.enumerated() {
+                    let age = t - w.word.start
+                    guard age > 0, age < wordLife else { continue }
+                    let count = Int(10 * detail)
+                    for k in 0..<count {
+                        let (a, b, c) = hash3(line.index * 64 + wi, k, 87, p.seed)
+                        let x0 = geo.centerX + w.x + w.width * (-0.1 + 1.2 * a)
+                        add(1000 + line.index * 97 + wi * 13 + k, age: age - 0.03 * Double(k % 4), life: wordLife * (0.55 + 0.4 * c),
+                            x0: x0, y0: H - fz * (0.5 + 0.9 * b), v0: fz * (5 + 4 * c), vT: fz * (1.2 + 0.8 * b), vx: fz * 2.4 * (a - 0.5),
+                            big: c > 0.7, fade: presence)
+                    }
+                }
             }
         }
-        ctx.drawLayer { l in
-            l.blendMode = .plusLighter
-            l.fill(path, with: .color(hot.alpha(0.42).color))
-            l.fill(path, with: .color(amber.alpha(0.26).color))
+        var c = ctx
+        c.blendMode = .plusLighter
+        let cols = [pal.red, pal.orange, pal.yellow.mix(pal.core, 0.5)]
+        for k in 0..<12 where !buckets[k].isEmpty {
+            let width = (k / 2) % 2 == 1 ? max(1.2, fz * 0.030) : max(0.8, fz * 0.018)
+            c.stroke(buckets[k], with: .color(cols[k / 4].alpha(k % 2 == 1 ? 0.9 : 0.45).color),
+                     style: StrokeStyle(lineWidth: width, lineCap: .round))
         }
     }
 
-    /// Adds one tongue to the far, mid and (optional) core paths. Height is positive; the tip sits
-    /// `height` above the base, with a curl and lateral sway.
-    @inline(__always) static func addFlame(_ outer: inout Path, _ mid: inout Path, _ core: inout Path,
-                                           base: CGPoint, width: Double, height: Double, sway: Double,
-                                           seed: Double, hot: Bool) {
-        let tip = CGPoint(x: base.x + sway, y: base.y - height)
-        addTongue(&outer, base: base, width: width * 1.38, tip: tip, lean: sway * 0.38, curl: width * 0.42)
-        addTongue(&mid, base: CGPoint(x: base.x, y: base.y + width * 0.08), width: width * 0.78,
-                  tip: CGPoint(x: base.x + sway * 0.80, y: base.y - height * 0.86),
-                  lean: sway * 0.22, curl: width * 0.20)
-        addTongue(&core, base: CGPoint(x: base.x, y: base.y + width * 0.16), width: width * 0.42,
-                  tip: CGPoint(x: base.x + sway * 0.58, y: base.y - height * (hot ? 0.66 : 0.56)),
-                  lean: sway * 0.12, curl: width * 0.10)
-        _ = seed
+    /// A few out-of-focus embers drift past close to the viewer, beside the words.
+    static func drawBokeh(_ p: Prepared, tt: Double, pal: FlamePalette, level: Double, rm: Bool, ctx: inout GraphicsContext) {
+        let W = p.width, H = p.height, fz = p.fire
+        let count = rm ? 2 : (p.lowPower ? 3 : 6)
+        var c = ctx
+        c.blendMode = .plusLighter
+        for i in 0..<count {
+            let (a, b, k) = hash3(i, 95, 3, p.seed)
+            let period = 7.0 + 4.0 * a
+            let phase = tt + k * period
+            let cycle = Int(floor(phase / period))
+            let life = (phase - Double(cycle) * period) / period
+            let (xr, _, _) = hash3(i, cycle, 96, p.seed)
+            let side = xr < 0.5 ? 0.02 + 0.40 * xr : 0.78 + 0.40 * (xr - 0.5)
+            let x = W * side + sin(life * 5 + Double(i)) * fz * 0.4
+            let y = H * (1.02 - 0.75 * life)
+            let r = fz * (0.07 + 0.10 * b)
+            let alpha = 0.30 * sin(.pi * life) * level
+            guard alpha > 0.005 else { continue }
+            c.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .radialGradient(Gradient(stops: [
+                .init(color: pal.orange.mix(pal.yellow, 0.4).alpha(alpha).color, location: 0),
+                .init(color: pal.orange.alpha(alpha * 0.7).color, location: 0.6),
+                .init(color: pal.orange.alpha(0).color, location: 1),
+            ]), center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r))
+        }
     }
 
-    // MARK: - Words, fire jets and embers
+    // MARK: - Words
 
-    static func drawLine(_ line: FlameLine, geo: SceneLayout, p: Prepared, t: Double, env: StyleEnvironment,
-                         beat: Double, motion: Double, detail: Double, isPrevious: Bool, ctx: inout GraphicsContext) {
-        let opacity = geo.enter * (1 - geo.exit) * (isPrevious ? 0.72 : 1.0) * (1 - 0.10 * geo.exit)
+    /// Heat of a sung word: white-hot while it is sung, cooling to a warm glow after.
+    @inline(__always) static func wordHeat(_ w: LyricWord, t: Double) -> Double {
+        let on = Attack.light(t - w.start)
+        return on * (0.22 + 0.78 * exp(-max(0, t - w.end) / 0.9))
+    }
+
+    static func drawLine(_ line: FlameLine, geo: SceneLayout, p: Prepared, t: Double, pal: FlamePalette, light: Double,
+                         ctx: inout GraphicsContext) {
+        let opacity = geo.enter * (1 - geo.exit) * (geo.isPrevious ? 0.8 : 1)
         guard opacity > 0.008 else { return }
+        let fs = p.fontSize, halfGlyph = geo.halfGlyph
+        let scale = 1 + 0.02 * geo.enter - 0.02 * geo.exit
+        let feather = fs * 0.12
 
-        let c = env.colors
-        let fs = p.fontSize
-        let hot = RGBA(1.0, 0.97, 0.90).mix(c.text, 0.14)
-        let amber = RGBA(1.0, 0.56, 0.20).mix(c.highlight, 0.35)
-        let ember = RGBA(1.0, 0.23, 0.11).mix(c.highlight, 0.22)
-        let rose = RGBA(1.0, 0.30, 0.22).mix(c.secondary, 0.18)
-        let unlit = c.text.mix(c.secondary, 0.58).alpha(0.34)
-        let halfGlyph = geo.halfGlyph
-        let centerX = geo.centerX
-        let cy = geo.cy
-        let scale = 1.0 + 0.025 * geo.enter - 0.025 * geo.exit
+        struct Placed { let w: FlameWord; let path: Path; let ox: Double; let oy: Double; let on: Double
+            let edge: Double; let heat: Double; let done: Bool }
+        var placed: [Placed] = []
+        for w in line.words {
+            let ox = geo.centerX + w.x, oy = geo.rowY(w.row)
+            let on = Attack.light(t - w.word.start)
+            let prog = clamp01((t - w.word.start) / max(w.word.end - w.word.start, 0.12))
+            let edge = ox + w.width * prog + feather * on
+            placed.append(Placed(w: w, path: w.path.offsetBy(dx: ox, dy: oy), ox: ox, oy: oy, on: on, edge: edge,
+                                 heat: wordHeat(w.word, t: t), done: on > 0 && edge - feather >= ox + w.width + 1))
+        }
 
         var g = ctx
         g.opacity = opacity
-        g.translateBy(x: centerX, y: cy)
-        g.scaleBy(x: scale, y: scale)
-        g.translateBy(x: -centerX, y: -cy)
-
-        let energy = (0.42 + 0.58 * beat) * geo.enter * (1 - geo.exit)
-
-        // A soft warm lining behind the whole row makes the glyph edges glow against the fire.
-        let blockCenter = CGPoint(x: centerX, y: cy)
-        let lineW = max(geo.textRight - geo.textLeft, fs * 2.4)
-        let haloR = max(lineW * 0.62, fs * 3.8)
-        g.fill(Path(ellipseIn: CGRect(x: blockCenter.x - haloR, y: blockCenter.y - haloR * 0.42,
-                                      width: haloR * 2, height: haloR * 0.84)),
-               with: .radialGradient(Gradient(stops: [
-                    .init(color: amber.alpha(0.16 + 0.07 * energy).color, location: 0),
-                    .init(color: ember.alpha(0.055 + 0.03 * energy).color, location: 0.5),
-                    .init(color: ember.alpha(0).color, location: 1),
-               ]), center: blockCenter, startRadius: 0, endRadius: haloR))
-
-        // Word ignition jets and embers: all stay below the lyric block or at its word edges.
-        var jetOuter = Path(), jetMid = Path(), wordEmbers = [Path](repeating: Path(), count: 3)
-        let wordJetBase = max(geo.textBottom + fs * 0.16, geo.floorY - fs * 0.06)
-        let jetLimit = geo.safeBottom + fs * 0.04
-        for (wi, w) in line.words.enumerated() {
-            guard t >= w.word.start - 0.24 else { continue }
-            let heat = Self.wordHeat(word: w.word, t: t, lineEnd: line.exit)
-            guard heat > 0.02 else { continue }
-            let burst = Self.ignitionBurst(word: w.word, t: t)
-            let ox = centerX + w.x
-            let oy = geo.rowY(w.row)
-            let intensity = heat * (0.30 + 0.70 * burst) * (isPrevious ? 0.45 : 1.0)
-            let jetCount = p.reduceMotion ? 2 : (p.lowPower ? 3 : 5)
-            for k in 0..<jetCount {
-                let h1 = hashUnit(line.index, wi, 300 + k, p.seed)
-                let h2 = hashUnit(line.index, wi, 330 + k, p.seed)
-                let h3 = hashUnit(line.index, wi, 360 + k, p.seed)
-                let uPos = (Double(k) + 0.5 + (h1 - 0.5) * 0.5) / Double(jetCount)
-                // Flanking jets sit just outside the word edges; middle jets sit under the block.
-                let flank = k == 0 ? -fs * 0.22 : (k == 1 ? w.width + fs * 0.22 : -fs * 0.10 + (w.width + fs * 0.20) * uPos)
-                let x = ox + flank
-                let baseY = wordJetBase + fs * (0.06 + 0.12 * h3)
-                let maxH = max(0, baseY - jetLimit)
-                guard maxH > fs * 0.12 else { continue }
-                let flare = (0.24 + 0.48 * burst + 0.20 * heat) * (0.80 + 0.42 * beat)
-                let height = min(maxH, fs * (0.30 + 0.60 * h2) * flare * (1 + 0.12 * sin(t * (4.0 + 2.3 * h1) + h2 * 9)))
-                let sway = sin(t * (3.4 + 2.1 * h2) + h3 * 12) * fs * (0.10 + 0.10 * h1) * motion
-                let width = fs * (0.10 + 0.10 * h1) * (0.7 + 0.5 * intensity)
-                addTongue(&jetOuter, base: CGPoint(x: x, y: baseY), width: width * 1.25,
-                          tip: CGPoint(x: x + sway, y: baseY - height), lean: sway * 0.3, curl: width * 0.3)
-                addTongue(&jetMid, base: CGPoint(x: x, y: baseY + width * 0.08), width: width * 0.72,
-                          tip: CGPoint(x: x + sway * 0.75, y: baseY - height * 0.82), lean: sway * 0.2, curl: width * 0.14)
-            }
-            // Upward ember stream from the word's fire below the block.
-            let emberCount = p.reduceMotion ? 5 : (p.lowPower ? 10 : 20)
-            for k in 0..<emberCount {
-                let h1 = hashUnit(line.index, wi, 400 + k, p.seed)
-                let h2 = hashUnit(line.index, wi, 450 + k, p.seed)
-                let h3 = hashUnit(line.index, wi, 500 + k, p.seed)
-                let period = 1.35 + 1.75 * h1
-                let elapsed = max(0.0, t - w.word.start + 0.12)
-                let age = (elapsed + h2 * period).truncatingRemainder(dividingBy: period)
-                let life = clamp01(age / period)
-                let spawnX = ox + w.width * (0.04 + 0.92 * h3) + (h1 - 0.5) * fs * 0.12
-                let drift = sin(age * (1.25 + 1.65 * h2) + h1 * 15 + Double(wi)) * fs * (0.13 + 0.18 * h2) * motion
-                let x = spawnX + drift * (0.35 + life)
-                let y = (oy + halfGlyph + fs * 0.02) - age * fs * (0.62 + 0.62 * h2)
-                    + cos(age * 1.6 + h3 * 9) * fs * 0.05 * motion
-                let fade = sin(.pi * life) * (0.62 + 0.32 * burst) * (0.55 + 0.45 * heat)
-                guard fade > 0.02 else { continue }
-                let r = fs * (0.010 + 0.022 * h1 * h1) * (0.8 + 0.5 * burst)
-                let bucket = min(2, Int(fade * 3))
-                wordEmbers[bucket].addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-                if h3 > 0.58 {
-                    let tail = CGPoint(x: x + drift * 0.50, y: y + fs * (0.10 + 0.13 * h2))
-                    wordEmbers[bucket].addLines([tail, CGPoint(x: x, y: y)])
-                }
-            }
-        }
-        if !jetOuter.isEmpty {
-            g.drawLayer { l in
-                l.blendMode = .plusLighter
-                l.fill(jetOuter, with: .linearGradient(Gradient(stops: [
-                    .init(color: ember.alpha(0.42 * (0.8 + 0.3 * beat)).color, location: 0),
-                    .init(color: amber.alpha(0.54 * (0.8 + 0.3 * beat)).color, location: 0.48),
-                    .init(color: amber.alpha(0).color, location: 1),
-                ]), startPoint: CGPoint(x: 0, y: geo.floorY), endPoint: CGPoint(x: 0, y: jetLimit - fs)))
-                l.fill(jetMid, with: .linearGradient(Gradient(stops: [
-                    .init(color: hot.alpha(0.78).color, location: 0),
-                    .init(color: amber.alpha(0.50).color, location: 0.50),
-                    .init(color: rose.alpha(0.0).color, location: 1),
-                ]), startPoint: CGPoint(x: 0, y: geo.floorY), endPoint: CGPoint(x: 0, y: jetLimit - fs)))
-            }
-        }
-
-        // One bloom layer for all glyphs that have begun burning.
-        var bloomPath = Path()
-        for w in line.words {
-            let ox = centerX + w.x
-            let oy = geo.rowY(w.row)
-            let lit = smoothstep(w.word.start - 0.12, w.word.start + 0.05, t)
-            if lit > 0.01 {
-                bloomPath.addPath(w.path.offsetBy(dx: ox, dy: oy))
-            }
-        }
-        if !bloomPath.isEmpty, !p.reduceMotion {
-            g.drawLayer { l in
-                l.blendMode = .plusLighter
-                l.addFilter(.blur(radius: max(1.4, fs * 0.15)))
-                l.fill(bloomPath, with: .color(amber.alpha(0.46 + 0.16 * beat).color))
-            }
-        }
-
-        // Crisp text: dark shadow for contrast, then karaoke fill.
-        for w in line.words {
-            let w0 = w.word
-            let ox = centerX + w.x
-            let oy = geo.rowY(w.row)
-            let wordPath = w.path.offsetBy(dx: ox, dy: oy)
-            let lit = smoothstep(w0.start - 0.12, w0.start + 0.05, t)
-            let progress = lit <= 0 ? 0 : clamp01((t - w0.start + 0.08) / max(w0.end - w0.start, 0.12))
-            let burst = Self.ignitionBurst(word: w0, t: t)
-            let heat = Self.wordHeat(word: w0, t: t, lineEnd: line.exit)
-
-            // Contact shadow keeps letters separated from the flames behind them.
-            g.fill(wordPath.offsetBy(dx: 0, dy: fs * 0.045), with: .color(.black.opacity(0.42)))
-            g.fill(wordPath, with: .color(unlit.color))
-
-            if progress >= 0.999 {
-                let gradient = Gradient(stops: [
-                    .init(color: hot.color, location: 0),
-                    .init(color: hot.mix(amber, 0.20 + 0.12 * beat).color, location: 0.44),
-                    .init(color: c.highlight.mix(amber, 0.42).color, location: 1),
-                ])
-                g.fill(wordPath, with: .linearGradient(gradient, startPoint: CGPoint(x: ox + w.width * 0.5, y: oy + halfGlyph),
-                                                       endPoint: CGPoint(x: ox + w.width * 0.5, y: oy - halfGlyph)))
-                g.fill(wordPath, with: .color(RGBA(1, 0.985, 0.95).alpha(0.30 + 0.12 * heat).color))
-                // Thin hot rim adds a clean embossed edge without a blur pass.
-                g.stroke(wordPath, with: .color(RGBA(1, 0.93, 0.75).alpha(0.22 + 0.10 * heat).color),
-                         style: StrokeStyle(lineWidth: max(0.6, fs * 0.018), lineJoin: .round))
-            } else if progress > 0.001 {
-                let edge = ox - fs * 0.10 + (w.width + fs * 0.20) * progress
-                let yTop = oy - halfGlyph - fs * 0.42
-                let yHeight = (halfGlyph + fs * 0.42) * 2
-                g.clipToLayer { mask in
-                    mask.fill(Path(CGRect(x: ox - fs * 0.14, y: yTop, width: max(0, edge - (ox - fs * 0.14)), height: yHeight)),
-                              with: .color(.white))
-                }
-                g.fill(wordPath, with: .linearGradient(Gradient(stops: [
-                    .init(color: hot.color, location: 0),
-                    .init(color: hot.mix(amber, 0.22).color, location: 0.48),
-                    .init(color: c.highlight.mix(amber, 0.44).color, location: 1),
-                ]), startPoint: CGPoint(x: ox, y: oy + halfGlyph), endPoint: CGPoint(x: ox, y: oy - halfGlyph)))
-                // Burning wick at the karaoke edge, drawn with a radial gradient instead of blur.
-                let wx = max(ox, min(ox + w.width, edge))
-                let wr = fs * (0.16 + 0.07 * burst)
-                let wickRect = CGRect(x: wx - wr, y: oy - halfGlyph * 0.9 - wr * 1.7,
-                                      width: wr * 2, height: halfGlyph * 1.8 + wr * 3.4)
-                g.fill(Path(ellipseIn: wickRect), with: .radialGradient(Gradient(colors: [
-                    RGBA(1, 0.98, 0.90).alpha(0.82).color, amber.alpha(0.38).color, amber.alpha(0).color,
-                ]), center: CGPoint(x: wx, y: oy), startRadius: 0, endRadius: max(wr * 1.8, halfGlyph)))
-            }
-
-            // Word ignition ring sits around the word, not over the fire.
-            if burst > 0.02, !p.reduceMotion, !isPrevious {
-                let ringAge = t - w0.start
-                if ringAge >= 0, ringAge < 0.42 {
-                    let r = fs * (0.24 + 1.15 * Ease.outCubic(ringAge / 0.42))
-                    let ringAlpha = (1 - smoothstep(0.20, 0.42, ringAge)) * 0.30
-                    let ringRect = CGRect(x: ox + w.width * 0.5 - r, y: oy - r * 0.62, width: r * 2, height: r * 1.24)
-                    g.stroke(Path(ellipseIn: ringRect), with: .color(amber.alpha(ringAlpha).color),
-                             lineWidth: max(0.8, fs * 0.030))
-                }
-            }
-        }
-
-        // Embers from the words, in front of the text, kept small and warm.
         g.drawLayer { l in
-            l.blendMode = .plusLighter
-            for (i, path) in wordEmbers.enumerated() where !path.isEmpty {
-                let col = [rose, amber, hot][i]
-                l.fill(path, with: .color(col.alpha(0.34 + 0.20 * Double(i)).color))
+            l.translateBy(x: geo.centerX, y: geo.cy)
+            l.scaleBy(x: scale, y: scale)
+            l.translateBy(x: -geo.centerX, y: -geo.cy)
+
+            // The sung letters glow like hot metal.
+            var gl = l
+            gl.blendMode = .plusLighter
+            gl.addFilter(.blur(radius: fs * 0.20))
+            gl.drawLayer { q in
+                q.blendMode = .plusLighter
+                for w in placed where w.on > 0 {
+                    var r = q
+                    r.clip(to: Path(CGRect(x: w.ox - fs, y: -1e5, width: w.edge - w.ox + fs, height: 2e5)))
+                    r.fill(w.path, with: .color(glowColor(pal, heat: w.heat).alpha(min(1, 0.20 + 0.55 * w.heat)).color))
+                }
+            }
+            for w in placed {
+                if !w.done { l.fill(w.path, with: .color(pal.unsung.color)) }
+                guard w.on > 0 else { continue }
+                var m = l
+                if !w.done {
+                    m.clipToLayer { mask in
+                        mask.fill(Path(CGRect(x: w.ox - feather * 2, y: -1e5, width: w.edge - w.ox + feather * 3, height: 2e5)),
+                                  with: .linearGradient(Gradient(colors: [.white, .clear]),
+                                                        startPoint: CGPoint(x: w.edge - feather, y: 0), endPoint: CGPoint(x: w.edge + feather, y: 0)))
+                    }
+                }
+                m.fill(w.path, with: .color(litColor(pal, heat: w.heat).color))
+            }
+            // Firelight from below.
+            var fl = l
+            fl.blendMode = .plusLighter
+            for w in placed {
+                fl.fill(w.path, with: .linearGradient(Gradient(colors: [pal.firelight.alpha(min(1, 0.34 * light)).color, pal.firelight.alpha(0).color]),
+                                                      startPoint: CGPoint(x: 0, y: w.oy + halfGlyph), endPoint: CGPoint(x: 0, y: w.oy - halfGlyph)))
+            }
+            // The hottest point is the leading edge of the word being sung.
+            for w in placed where w.on > 0 && !w.done {
+                let e = w.edge - feather
+                fl.fill(w.path, with: .linearGradient(Gradient(stops: [
+                    .init(color: pal.whiteHot.alpha(0).color, location: 0),
+                    .init(color: pal.whiteHot.alpha(0.55 * w.on).color, location: 0.75),
+                    .init(color: pal.whiteHot.alpha(0).color, location: 1),
+                ]), startPoint: CGPoint(x: e - fs * 0.45, y: 0), endPoint: CGPoint(x: e + feather * 1.6, y: 0)))
             }
         }
     }
 
-    /// Adds one sinuous, licking fire tongue (multi-inflection S-flame + optional forked wisp)
-    /// so silhouettes dance dynamically like roaring fire instead of uniform teardrops.
-    @inline(__always) static func addTongue(_ path: inout Path, base: CGPoint, width: Double, tip: CGPoint,
-                                             lean: Double, curl: Double) {
-        let left = CGPoint(x: base.x - width, y: base.y)
-        let right = CGPoint(x: base.x + width, y: base.y)
-        let dy = tip.y - base.y
-        let shoulderY = base.y + dy * 0.28
-        let waistY = base.y + dy * 0.56
-        let neckY = base.y + dy * 0.80
-        let waistL = CGPoint(x: base.x - width * 0.48 + lean * 0.45 - curl * 0.25, y: waistY)
-        let waistR = CGPoint(x: base.x + width * 0.48 + lean * 0.45 + curl * 0.20, y: waistY)
-        path.move(to: left)
-        path.addCurve(to: waistL,
-                      control1: CGPoint(x: left.x - width * 0.44 + lean * 0.35, y: shoulderY),
-                      control2: CGPoint(x: waistL.x - width * 0.26, y: waistY - dy * 0.12))
-        path.addCurve(to: tip,
-                      control1: CGPoint(x: waistL.x + curl * 0.55, y: neckY),
-                      control2: CGPoint(x: tip.x - width * 0.22 + curl * 0.70, y: tip.y - dy * 0.08))
-        path.addCurve(to: waistR,
-                      control1: CGPoint(x: tip.x + width * 0.20 + curl * 0.35, y: tip.y - dy * 0.08),
-                      control2: CGPoint(x: waistR.x + curl * 0.25, y: neckY))
-        path.addCurve(to: right,
-                      control1: CGPoint(x: waistR.x + width * 0.28, y: waistY - dy * 0.12),
-                      control2: CGPoint(x: right.x + width * 0.42 + lean * 0.25, y: shoulderY))
-        path.addQuadCurve(to: left, control: CGPoint(x: base.x, y: base.y + width * 0.36))
-        path.closeSubpath()
+    static func litColor(_ pal: FlamePalette, heat: Double) -> RGBA {
+        pal.lit.mix(pal.whiteHot, pow(clamp01(heat), 1.6))
+    }
+
+    static func glowColor(_ pal: FlamePalette, heat: Double) -> RGBA {
+        let h = clamp01(heat)
+        return pal.red.mix(pal.orange, h).mix(pal.yellow, h * h * 0.6)
     }
 
     // MARK: - Glyph outlines
@@ -974,17 +947,84 @@ struct FlameStyle: LyricStyle {
         }
         return Path(out)
     }
+}
 
-    // MARK: - Deterministic noise
+/// Fire colours (a flame's own, leaning a little to a warm album) and the night around it.
+struct FlamePalette {
+    let core: RGBA, yellow: RGBA, orange: RGBA, red: RGBA, deep: RGBA
+    let glow: RGBA            // firelight in the air
+    let firelight: RGBA       // firelight on the words
+    let smokeLit: RGBA, smokeHigh: RGBA
+    let skyTop: RGBA, skyMid: RGBA, skyLow: RGBA
+    let char: RGBA
+    let unsung: RGBA, lit: RGBA, whiteHot: RGBA
 
-    @inline(__always) static func hashUnit(_ a: Int, _ b: Int, _ c: Int, _ seed: UInt64) -> Double {
-        var z = seed &+ UInt64(bitPattern: Int64(a)) &* 0x9E3779B97F4A7C15
-            &+ UInt64(bitPattern: Int64(b)) &* 0xC2B2AE3D27D4EB4F
-            &+ UInt64(bitPattern: Int64(c)) &* 0x165667B19E3779F9
-        z = z &+ 0x9E3779B97F4A7C15
-        var x = z
-        x = (x ^ (x >> 30)) &* 0xBF58476D1CE4E5B9
-        x = (x ^ (x >> 27)) &* 0x94D049BB133111EB
-        return Double((x ^ (x >> 31)) >> 11) / Double(1 << 53)
+    init(colors: LyricColors, background: AlbumBackground?) {
+        let hl = RGBA(colors.highlight.r, colors.highlight.g, colors.highlight.b)
+        var (hue, sat, _) = flameHSV(hl)
+        if sat < 0.15, let bg = background {
+            for c in [bg.light, bg.surface] {
+                let v = flameHSV(RGBA(c.r, c.g, c.b))
+                if v.1 >= 0.15 { hue = v.0; sat = v.1; break }
+            }
+        }
+        let pull = (background == nil ? 0.35 : 0.9) * smoothstep(0.12, 0.45, sat)
+        func near(_ c: Double, _ w: Double) -> Double { let d = abs(flameHueDelta(hue, c)) / w; return exp(-d * d) }
+        let warm = min(1, near(0.07, 0.09) + near(0.0, 0.05))
+        let rose = pull * near(0.92, 0.06)
+        // Fire stays fire: a warm album only leans its hues a little (redder, yellower or rosier).
+        let lean = pull * warm * min(max(flameHueDelta(0.07, hue), -0.06), 0.06)
+        func shift(_ c: RGBA, _ k: Double, _ toward: Double) -> RGBA {
+            let (h, s, v) = flameHSV(c)
+            return RGBA.hsv(flameWrap(h + lean * k - rose * 0.035 * toward), s, v)
+        }
+        core = RGBA(1.0, 0.95, 0.82)
+        yellow = shift(RGBA(1.0, 0.80, 0.38), 0.6, 0)
+        orange = shift(RGBA(1.0, 0.50, 0.10), 1.0, 0.4)
+        red = shift(RGBA(0.92, 0.24, 0.05), 1.0, 1.0)
+        deep = shift(RGBA(0.55, 0.08, 0.03), 1.0, 1.2)
+        glow = orange.mix(red, 0.35)
+        firelight = RGBA(1.0, 0.62, 0.28).mix(orange, 0.3)
+
+        func toLum(_ c: RGBA, _ l: Double) -> RGBA {
+            let cur = max(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, 1e-4)
+            let k = l / cur
+            return RGBA(min(1, c.r * k), min(1, c.g * k), min(1, c.b * k))
+        }
+        var top = RGBA(0.010, 0.009, 0.016), mid = RGBA(0.030, 0.016, 0.016), low = RGBA(0.080, 0.030, 0.016)
+        var high = RGBA(0.16, 0.15, 0.17)
+        if let bg = background {
+            let sh = RGBA(bg.shadow.r, bg.shadow.g, bg.shadow.b), su = RGBA(bg.surface.r, bg.surface.g, bg.surface.b)
+            top = top.mix(toLum(sh.mix(su, 0.4), 0.016), 0.85)
+            mid = mid.mix(toLum(su, 0.026), 0.55)
+            low = low.mix(toLum(su.mix(orange, 0.5), 0.05), 0.3)
+            high = high.mix(toLum(su, 0.15), 0.4)
+        }
+        skyTop = top; skyMid = mid; skyLow = low
+        smokeLit = RGBA(0.36, 0.24, 0.18)
+        smokeHigh = high
+        char = RGBA(0.035, 0.020, 0.016)
+        unsung = colors.text.mix(colors.secondary, 0.7)
+        lit = RGBA(1.0, 0.72, 0.40).mix(yellow, 0.25).mix(RGBA(colors.text.r, colors.text.g, colors.text.b), 0.18)
+        whiteHot = RGBA(1.0, 0.95, 0.80)
     }
+}
+
+private func flameWrap(_ h: Double) -> Double { h - floor(h) }
+
+private func flameHueDelta(_ a: Double, _ b: Double) -> Double {
+    var d = flameWrap(b - a)
+    if d > 0.5 { d -= 1 }
+    return d
+}
+
+private func flameHSV(_ c: RGBA) -> (Double, Double, Double) {
+    let mx = max(c.r, c.g, c.b), mn = min(c.r, c.g, c.b), d = mx - mn
+    var h = 0.0
+    if d > 0 {
+        if mx == c.r { h = (c.g - c.b) / d } else if mx == c.g { h = (c.b - c.r) / d + 2 } else { h = (c.r - c.g) / d + 4 }
+        h /= 6
+        if h < 0 { h += 1 }
+    }
+    return (h, mx == 0 ? 0 : d / mx, mx)
 }
