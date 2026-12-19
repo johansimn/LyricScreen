@@ -46,9 +46,11 @@ class _MosaicStageState extends State<MosaicStage> {
     return SizedBox(
       width: args.canvas.width,
       height: args.canvas.height,
-      child: CustomPaint(
-        size: args.canvas,
-        painter: _MosaicPainter(p, args.time, args.settings.reduceMotion, args.preview, _shown),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: args.canvas,
+          painter: _MosaicPainter(p, args.time, args.settings.reduceMotion, args.preview, _shown),
+        ),
       ),
     );
   }

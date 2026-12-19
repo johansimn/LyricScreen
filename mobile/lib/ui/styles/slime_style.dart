@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'effect_stage.dart';
 import 'glyph_fx.dart';
+import 'mac_kit.dart' show FrameDemand, MacShownFrame, macDemandDue;
 
 /// Slime: a pool of liquid at the centre flows into the lyrics and draws them back in. The same
 /// signed-distance surface describes the pool, its necks and the final letterforms, and shading
@@ -19,20 +20,41 @@ import 'glyph_fx.dart';
 /// packed into a texture, and `shaders/slime.frag` does the per-pixel shading on the GPU with
 /// the same formulas (the pool's distance is analytic, as on the Mac). Until a word's field is
 /// ready it is drawn as plain text in the slime colour. Frames are a pure function of song time.
-class SlimeStage extends StatelessWidget {
+class SlimeStage extends StatefulWidget {
   const SlimeStage({super.key, required this.args});
 
   final EffectStageArgs args;
 
   @override
+  State<SlimeStage> createState() => _SlimeStageState();
+}
+
+/// The stage's picture and frame demand at song time t, for tests.
+@visibleForTesting
+({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugSlimeFrames(EffectStageArgs args) {
+  final p = _slimePrepared(args);
+  final rm = args.settings.reduceMotion;
+  return (
+    paint: (canvas, size, t) => _SlimePainter(p, t, rm, args.preview, MacShownFrame()).paint(canvas, size),
+    demand: (t) => p.score.demand(t, reduceMotion: rm, lowPower: args.preview),
+  );
+}
+
+class _SlimeStageState extends State<SlimeStage> {
+  final _shown = MacShownFrame();
+
+  @override
   Widget build(BuildContext context) {
+    final args = widget.args;
     final p = _slimePrepared(args);
     return SizedBox(
       width: args.canvas.width,
       height: args.canvas.height,
-      child: CustomPaint(
-        size: args.canvas,
-        painter: _SlimePainter(p, args.time, args.settings.reduceMotion),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: args.canvas,
+          painter: _SlimePainter(p, args.time, args.settings.reduceMotion, args.preview, _shown),
+        ),
       ),
     );
   }
@@ -269,17 +291,25 @@ bool debugSlimeFieldReady(EffectStageArgs args, String word) {
 // MARK: - Painting
 
 class _SlimePainter extends CustomPainter {
-  _SlimePainter(this.p, this.t, this.rm) : super(repaint: _fields);
+  _SlimePainter(this.p, this.t, this.rm, this.lowPower, this.shown) : super(repaint: _fields);
 
   final _SlimePrepared p;
   final double t;
-  final bool rm;
+  final bool rm, lowPower;
+  final MacShownFrame shown;
 
   @override
-  bool shouldRepaint(covariant _SlimePainter old) => old.p != p || old.t != t || old.rm != rm;
+  bool shouldRepaint(covariant _SlimePainter old) {
+    if (old.p != p || old.rm != rm || old.lowPower != lowPower) return true;
+    // The Mac's frame driver: sleep while SlimeStyle.demand (MaterialLyrics) says nothing moves.
+    // A word's field arriving still repaints through `_fields`.
+    final last = shown.t;
+    return last == null || macDemandDue((at) => p.score.demand(at, reduceMotion: rm, lowPower: lowPower), rm, last, t);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    shown.t = t;
     final score = p.score;
     final l = score.layout;
     final fs = l.fontSize;
