@@ -462,7 +462,6 @@ _GlassPrepared _prepareGlass(EffectStageArgs args, {required bool bakeHere}) {
   final top = full ? args.topInset : 0.0;
   final h = math.max(H - top, 1.0);
   final pal = _GlassPalette.of(args);
-  final seed = fxSongSeed(args.lyrics);
 
   // Heavy serif capitals read as carved cathedral lettering; the black weight leaves room for glass.
   // EffectBuilder's size: round(baseSize * unit * sizeScale), the same unit for the motion.
@@ -470,6 +469,15 @@ _GlassPrepared _prepareGlass(EffectStageArgs args, {required bool bakeHere}) {
   final fs = macEffectFontSize(full ? 104 : 86, args.canvas, preview: !full, sizeScale: args.settings.textScale);
   final font = GlyphFont(size: fs, family: choice.family, weight: FontWeight.w900);
   final layout = buildGlyphLayout(args.lyrics, font, maxRow: W * 0.78, lineSpacing: 1.22);
+  // StainedGlassStyle.songSeed: from the laid-out words and their onsets, so both platforms cut
+  // and colour the same glass.
+  var seed = 0x51A1E5;
+  for (final line in layout.lines) {
+    for (final w in line.words) {
+      seed = (seed ^ fxStableHash(w.text)) * 0x100000001b3;
+      seed ^= (w.start * 1000).round();
+    }
+  }
   final unit = macEffectUnit(args.canvas, preview: !full);
   final cx = W * 0.5;
   final cy = top + h * (full ? 0.56 : 0.57);
@@ -529,14 +537,17 @@ _GlassPrepared _prepareGlass(EffectStageArgs args, {required bool bakeHere}) {
       final o = layout.origin(line, w, cx, cy);
       final pieces = cutCache.putIfAbsent(w.text, () {
         final cutRng = FxRandom(seed ^ fxStableHash(w.text), 0xC07);
-        return [for (final l in vis) _cut(l.box, fs, lowPower, cutRng)];
+        return [for (final l in vis) _cut(l.box, _wantedCells(l.text, l.box, fs), fs, lowPower, cutRng)];
       });
       final sparkles = <Offset>[];
       var wx0 = double.infinity, wx1 = double.negativeInfinity;
       for (var lk = 0; lk < vis.length; lk++) {
         final letter = vis[lk];
         final lStart = enter + k * stagger;
-        var perm = _weightedOrder(weights, rng);
+        // Each letter draws from its own stream, so a letter cut into a different number of cells
+        // (font metrics differ a little between platforms) changes only itself.
+        final lrng = FxRandom(seed, li * 7919 + 0x57A1 + (k + 1) * 0x100000001b3);
+        var perm = _weightedOrder(weights, lrng);
         if (perm.isEmpty) perm = [0];
         final box = letter.box.shift(o);
         for (var pi = 0; pi < pieces[lk].length; pi++) {
@@ -548,17 +559,17 @@ _GlassPrepared _prepareGlass(EffectStageArgs args, {required bool bakeHere}) {
 
           // Fly in from a ring around the word, a little from above, spiralling into place.
           final outward = math.atan2(pivot.dy - cy + fs * 0.2, (pivot.dx - cx) * 0.45);
-          final ang = outward + rng.range(-1.25, 1.25);
-          final dist = fs * rng.range(2.0, 4.2);
+          final ang = outward + lrng.range(-1.25, 1.25);
+          final dist = fs * lrng.range(2.0, 4.2);
           final fromX = math.cos(ang) * dist;
           final fromY = -math.sin(ang).abs() * dist * 0.85 - fs * 0.30;
 
           // Break outward from the impact and fall.
           final side = (pivot.dx - impact.dx) / lineWidth;
-          final fallDelay = (pivot.dx - impact.dx).abs() / lineWidth * 0.14 + rng.range(0, 0.05);
-          final vx = (side * 150 + rng.range(-55, 55)) * unit;
-          final vy = rng.range(-100, 60) * unit;
-          final flipRate = rng.range(5, 10) * (rng.unit() < 0.5 ? -1 : 1);
+          final fallDelay = (pivot.dx - impact.dx).abs() / lineWidth * 0.14 + lrng.range(0, 0.05);
+          final vx = (side * 150 + lrng.range(-55, 55)) * unit;
+          final vy = lrng.range(-100, 60) * unit;
+          final flipRate = lrng.range(5, 10) * (lrng.unit() < 0.5 ? -1 : 1);
           shards.add(_Shard(
             cell: cell,
             path: _polyPath(cell),
@@ -566,19 +577,19 @@ _GlassPrepared _prepareGlass(EffectStageArgs args, {required bool bakeHere}) {
             pivot: pivot,
             jewel: jewel,
             letter: letters.length,
-            delay: rng.range(0, _shardJitter),
+            delay: lrng.range(0, _shardJitter),
             fromX: fromX,
             fromY: fromY,
-            fromRot: rng.range(-3.0, 3.0),
-            fromScale: rng.range(0.30, 0.62),
-            swirl: rng.range(-1.3, 1.3),
+            fromRot: lrng.range(-3.0, 3.0),
+            fromScale: lrng.range(0.30, 0.62),
+            swirl: lrng.range(-1.3, 1.3),
             fallDelay: fallDelay,
             vx: vx,
             vy: vy,
-            spin: rng.range(-4.5, 4.5),
+            spin: lrng.range(-4.5, 4.5),
             flipRate: flipRate,
-            glints: rng.unit() < 0.45,
-            group: rng.unit() < 0.5 ? 0 : 1,
+            glints: lrng.unit() < 0.45,
+            group: lrng.unit() < 0.5 ? 0 : 1,
           ));
         }
         wx0 = math.min(wx0, box.left);
@@ -781,13 +792,31 @@ List<int> _weightedOrder(List<double> weights, FxRandom rng) {
 
 // MARK: - Cutting letters into glass
 
-/// Splits a letter's box into a few convex cells with straight cuts. Done once per distinct word.
-List<List<Offset>> _cut(Rect box, double fs, bool lowPower, FxRandom rng) {
-  if (box.width <= 0.5 || box.height <= 0.5) return [];
-  final area = box.width * box.height;
-  final wanted = (area / (fs * fs * 0.085)).round();
-  final target = lowPower ? math.min(3, math.max(2, wanted)) : math.max(2, math.min(5, wanted));
-  const pad = 2.0;
+/// How many cells a letter is cut into: its box height times a nominal width for its kind of
+/// character, so the count does not hang on font metrics. StainedGlassStyle.wantedCells.
+int _wantedCells(String ch, Rect box, double fs) {
+  final c = ch.isEmpty ? 0 : ch.codeUnitAt(0);
+  final double em;
+  if (ch.isEmpty) {
+    em = box.width / math.max(fs, 1);
+  } else if ("iljtfrI1!.,:;'|".contains(ch)) {
+    em = 0.32;
+  } else if ('mwMW'.contains(ch) || c > 0x2E80) {
+    em = 0.85;
+  } else if ((c >= 0x41 && c <= 0x5A) || (c >= 0x30 && c <= 0x39)) {
+    em = 0.68;
+  } else {
+    em = 0.52;
+  }
+  return (box.height / math.max(fs, 1) * em / 0.085).round();
+}
+
+/// Splits a letter's ink box (padded to take in serifs and overshoot) into a few convex cells: the
+/// biggest cell is split by a diagonal line (never along a stem or a bar, so no slivers there) until
+/// there are enough. Done once per distinct word. StainedGlassStyle.cells: the same box (the Mac
+/// lays its cuts out on this estimate too), the same draws, so both cut the same glass.
+List<List<Offset>> _cut(Rect box, int wanted, double fs, bool lowPower, FxRandom rng) {
+  final pad = math.max(2.0, fs * 0.06);
   final cells = <List<Offset>>[
     [
       Offset(box.left - pad, box.top - pad),
@@ -796,6 +825,8 @@ List<List<Offset>> _cut(Rect box, double fs, bool lowPower, FxRandom rng) {
       Offset(box.left - pad, box.bottom + pad),
     ],
   ];
+  if (box.width <= 0.5 || box.height <= 0.5) return cells;
+  final target = lowPower ? math.min(3, math.max(2, wanted)) : math.max(2, math.min(5, wanted));
   var tries = 0;
   while (cells.length < target && tries < 24) {
     tries++;
@@ -812,7 +843,8 @@ List<List<Offset>> _cut(Rect box, double fs, bool lowPower, FxRandom rng) {
     final cb = _polyBounds(cell);
     final c = _polyCentroid(cell);
     final p0 = Offset(c.dx + rng.range(-0.18, 0.18) * cb.width, c.dy + rng.range(-0.18, 0.18) * cb.height);
-    final a = (cb.height > cb.width ? 0.0 : math.pi / 2) + rng.range(-0.62, 0.62);
+    final slant = rng.range(-1, 1);
+    final a = (cb.height > cb.width ? 0.0 : math.pi / 2) + (slant < 0 ? -1 : 1) * (0.38 + 0.42 * slant.abs());
     final n = Offset(-math.sin(a), math.cos(a));
     final (l, r) = _split(cell, p0, n);
     if (l.length < 3 || r.length < 3 || _polyArea(l) <= best * 0.18 || _polyArea(r) <= best * 0.18) continue;
