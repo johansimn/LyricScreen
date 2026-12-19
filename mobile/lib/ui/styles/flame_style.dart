@@ -4,15 +4,24 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/album_colors.dart';
 import '../../core/models.dart';
 import '../color_utils.dart';
 import 'effect_stage.dart';
+import 'fx_kit.dart';
 import 'mac_kit.dart';
 
-/// Flame, ported from FlameStyle.swift: each lyric line burns above a full-width fire bed and a
-/// roaring wall of side flames. Large, widely spaced words stay crisp and white-hot in a protected
-/// reading corridor, while layered tongues, smoke, heat ribbons, embers and word-ignition jets fill
-/// the stage. A 120 bpm beat and every sung word drive the fire's height and brightness.
+/// Flame, ported from FlameStyle.swift: each lyric line hangs in the dark above a real fire. A bed
+/// of glowing coals runs along the bottom; out of it rise turbulent flame sheets coloured like a
+/// flame really is (a pale yellow-white core at the root, orange bodies, deep red tips), their
+/// outlines pushed by noise that travels up the flame, so tongues lick, neck and tear off as
+/// flamelets. Brightness and height flicker on several time scales, smoke rises off the tips,
+/// sparks fly up cooling from yellow to red, and the firelight lights the words from below.
+///
+/// The lyrics feed the fire, frame for frame as on the Mac: a sung word heats like metal (white-hot
+/// as it is sung, cooling to a warm glow), its letters lick with small flames, the fire under it
+/// flares and throws sparks, and every new line arrives with a surge. Flames stay below a clear gap
+/// under the words and rise tall only beside them.
 class FlameStage extends StatelessWidget {
   const FlameStage({super.key, required this.args});
   final EffectStageArgs args;
@@ -38,42 +47,65 @@ class _FLine {
 }
 
 class FlamePrepared {
-  FlamePrepared(this.lines, this.font, this.fontSize, this.ascent, this.descent, this.lineHeight, this.unit);
+  FlamePrepared(this.lines, this.font, this.fontSize, this.ascent, this.descent, this.lineHeight, this.unit, this.fire);
   final List<_FLine> lines;
   final MacFont font;
   final double fontSize, ascent, descent, lineHeight, unit;
+
+  /// Size of the fire: the room between the words and the bottom.
+  final double fire;
 }
 
 class _Geo {
-  _Geo(this.W, this.H, this.top, this.fs, this.halfGlyph, this.lineHeight, this.centerX, this.cy, this.rows, this.enter, this.exit, this.textLeft,
-      this.textRight, this.textTop, this.textBottom, this.safeBottom, this.floorY);
+  _Geo(this.W, this.H, this.top, this.fs, this.halfGlyph, this.lineHeight, this.centerX, this.cy, this.rows, this.enter, this.exit, this.isPrevious,
+      this.textLeft, this.textRight, this.textTop, this.textBottom);
   final double W, H, top, fs, halfGlyph, lineHeight, centerX, cy;
   final int rows;
-  final double enter, exit, textLeft, textRight, textTop, textBottom, safeBottom, floorY;
+  final double enter, exit;
+  final bool isPrevious;
+  final double textLeft, textRight, textTop, textBottom;
   double rowY(int row) => cy + (row - (rows - 1) / 2) * lineHeight;
 }
 
-const _clear = Color(0x00000000);
-
-/// The Mac draws Flame in extended linear light, where additive fire saturates far more slowly
-/// than an sRGB plus; the layers are composited at reduced strength to keep the same orange body.
-double flameAddStrength = 0.6;
-Paint _add() => Paint()
-  ..blendMode = BlendMode.plus
-  ..color = Color.fromRGBO(0, 0, 0, flameAddStrength);
-
-/// FlameStyle.hashUnit: a splitmix-style hash of three ints and the seed, in [0, 1).
-double _hashUnit(int a, int b, int c, int seed) {
-  var z = seed + a * 0x9E3779B97F4A7C15 + b * 0xC2B2AE3D27D4EB4F + c * 0x165667B19E3779F9;
-  z = z + 0x9E3779B97F4A7C15;
-  var x = z;
-  x = (x ^ (x >>> 30)) * 0xBF58476D1CE4E5B9;
-  x = (x ^ (x >>> 27)) * 0x94D049BB133111EB;
-  return ((x ^ (x >>> 31)) >>> 11) / 9007199254740992.0;
+class _Corridor {
+  const _Corridor(this.left, this.right, this.bottom);
+  final double left, right, bottom;
 }
 
-Shader _vgrad(double y0, double y1, List<Color> colors, List<double> stops) =>
-    ui.Gradient.linear(Offset(0, y0), Offset(0, y1), colors, stops);
+class _Flare {
+  const _Flare(this.x, this.sigma, this.a);
+  final double x, sigma, a;
+}
+
+class _Activity {
+  final flares = <_Flare>[];
+  double surge = 0;
+  double flare(double x) {
+    var s = 0.0;
+    for (final f in flares) {
+      final d = (x - f.x) / f.sigma;
+      s += f.a * math.exp(-d * d);
+    }
+    return s;
+  }
+}
+
+class _Flame {
+  const _Flame(this.x, this.base, this.halfW, this.height, this.heat, this.sway, this.limit, this.speed, this.phase, this.seed, this.layers);
+  final double x, base, halfW, height, heat, sway, limit, speed, phase;
+  final int seed;
+  final int layers;
+}
+
+/// A colour at full float precision (faint additive light loses too much in 8 bits).
+Color _fc(RGBA c) => Color.from(alpha: c.a.clamp(0.0, 1.0), red: c.r.clamp(0.0, 1.0), green: c.g.clamp(0.0, 1.0), blue: c.b.clamp(0.0, 1.0));
+
+Paint _plus() => Paint()..blendMode = BlendMode.plus;
+
+double _tanh(double x) {
+  final e = math.exp(2 * x);
+  return (e - 1) / (e + 1);
+}
 
 class FlameStyle extends MacStyle<FlamePrepared> {
   const FlameStyle();
@@ -81,11 +113,11 @@ class FlameStyle extends MacStyle<FlamePrepared> {
   @override
   String get id => 'flame';
 
-  static const enterLead = 0.44, exitTail = 1.0, beatBPM = 120.0;
+  static const enterLead = 0.44, exitTail = 1.0, igniteLead = 1.0, igniteTime = 1.6, wordLife = 1.8, surgeLife = 2.6;
 
   @override
   FlamePrepared prepare(MacTimeline tl, MacEnv env) {
-    final W = env.W;
+    final W = env.W, H = env.H;
     final unit = math.max(math.min(math.min(env.W / 1512, env.H / 560), env.maxContentScale), 0.18);
     final fontSize = math.max(12.0, (90 * unit * env.sizeScale).roundToDouble());
     final font = MacFont.lyric(env.font, fontSize);
@@ -128,33 +160,33 @@ class FlameStyle extends MacStyle<FlamePrepared> {
       }
       lines.add(_FLine(li, line.start, lastEnd, [for (final w in placed) w!], rows.length, line.start - enterLead, exit));
     }
-    return FlamePrepared(lines, font, fontSize, m.ascent, m.descent, lineHeight, unit);
+    final top = env.topInset;
+    final room = H - (top + math.max(H - top, 1.0) * 0.425 + (m.ascent + m.descent) * 0.5 + fontSize * 0.44);
+    return FlamePrepared(lines, font, fontSize, m.ascent, m.descent, lineHeight, unit, math.max(fontSize * 0.8, room / 2.6));
   }
 
   @override
   FrameDemand demand(FlamePrepared p, double t, MacEnv env) {
     if (p.lines.isEmpty) return const FrameIdle(null);
-    final first = p.lines.first, last = p.lines.last;
-    if (t < first.enter) return FrameIdle(first.enter);
+    final last = p.lines.last;
+    final start = _fireStart(p);
+    if (t < start) return FrameIdle(start);
     if (t > last.exit + exitTail) return const FrameIdle(null);
-    final idx = _lineOnStage(p, t);
-    if (idx < 0) {
-      double? next;
-      for (final l in p.lines) {
-        if (l.enter > t) {
-          next = l.enter;
-          break;
-        }
-      }
-      return FrameIdle(next);
-    }
-    final line = p.lines[idx];
-    final active = line.words.any((w) => t >= w.word.start - 0.20 && t <= w.word.end + 0.35);
-    if (active) return FrameAnimating(env.lowPower || env.reduceMotion ? 60 : 120);
-    return FrameAnimating(env.lowPower || env.reduceMotion ? 24 : 60);
+    final slow = env.lowPower || env.reduceMotion;
+    return FrameAnimating(_lively(p, t) ? (slow ? 60 : 120) : (slow ? 24 : 60));
   }
 
+  // MARK: - Timing
+
+  static double _fireStart(FlamePrepared p) => math.max(0, (p.lines.isEmpty ? 0 : p.lines.first.enter) - igniteLead);
+
   static int _lineOnStage(FlamePrepared p, double t) {
+    final i = _lastEntered(p, t);
+    if (i < 0 || t > p.lines[i].exit + exitTail) return -1;
+    return i;
+  }
+
+  static int _lastEntered(FlamePrepared p, double t) {
     if (p.lines.isEmpty || t < p.lines[0].enter) return -1;
     var lo = 0, hi = p.lines.length;
     while (lo < hi) {
@@ -165,34 +197,84 @@ class FlameStyle extends MacStyle<FlamePrepared> {
         hi = mid;
       }
     }
-    final i = lo - 1;
-    if (i < 0 || t > p.lines[i].exit + exitTail) return -1;
-    return i;
+    return lo - 1;
   }
 
-  static double _beatPulse(double t, double anchor) {
-    final beats = (t - anchor) * (beatBPM / 60.0);
-    final wave = 0.5 + 0.5 * math.cos(2 * math.pi * beats);
-    return wave * wave * wave;
+  static bool _lively(FlamePrepared p, double t) {
+    final i = _lastEntered(p, t);
+    if (i < 0) return false;
+    for (var j = math.max(0, i - 1); j <= i; j++) {
+      final l = p.lines[j];
+      if (l.words.isNotEmpty) {
+        final s0 = l.words.first.word.start;
+        if (t >= s0 - 0.2 && t <= s0 + surgeLife) return true;
+      }
+      for (final w in l.words) {
+        if (t >= w.word.start - 0.2 && t <= math.max(w.word.end, w.word.start + wordLife)) return true;
+      }
+    }
+    return false;
   }
 
-  static double _ignition(MacWord w, double t) {
-    final age = t - w.start;
-    if (age < -0.04) return 0;
-    return math.exp(-math.max(age, 0) / 0.24) * smoothstep(-0.04, 0.02, age);
+  static (double, double) _fireLevel(FlamePrepared p, double t) {
+    if (p.lines.isEmpty) return (0, 0);
+    final first = p.lines.first, last = p.lines.last;
+    final start = _fireStart(p);
+    final grow = smoothstep(start, math.max(start + igniteTime, first.enter + 0.4), t) * (1 - smoothstep(last.exit, last.exit + exitTail, t));
+    var level = grow;
+    final i = _lastEntered(p, t);
+    if (i >= 0 && i + 1 < p.lines.length) {
+      final gap = smoothstep(p.lines[i].exit, p.lines[i].exit + 1.5, t) * (1 - smoothstep(p.lines[i + 1].enter - 0.8, p.lines[i + 1].enter, t));
+      level *= 1 - 0.3 * gap;
+    }
+    return (grow, level);
   }
 
-  static double _heat(MacWord w, double t, double lineEnd) {
-    final rise = smoothstep(w.start - 0.22, w.start + 0.06, t);
-    final fall = 1 - smoothstep(math.max(w.end, w.start + 0.2), lineEnd + 0.8, t);
-    return rise * fall;
+  static double _flicker(double tt, int seed) =>
+      0.78 + 0.12 * valueNoise(tt * 0.7, seed + 11) + 0.07 * valueNoise(tt * 2.3 + 4.1, seed + 12) + 0.05 * valueNoise(tt * 6.1 + 9.7, seed + 13);
+
+  static _Activity _activity(FlamePrepared p, double t, double W) {
+    final a = _Activity();
+    final i = _lastEntered(p, t);
+    if (i < 0) return a;
+    for (var j = math.max(0, i - 1); j <= i; j++) {
+      final l = p.lines[j];
+      for (final w in l.words) {
+        final age = t - w.word.start;
+        if (!(age > 0 && age < wordLife)) continue;
+        final k = Attack.light(age, tau: 0.05) * math.exp(-age / 0.55) * smoothstep(wordLife, wordLife * 0.6, age);
+        a.flares.add(_Flare(W / 2 + w.x + w.width / 2, p.fontSize * 0.9 + w.width * 0.5, k));
+      }
+      if (l.words.isEmpty) continue;
+      final s0 = l.words.first.word.start;
+      final age = t - s0;
+      if (age > 0 && age < surgeLife) {
+        final gap = j > 0 ? s0 - p.lines[j - 1].lastWordEnd : 4.0;
+        final strength = 0.6 + 0.4 * smoothstep(0.3, 3, gap);
+        a.surge += strength * Attack.light(age, tau: 0.1) * math.exp(-age / 0.9) * smoothstep(surgeLife, surgeLife * 0.55, age);
+      }
+    }
+    return a;
+  }
+
+  // MARK: - Stage geometry
+
+  static double _baseCenterY(FlamePrepared p, MacEnv env) => env.topInset + math.max(env.H - env.topInset, 1.0) * 0.425;
+
+  static (double, double) _extent(_FLine line, FlamePrepared p) {
+    var minX = double.infinity, maxX = -double.infinity;
+    for (final w in line.words) {
+      minX = math.min(minX, w.x);
+      maxX = math.max(maxX, w.x + w.width);
+    }
+    if (!minX.isFinite) {
+      minX = -p.fontSize;
+      maxX = p.fontSize;
+    }
+    return (minX, maxX);
   }
 
   static _Geo _layout(_FLine line, FlamePrepared p, MacEnv env, double t, bool isPrevious) {
-    const top = 0.0;
-    final W = env.W, H = env.H;
-    final usableH = math.max(H - top, 1.0);
-    final baseCy = top + usableH * 0.425;
     final enter = smoothstep(line.enter, line.enter + 0.44, t);
     double exit;
     if (isPrevious) {
@@ -203,49 +285,94 @@ class FlameStyle extends MacStyle<FlamePrepared> {
       exit = smoothstep(line.exit - 0.08, line.exit + exitTail * 0.78, t);
     }
     final shift = isPrevious ? -Ease.outCubic(exit) * p.lineHeight * 1.05 : (1 - enter) * p.lineHeight * 0.26 - exit * p.lineHeight * 0.32;
-    final cy = baseCy + shift;
+    final cy = _baseCenterY(p, env) + shift;
     final halfGlyph = (p.ascent + p.descent) * 0.5;
-    var minX = double.infinity, maxX = -double.infinity;
-    for (final w in line.words) {
-      minX = math.min(minX, w.x);
-      maxX = math.max(maxX, w.x + w.width);
-    }
-    if (!minX.isFinite) {
-      minX = -p.fontSize;
-      maxX = p.fontSize;
-    }
-    final centerX = W / 2;
+    final (minX, maxX) = _extent(line, p);
+    final centerX = env.W / 2;
     final rowTop = cy - (line.rows - 1) / 2 * p.lineHeight;
     final rowBottom = cy + (line.rows - 1) / 2 * p.lineHeight;
     final pad = p.fontSize * 0.16;
-    final textBottom = rowBottom + halfGlyph + p.fontSize * 0.10;
-    return _Geo(W, H, top, p.fontSize, halfGlyph, p.lineHeight, centerX, cy, line.rows, enter, exit, centerX + minX - pad, centerX + maxX + pad,
-        rowTop - halfGlyph - p.fontSize * 0.04, textBottom, textBottom + p.fontSize * 0.34, H * 0.975);
+    return _Geo(env.W, env.H, env.topInset, p.fontSize, halfGlyph, p.lineHeight, centerX, cy, line.rows, enter, exit, isPrevious, centerX + minX - pad,
+        centerX + maxX + pad, rowTop - halfGlyph - p.fontSize * 0.04, rowBottom + halfGlyph + p.fontSize * 0.10);
   }
+
+  static _Corridor _settledCorridor(_FLine line, FlamePrepared p, MacEnv env) {
+    final (minX, maxX) = _extent(line, p);
+    final halfGlyph = (p.ascent + p.descent) * 0.5;
+    final rowBottom = _baseCenterY(p, env) + (line.rows - 1) / 2 * p.lineHeight;
+    final pad = p.fontSize * 0.16;
+    return _Corridor(env.W / 2 + minX - pad, env.W / 2 + maxX + pad, rowBottom + halfGlyph + p.fontSize * 0.10 + p.fontSize * 0.34);
+  }
+
+  static _Corridor _corridor(FlamePrepared p, double t, MacEnv env) {
+    final i = math.max(_lastEntered(p, t), 0);
+    final cur = _settledCorridor(p.lines[i], p, env);
+    if (i == 0) return cur;
+    final prev = _settledCorridor(p.lines[i - 1], p, env);
+    final k = smoothstep(p.lines[i].enter, p.lines[i].enter + 0.7, t);
+    return _Corridor(prev.left + (cur.left - prev.left) * k, prev.right + (cur.right - prev.right) * k, prev.bottom + (cur.bottom - prev.bottom) * k);
+  }
+
+  static double _capY(double x, _Corridor c, FlamePrepared p, double H, double top) {
+    final fs = p.fontSize;
+    final dx = math.max(math.max(c.left - x, x - c.right), 0.0);
+    final r = smoothstep(fs * 0.35, fs * 2.8, dx);
+    final side = top + (H - top) * 0.20;
+    return c.bottom + (math.min(side, c.bottom) - c.bottom) * r;
+  }
+
+  // MARK: - Frame
 
   @override
   void paint(Canvas canvas, Size size, FlamePrepared p, double t, MacEnv env) {
     if (p.lines.isEmpty) return;
+    final last = p.lines.last;
+    if (t < _fireStart(p) || t > last.exit + exitTail) return;
+    final pal = _FlamePalette(env.colors, env.album);
+    final rm = env.reduceMotion;
+    final tt = rm ? t * 0.3 : t;
+    final detail = env.lowPower ? 0.6 : 1.0;
+    final (grow, level) = _fireLevel(p, t);
+    final act = _activity(p, t, env.W);
+    final light = level * _flicker(tt, env.seed) * (1 + 0.22 * act.surge);
+    final corridor = _corridor(p, t, env);
+    final top = env.topInset;
+
     final current = _lineOnStage(p, t);
-    if (current < 0) return;
-    final line = p.lines[current];
-    final beat = _beatPulse(t, line.start);
-    final motion = env.reduceMotion ? 0.24 : 1.0;
-    final detail = env.reduceMotion ? 0.36 : (env.lowPower ? 0.58 : 1.0);
-    final geo = _layout(line, p, env, t, false);
-    _drawBackdrop(canvas, p, geo, t, env, beat, motion, detail);
-    _drawFireWall(canvas, p, geo, t, env, beat, motion, detail);
-    _drawForegroundBed(canvas, p, geo, t, env, beat, motion, detail);
-    if (current > 0) {
-      final prev = p.lines[current - 1];
-      if (t < prev.exit + exitTail) {
-        _drawLine(canvas, prev, _layout(prev, p, env, t, true), p, t, env, beat, motion, detail, true);
+    final visible = <(_FLine, _Geo)>[];
+    if (current >= 0) {
+      if (current > 0) {
+        final prev = p.lines[current - 1];
+        if (t < prev.exit + exitTail) visible.add((prev, _layout(prev, p, env, t, true)));
+      }
+      final line = p.lines[current];
+      visible.add((line, _layout(line, p, env, t, false)));
+    }
+
+    _drawBackdrop(canvas, p, env, top, pal, light);
+    _drawSmoke(canvas, p, env, corridor, top, tt, pal, level, detail);
+    for (final (_, geo) in visible) {
+      _drawVeil(canvas, geo, p, pal);
+    }
+    // The window stage lays its white title and family label over the bottom-left of the
+    // preview: the fire burns low there, and that corner is kept smoky.
+    final corner = !env.fullScreen && env.W >= 900 ? math.max(620 * math.max(p.unit, 0.8), env.H * 1.20).toDouble() : 0.0;
+    final flames = _mainFlames(p, env, corridor, top, tt, act, grow, light, detail, !rm, corner);
+    if (!rm) {
+      for (final (line, geo) in visible) {
+        flames.addAll(_wordFlames(line, geo, p, env, t, tt));
       }
     }
-    _drawLine(canvas, line, geo, p, t, env, beat, motion, detail, false);
-    _drawForegroundSparks(canvas, p, geo, t, env, beat, motion, detail);
-    if (!env.fullScreen && env.W >= 900) {
-      final reach = math.max(620 * math.max(p.unit, 0.8), env.H * 1.20).toDouble();
+    _drawFire(canvas, p, env, flames, top, pal, light, tt);
+    _drawBed(canvas, p, env, tt, pal, light, detail);
+    _drawSparks(canvas, p, env, t, tt, pal, level, visible, detail, rm);
+    for (final (line, geo) in visible) {
+      _drawLine(canvas, line, geo, p, t, pal, light);
+    }
+    _drawBokeh(canvas, p, env, tt, pal, level, rm);
+
+    if (corner > 0) {
+      final reach = corner;
       canvas.save();
       canvas.translate(0, env.H);
       canvas.scale(1, 0.36);
@@ -253,533 +380,668 @@ class FlameStyle extends MacStyle<FlamePrepared> {
           Rect.fromLTWH(0, -reach, reach, reach),
           Paint()
             ..shader = ui.Gradient.radial(Offset.zero, reach, [
-              const RGBA(0.02, 0.01, 0.01, 0.86).color,
-              const RGBA(0.02, 0.01, 0.01, 0.70).color,
-              const RGBA(0.02, 0.01, 0.01, 0.30).color,
+              const RGBA(0.02, 0.01, 0.01, 0.66).color,
+              const RGBA(0.02, 0.01, 0.01, 0.52).color,
+              const RGBA(0.02, 0.01, 0.01, 0.22).color,
               const RGBA(0.02, 0.01, 0.01, 0).color,
             ], const [0, 0.42, 0.74, 1]));
       canvas.restore();
     }
   }
 
-  // MARK: - Atmosphere
+  // MARK: - Night, smoke and veil
 
-  void _drawBackdrop(Canvas canvas, FlamePrepared p, _Geo geo, double t, MacEnv env, double beat, double motion, double detail) {
-    final W = env.W, H = env.H, u = p.unit;
-    final c = env.colors;
-    final hot = const RGBA(1.0, 0.95, 0.84).mix(c.text, 0.14);
-    final amber = const RGBA(1.0, 0.52, 0.16).mix(c.highlight, 0.34);
-    final ember = const RGBA(1.0, 0.23, 0.10).mix(c.highlight, 0.22);
-    final deep = const RGBA(0.10, 0.035, 0.02).mix(c.secondary, 0.12);
-    final smoke = const RGBA(0.13, 0.085, 0.075).mix(c.secondary, 0.24);
-    final full = Rect.fromLTWH(0, 0, W, H);
-    canvas.drawRect(full, Paint()..shader = _vgrad(0, H, [const RGBA(0.015, 0.012, 0.020, 0.34).color, deep.alpha(0.24).color, deep.alpha(0.48).color], const [0, 0.56, 1]));
-    final furnaceC = Offset(W * 0.5, H * 0.86);
-    final furnaceR = math.max(W, H) * (0.72 + 0.035 * beat);
-    canvas.drawRect(
-        full,
-        Paint()
-          ..shader = ui.Gradient.radial(furnaceC, furnaceR, [
-            amber.alpha((0.24 + 0.10 * beat) * c.highlight.a).color,
-            ember.alpha(0.16 + 0.05 * beat).color,
-            ember.alpha(0.045).color,
-            ember.alpha(0).color,
-          ], const [0, 0.30, 0.62, 1]));
-
-    final blockCenter = Offset((geo.textLeft + geo.textRight) / 2, (geo.textTop + geo.textBottom) / 2);
-    final veilW = math.max(geo.textRight - geo.textLeft + p.fontSize * 2.0, p.fontSize * 4);
-    final veilH = math.max(geo.textBottom - geo.textTop + p.fontSize * 1.4, p.fontSize * 2.8);
-    final blur = math.max(14.0, 30 * p.unit);
-    canvas.drawOval(Rect.fromCenter(center: blockCenter, width: veilW * 0.84, height: veilH * 0.80),
-        Paint()
-          ..color = const RGBA(0.025, 0.015, 0.015, 0.44).color
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur));
-
-    final plumes = env.reduceMotion ? 2 : (env.lowPower ? 3 : 5);
-    for (var i = 0; i < plumes; i++) {
-      final a = _hashUnit(i, 3, 17, env.seed), b = _hashUnit(i, 4, 18, env.seed);
-      final x = W * (0.04 + 0.92 * a) + math.sin(t * (0.12 + 0.09 * b) + a * 8) * W * 0.045 * motion;
-      final y = geo.top + H * (0.04 + 0.26 * b) - math.sin(t * 0.17 + b * 5) * H * 0.02 * motion;
-      final rx = p.fontSize * (2.3 + 3.0 * a) * (0.75 + 0.25 * motion);
-      final ry = p.fontSize * (1.6 + 2.2 * b);
-      canvas.drawOval(Rect.fromCenter(center: Offset(x, y), width: rx * 2, height: ry * 2),
-          Paint()..shader = ui.Gradient.radial(Offset(x, y), math.max(rx, ry), [smoke.alpha(0.13 + 0.07 * a).color, smoke.alpha(0.05).color, smoke.alpha(0).color], const [0, 0.5, 1]));
-    }
-
-    final ribbons = env.reduceMotion ? 2 : (env.lowPower ? 3 : 5);
-    for (var i = 0; i < ribbons; i++) {
-      final k = i + 1.0;
-      final baseY = H * (0.62 + 0.072 * k);
-      final band = Path()..moveTo(-W * 0.04, baseY);
-      const steps = 30;
-      for (var s = 1; s <= steps; s++) {
-        final x = -W * 0.04 + W * 1.08 * s / steps;
-        final phase = s / steps * 2 * math.pi * (1.25 + 0.17 * k);
-        final y = baseY + math.sin(phase + t * (0.46 + 0.08 * k) + k * 1.5) * H * 0.020 * motion + math.sin(phase * 2.2 - t * 0.31 + k * 2.1) * H * 0.008 * motion;
-        band.lineTo(x, y);
-      }
-      final alpha = (0.10 + 0.045 * beat) * (i.isEven ? 1.0 : 0.72);
-      canvas.drawPath(
-          band,
-          macStroke(_clear, (1.1 + 0.65 * k) * math.max(u, 0.65), cap: StrokeCap.round)
-            ..shader = ui.Gradient.linear(Offset(0, baseY), Offset(W, baseY), [_clear, amber.alpha(alpha).color, hot.alpha(alpha * 0.55).color, ember.alpha(alpha * 0.7).color, _clear],
-                const [0, 0.25, 0.5, 0.75, 1]));
-    }
-
-    for (var i = 0; i < 4; i++) {
-      final side = i.isEven ? 0.08 : 0.92;
-      final h = _hashUnit(i, 29, 31, env.seed);
-      final x = W * side + math.sin(t * 0.22 + h * 7) * W * 0.05 * motion;
-      final y = H * (0.86 + 0.06 * h);
-      final rx = p.fontSize * (2.8 + 1.6 * h), ry = p.fontSize * (0.9 + 0.5 * h);
-      canvas.drawOval(Rect.fromCenter(center: Offset(x, y), width: rx * 2, height: ry * 2),
-          Paint()..shader = ui.Gradient.radial(Offset(x, y), math.max(rx, ry), [smoke.alpha(0.20).color, smoke.alpha(0.07).color, smoke.alpha(0).color], const [0, 0.5, 1]));
-    }
-    _drawAmbientEmbers(canvas, p, t, env, beat, motion, detail, false);
-  }
-
-  void _drawAmbientEmbers(Canvas canvas, FlamePrepared p, double t, MacEnv env, double beat, double motion, double detail, bool front) {
+  static void _drawBackdrop(Canvas canvas, FlamePrepared p, MacEnv env, double top, _FlamePalette pal, double light) {
     final W = env.W, H = env.H;
-    final c = env.colors;
-    final hot = const RGBA(1.0, 0.95, 0.84).mix(c.text, 0.14);
-    final amber = const RGBA(1.0, 0.54, 0.17).mix(c.highlight, 0.34);
-    final ember = const RGBA(1.0, 0.22, 0.10).mix(c.highlight, 0.22);
-    final count = ((front ? 30.0 : 74.0) * detail).floor();
-    if (count <= 0) return;
-    final buckets = [Path(), Path(), Path()];
-    final strokes = [Path(), Path(), Path()];
+    canvas.drawRect(
+        Rect.fromLTWH(0, 0, W, H),
+        Paint()
+          ..shader = ui.Gradient.linear(
+              Offset.zero, Offset(0, H), [_fc(pal.skyTop.alpha(0.62)), _fc(pal.skyMid.alpha(0.80)), _fc(pal.skyLow.alpha(0.92))], const [0, 0.55, 1]));
+    final rx = W * 0.78, ry = math.max(H - top, 1.0) * 0.95;
+    canvas.save();
+    canvas.translate(W / 2, H + p.fire * 0.5);
+    canvas.scale(1, ry / rx);
+    canvas.drawCircle(
+        Offset.zero,
+        rx,
+        _plus()
+          ..shader = ui.Gradient.radial(Offset.zero, rx, [
+            _fc(pal.glow.alpha(math.min(1, 0.30 * light))),
+            _fc(pal.glow.alpha(math.min(1, 0.15 * light))),
+            _fc(pal.glow.alpha(math.min(1, 0.05 * light))),
+            _fc(pal.glow.alpha(0)),
+          ], const [0, 0.35, 0.7, 1]));
+    canvas.restore();
+  }
+
+  static double _windAt(double tt, int seed) => (valueNoise(tt * 0.11 + 3.3, seed + 9) - 0.5) * 0.16;
+
+  static void _drawSmoke(Canvas canvas, FlamePrepared p, MacEnv env, _Corridor corridor, double top, double tt, _FlamePalette pal, double level, double detail) {
+    final W = env.W, H = env.H, fz = p.fire;
+    final count = ((env.reduceMotion ? 10.0 : 20.0) * detail).toInt();
+    final wind = _windAt(tt, env.seed);
     for (var i = 0; i < count; i++) {
-      final salt = front ? 700 : 600;
-      final a = _hashUnit(i, salt + 1, 11, env.seed), b = _hashUnit(i, salt + 2, 12, env.seed), c2 = _hashUnit(i, salt + 3, 13, env.seed);
-      final period = 3.0 + 4.2 * a;
-      final speed = front ? (0.80 + 0.45 * b) : (0.42 + 0.38 * b);
-      final raw = t * speed * (front ? 1 : 0.85 + 0.15 * motion) + c2 * period;
-      final age = raw.remainder(period);
-      final life = age / period;
-      final x0 = W * (front ? (0.02 + 0.96 * b) : (0.02 + 0.96 * a));
-      final x = x0 + math.sin(t * (0.22 + 0.34 * c2) + a * 19) * W * (front ? 0.055 : 0.035) * motion;
-      final y = H * (0.99 - 1.04 * life) + math.sin(t * 0.42 + c2 * 11) * 8 * p.unit * motion;
-      final fade = math.sin(math.pi * clamp01(life)) * (0.42 + 0.46 * c2) * (0.68 + 0.32 * beat);
-      if (fade <= 0.015) continue;
-      final r = (front ? 0.75 + 2.25 * c2 * c2 : 0.55 + 1.65 * c2 * c2) * math.max(p.unit, 0.55) * (front ? 1.0 : 0.88);
-      final bucket = math.min(2, (fade * 3).floor());
-      final px = x.clamp(-10.0, W + 10), py = y.clamp(-10.0, H + 10);
-      buckets[bucket].addOval(Rect.fromCircle(center: Offset(px, py), radius: r));
-      if (c2 > (front ? 0.62 : 0.70)) {
-        final dx = math.sin(t * (1.1 + a) + c2 * 9) * r * (front ? 1.7 : 1.0);
-        strokes[bucket]
-          ..moveTo(px + dx, py + r * (front ? 3.4 : 2.6))
-          ..lineTo(px, py);
-      }
+      final (a, b, _) = hash3(i, 91, 5, env.seed);
+      final period = 6.0 + 5.0 * a;
+      final phase = tt + b * period;
+      final cycle = (phase / period).floor();
+      final life = (phase - cycle * period) / period;
+      final (xr, sr, kr) = hash3(i, cycle, 92, env.seed);
+      final x0 = W * (-0.05 + 1.1 * xr);
+      final base = H + fz * 0.05;
+      final y0 = base - (base - _capY(x0, corridor, p, H, top)) * (0.55 + 0.3 * kr);
+      final y = y0 - life * (y0 - top + fz) * 0.95;
+      final x = x0 + (wind * 2.5 + 0.9 * (valueNoise(life * 1.3 + i * 2.7, env.seed + 93) - 0.5)) * fz * 3 * life;
+      final r = fz * (0.8 + 2.6 * life) * (0.8 + 0.4 * sr);
+      final alpha = 0.12 * math.pow(math.sin(math.pi * life), 1.5) * level;
+      if (alpha <= 0.003) continue;
+      final col = pal.smokeLit.mix(pal.smokeHigh, smoothstep(0, 0.7, life));
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.scale(0.8, 1.3);
+      canvas.drawCircle(
+          Offset.zero,
+          r,
+          Paint()
+            ..shader = ui.Gradient.radial(
+                Offset.zero, r, [_fc(col.alpha(alpha)), _fc(col.alpha(alpha * 0.6)), _fc(col.alpha(alpha * 0.2)), _fc(col.alpha(0))], const [0, 0.45, 0.75, 1]));
+      canvas.restore();
     }
-    canvas.saveLayer(null, _add());
-    final cols = [ember, amber, hot];
-    for (var i = 0; i < 3; i++) {
-      final col = cols[i].alpha((front ? 0.36 : 0.26) + 0.16 * i).color;
-      canvas.drawPath(buckets[i], Paint()..color = col);
-    }
-    canvas.restore();
   }
 
-  // MARK: - Fire wall
-
-  static double _clearance(double x, _Geo geo, double baseY) {
-    final margin = geo.fs * 0.62;
-    final inside = x > geo.textLeft - margin && x < geo.textRight + margin;
-    final tipLimit = inside ? geo.safeBottom : geo.top + geo.fs * 0.12;
-    return math.max(0, baseY - tipLimit);
-  }
-
-  void _drawFireWall(Canvas canvas, FlamePrepared p, _Geo geo, double t, MacEnv env, double beat, double m, double detail) {
-    final W = env.W, H = env.H, fs = p.fontSize;
-    final c = env.colors;
-    final hot = const RGBA(1.0, 0.96, 0.86).mix(c.text, 0.14);
-    final amber = const RGBA(1.0, 0.54, 0.17).mix(c.highlight, 0.34);
-    final ember = const RGBA(1.0, 0.23, 0.10).mix(c.highlight, 0.22);
-    final rose = const RGBA(1.0, 0.31, 0.23).mix(c.secondary, 0.16);
-    final floorY = geo.floorY;
-    final farOuter = Path(), farMid = Path(), farCore = Path();
-    final nearOuter = Path(), nearMid = Path(), nearCore = Path();
-    final scratch = Path();
-
-    final wallCount = math.max(9, ((W / (fs * 0.52)) * detail).floor());
-    for (var i = 0; i < wallCount; i++) {
-      final h1 = _hashUnit(i, 11, 1, env.seed), h2 = _hashUnit(i, 12, 2, env.seed), h3 = _hashUnit(i, 13, 3, env.seed);
-      final x = -fs * 0.45 + (W + fs * 0.9) * (i + 0.5 + (h1 - 0.5) * 0.55) / wallCount;
-      final baseY = floorY + fs * (0.05 + 0.10 * h3);
-      final maxH = _clearance(x, geo, baseY);
-      if (maxH <= fs * 0.16) continue;
-      final beatLift = 0.86 + 0.28 * beat;
-      final body = (0.36 + 0.58 * math.pow(h2, 0.72)) * beatLift;
-      final tall = math.min(maxH, maxH * body + fs * 0.44 * beat * h3);
-      final flick = 1 +
-          m * (0.16 * math.sin(t * (3.1 + 2.6 * h1) + h2 * 17) + 0.085 * math.sin(t * (6.4 + 2.0 * h3) + h1 * 11) + 0.045 * math.cos(t * (10.2 + h2 * 3.0) + h3 * 7));
-      final height = math.max(fs * 0.36, tall * flick * 1.12);
-      final sway = math.sin(t * (1.8 + 1.8 * h2) + h3 * 13) * fs * (0.16 + 0.22 * h1) * m + math.sin(t * 4.4 + h1 * 8) * fs * 0.065 * m + beat * fs * 0.06 * (h3 - 0.5);
-      final width = fs * (0.26 + 0.26 * h1) * (0.88 + 0.24 * beat);
-      _addFlame(farOuter, farMid, farCore, Offset(x, baseY), width, height, sway, false);
-      final side = (h3 > 0.5 ? 1.0 : -1.0) * width * (0.75 + 0.35 * h2);
-      final sx = x + side;
-      final sMax = _clearance(sx, geo, baseY);
-      if (sMax > fs * 0.22) {
-        final sHeight = math.min(sMax, height * (0.48 + 0.34 * h2) + fs * 0.1 * beat);
-        final sSway = -sway * 0.52 + math.sin(t * (2.2 + 1.7 * h3) + h1 * 7) * fs * 0.08 * m;
-        _addFlame(farOuter, farMid, scratch, Offset(sx, baseY + fs * 0.02), width * 0.62, sHeight, sSway, false);
-      }
-    }
-
-    final margin = fs * 0.62;
-    final leftEnd = geo.textLeft - margin, rightStart = geo.textRight + margin;
-    final heroBase = floorY + fs * 0.06;
-    for (var side = 0; side < 2; side++) {
-      final zoneStart = side == 0 ? math.max(-fs * 0.15, 0.0) : rightStart;
-      final zoneEnd = side == 0 ? leftEnd : math.min(W + fs * 0.15, W);
-      final zone = zoneEnd - zoneStart;
-      if (zone <= fs * 0.34) continue;
-      final count = env.reduceMotion ? 1 : (zone > fs * 1.2 ? 3 : 2);
-      for (var k = 0; k < count; k++) {
-        final h1 = _hashUnit(side, 71 + k, 41, env.seed), h2 = _hashUnit(side, 72 + k, 42, env.seed), h3 = _hashUnit(side, 73 + k, 43, env.seed);
-        final x = zoneStart + zone * ((k + 0.5 + (h1 - 0.5) * 0.35) / count);
-        final maxH = _clearance(x, geo, heroBase);
-        if (maxH <= fs * 0.5) continue;
-        final height = maxH * (0.62 + 0.34 * h2) * (0.84 + 0.30 * beat) * (1 + m * 0.085 * math.sin(t * (2.0 + 1.3 * h1) + h2 * 14));
-        final sway = math.sin(t * (1.15 + 0.9 * h2) + h3 * 9 + side) * fs * (0.26 + 0.20 * h1) * m + (side == 0 ? -1 : 1) * fs * 0.12 * (1 + 0.3 * beat);
-        final width = fs * (0.34 + 0.20 * h1) * (0.90 + 0.16 * beat);
-        _addFlame(farOuter, farMid, farCore, Offset(x, heroBase), width, height, sway, true);
-      }
-    }
-
-    final blue = const RGBA(0.20, 0.50, 1.0).mix(c.highlight, 0.08);
-    const whiteHot = RGBA(1.0, 0.97, 0.90);
-    // Blue gas root and the white-hot seam at the floor.
-    canvas.saveLayer(null, _add());
-    final rootTop = floorY - fs * 0.28;
-    canvas.drawRect(Rect.fromLTWH(0, rootTop, W, H - rootTop),
-        Paint()
-          ..shader = _vgrad(rootTop, H, [blue.alpha(0).color, blue.alpha(0.16 + 0.08 * beat).color, const RGBA(0.55, 0.75, 1.0).alpha(0.26 + 0.12 * beat).color, blue.alpha(0.05).color],
-              const [0, 0.40, 0.72, 1]));
-    canvas.drawLine(Offset(0, floorY + fs * 0.04), Offset(W, floorY + fs * 0.04),
-        macStroke(whiteHot.alpha(0.30 + 0.14 * beat).color, math.max(1.2, fs * 0.055), cap: StrokeCap.round)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(1.2, fs * 0.06)));
-    canvas.restore();
-    // Furnace glow behind the wall.
-    final fb = math.max(8.0, fs * 0.55);
-    canvas.saveLayer(null, _add()
-      ..imageFilter = ui.ImageFilter.blur(sigmaX: fb, sigmaY: fb, tileMode: TileMode.decal));
-    canvas.drawOval(
-        Rect.fromLTWH(-W * 0.10, geo.top + (H - geo.top) * 0.34, W * 1.20, (H - geo.top) * 0.95),
-        Paint()
-          ..shader = ui.Gradient.radial(Offset(W * 0.5, H * 0.92), math.max(W * 0.62, H * 0.8),
-              [ember.alpha(0.16 + 0.10 * beat).color, amber.alpha(0.10 + 0.07 * beat).color, ember.alpha(0).color], const [0, 0.55, 1]));
-    canvas.restore();
-    // Far fire: one soft additive layer.
-    final farBlur = math.max(2.0, fs * (env.lowPower ? 0.13 : 0.19));
-    canvas.saveLayer(null, _add()
-      ..imageFilter = ui.ImageFilter.blur(sigmaX: farBlur, sigmaY: farBlur, tileMode: TileMode.decal));
-    canvas.drawPath(
-        farOuter,
-        Paint()
-          ..shader = _vgrad(H, geo.top - fs * 0.2, [
-            ember.alpha(0.48 * (0.8 + 0.3 * beat)).color,
-            amber.alpha(0.56 * (0.8 + 0.3 * beat)).color,
-            hot.alpha(0.52).color,
-            amber.alpha(0).color,
-          ], const [0, 0.42, 0.72, 1]));
-    canvas.restore();
-    canvas.saveLayer(null, _add());
-    canvas.drawPath(farMid,
-        Paint()..shader = _vgrad(H, geo.top - fs * 0.1, [hot.alpha(0.58 + 0.12 * beat).color, amber.alpha(0.52 + 0.10 * beat).color, rose.alpha(0).color], const [0, 0.48, 1]));
-    canvas.drawPath(farCore, Paint()..shader = _vgrad(H, geo.top + fs * 0.5, [hot.alpha(0.72).color, amber.alpha(0.46).color, amber.alpha(0).color], const [0, 0.55, 1]));
-    canvas.restore();
-
-    // Near fire bed.
-    final nearCount = math.max(10, ((W / (fs * 0.46)) * detail).floor());
-    for (var i = 0; i < nearCount; i++) {
-      final h1 = _hashUnit(i, 21, 51, env.seed), h2 = _hashUnit(i, 22, 52, env.seed), h3 = _hashUnit(i, 23, 53, env.seed);
-      final x = -fs * 0.2 + (W + fs * 0.4) * (i + 0.5 + (h1 - 0.5) * 0.5) / nearCount;
-      final baseY = H + fs * (0.12 + 0.10 * h3);
-      final maxH = _clearance(x, geo, baseY);
-      if (maxH <= fs * 0.22) continue;
-      final body = (0.28 + 0.42 * math.pow(h2, 0.8)) * (0.90 + 0.24 * beat);
-      final flick = 1 + m * (0.14 * math.sin(t * (3.2 + 2.1 * h1) + h2 * 13) + 0.06 * math.sin(t * 6.4 + h3 * 9));
-      final height = math.min(maxH, maxH * body * flick + fs * 0.18 * beat);
-      final sway = math.sin(t * (1.8 + 1.4 * h2) + h3 * 11) * fs * (0.14 + 0.16 * h1) * m + beat * fs * 0.04 * (h2 - 0.5);
-      final width = fs * (0.16 + 0.15 * h1) * (0.86 + 0.22 * beat);
-      _addFlame(nearOuter, nearMid, nearCore, Offset(x, baseY), width, height, sway, true);
-    }
-    canvas.saveLayer(null, _add());
-    final nearTop = geo.top + fs * 0.5;
-    canvas.drawPath(nearOuter, Paint()..shader = _vgrad(H, nearTop, [ember.alpha(0.42).color, amber.alpha(0.56).color, amber.alpha(0).color], const [0, 0.46, 1]));
-    canvas.drawPath(nearMid, Paint()..shader = _vgrad(H, nearTop, [hot.alpha(0.72).color, amber.alpha(0.50).color, rose.alpha(0).color], const [0, 0.48, 1]));
-    canvas.drawPath(nearCore, Paint()..shader = _vgrad(H, geo.top + fs * 0.8, [hot.alpha(0.86).color, amber.alpha(0.44).color, amber.alpha(0).color], const [0, 0.55, 1]));
-    canvas.restore();
-
-    canvas.saveLayer(null, _add());
-    final rootH = fs * (0.58 + 0.22 * beat);
-    canvas.drawRect(Rect.fromLTWH(0, H - rootH, W, rootH),
-        Paint()
-          ..shader = _vgrad(H - rootH, H, [blue.alpha(0).color, blue.alpha(0.08 + 0.04 * beat).color, blue.alpha(0.22 + 0.08 * beat).color, whiteHot.alpha(0.40 + 0.14 * beat).color],
-              const [0, 0.35, 0.68, 1]));
-    final embers = Path();
-    final emberCount = env.reduceMotion ? 12 : (56 * detail).floor();
-    for (var i = 0; i < emberCount; i++) {
-      final a = _hashUnit(i, 311, 7, env.seed), b = _hashUnit(i, 312, 9, env.seed), c2 = _hashUnit(i, 313, 11, env.seed);
-      final rise = (t * (0.28 + 0.45 * a) + c2).remainder(1.0);
-      final x = W * a + math.sin(t * 0.8 + c2 * 12) * fs * 0.5;
-      final y = H * (1.0 - 0.42 * b) - rise * fs * (0.25 + 0.75 * b);
-      final r = math.max(0.55, fs * (0.008 + 0.014 * c2) * (0.7 + 0.5 * math.sin(math.pi * rise)));
-      embers.addOval(Rect.fromCircle(center: Offset(x, y), radius: r));
-    }
-    canvas.drawPath(embers, Paint()..color = whiteHot.alpha(0.50 + 0.20 * beat).color);
-    canvas.drawPath(embers, Paint()..color = amber.alpha(0.30).color);
-    canvas.restore();
-  }
-
-  void _drawForegroundBed(Canvas canvas, FlamePrepared p, _Geo geo, double t, MacEnv env, double beat, double motion, double detail) {
-    final W = env.W, H = env.H, fs = p.fontSize;
-    final c = env.colors;
-    final amber = const RGBA(1.0, 0.55, 0.17).mix(c.highlight, 0.34);
-    final ember = const RGBA(1.0, 0.24, 0.10).mix(c.highlight, 0.22);
-    final top = H - fs * 1.08;
-    canvas.drawRect(Rect.fromLTWH(0, top, W, fs * 1.45),
-        Paint()..shader = _vgrad(top, top + fs * 1.45, [ember.alpha(0).color, ember.alpha(0.20 + 0.08 * beat).color, amber.alpha(0.32 + 0.10 * beat).color], const [0, 0.58, 1]));
-    final sparks = ((env.reduceMotion ? 6.0 : (env.lowPower ? 14.0 : 30.0)) * detail).floor();
-    final path = Path();
-    for (var i = 0; i < sparks; i++) {
-      final a = _hashUnit(i, 41, 91, env.seed), b = _hashUnit(i, 42, 92, env.seed), c2 = _hashUnit(i, 43, 93, env.seed);
-      final x = W * (0.02 + 0.96 * a) + math.sin(t * (0.8 + b) + c2 * 8) * fs * 0.18 * motion;
-      final lift = (b * 0.8 + 0.05) * fs * (0.8 + 0.4 * beat);
-      final y = H - lift + math.sin(t * 1.9 + a * 10) * fs * 0.04 * motion;
-      path.addOval(Rect.fromCircle(center: Offset(x, y), radius: fs * (0.012 + 0.022 * c2 * c2)));
-    }
-    canvas.saveLayer(null, _add());
-    canvas.drawPath(path, Paint()..color = amber.alpha(0.48 + 0.14 * beat).color);
-    canvas.restore();
-  }
-
-  void _drawForegroundSparks(Canvas canvas, FlamePrepared p, _Geo geo, double t, MacEnv env, double beat, double motion, double detail) {
+  static void _drawVeil(Canvas canvas, _Geo geo, FlamePrepared p, _FlamePalette pal) {
+    final presence = geo.enter * (1 - geo.exit) * (geo.isPrevious ? 0.8 : 1);
+    if (presence <= 0.01) return;
     final fs = p.fontSize;
-    final c = env.colors;
-    final hot = const RGBA(1.0, 0.95, 0.84).mix(c.text, 0.14);
-    final amber = const RGBA(1.0, 0.54, 0.17).mix(c.highlight, 0.34);
-    final count = ((env.reduceMotion ? 8.0 : (env.lowPower ? 16.0 : 42.0)) * detail).floor();
-    if (count <= 0) return;
-    final path = Path();
-    for (var i = 0; i < count; i++) {
-      final a = _hashUnit(i, 91, 131, env.seed), b = _hashUnit(i, 92, 132, env.seed), c2 = _hashUnit(i, 93, 133, env.seed);
-      final period = 1.8 + 2.4 * a;
-      final age = (t * (0.75 + 0.45 * b) + c2 * period).remainder(period);
-      final life = age / period;
-      final x = geo.W * (0.02 + 0.96 * (a < 0.5 ? c2 : 0.52 + 0.46 * c2)) + math.sin(t * 0.9 + a * 12) * fs * 0.35 * motion;
-      final y = geo.H * (0.92 - 1.02 * life) + math.sin(t * 1.3 + b * 9) * fs * 0.12 * motion;
-      final fade = math.sin(math.pi * life) * (0.55 + 0.35 * c2) * (0.75 + 0.25 * beat);
-      if (fade <= 0.02) continue;
-      path.addOval(Rect.fromCircle(center: Offset(x, y), radius: fs * (0.012 + 0.022 * c2 * c2) * (0.7 + 0.5 * fade)));
+    final w = math.max(geo.textRight - geo.textLeft + fs * 1.6, fs * 4);
+    final h = math.max(geo.textBottom - geo.textTop + fs * 1.1, fs * 2.4);
+    canvas.drawOval(
+        Rect.fromLTWH(geo.centerX - w / 2, (geo.textTop + geo.textBottom) / 2 - h / 2, w, h),
+        Paint()
+          ..color = _fc(pal.skyTop.alpha(0.42 * presence))
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(10, fs * 0.30)));
+  }
+
+  // MARK: - Fire
+
+  static List<_Flame> _mainFlames(
+      FlamePrepared p, MacEnv env, _Corridor corridor, double top, double tt, _Activity act, double grow, double light, double detail, bool motion, double corner) {
+    final W = env.W, H = env.H, fs = p.fontSize, fz = p.fire;
+    final base = H + fz * 0.05;
+    final wind = _windAt(tt, env.seed);
+    final out = <_Flame>[];
+    const rows = [(0.62, 0.55, 2.0, 1.2, 1, 2), (0.40, 1.0, 1.6, 1.0, 2, 3)];
+    for (final (spacing, rowHeat, tall, wide, salt, layers) in rows) {
+      final step = fz * spacing / detail;
+      final n = ((W + fz * 1.2) / step).ceil();
+      for (var i = 0; i < n; i++) {
+        final (a, b, c) = hash3(i, salt, 71, env.seed);
+        final x = -fz * 0.6 + (i + 0.5 + 0.7 * (a - 0.5)) * step;
+        final limit = _capY(x, corridor, p, H, top);
+        final cap = base - limit;
+        if (cap <= fs * 0.3) continue;
+        final fseed = env.seed + (salt * 4099 + i) * 0x9E3779B9;
+        final group = valueNoise(x / (fz * 2.2) + salt * 3.7, env.seed + 50);
+        final flick = 0.80 + 0.16 * valueNoise(tt * 0.9 + i * 1.37, fseed + 5) + 0.10 * valueNoise(tt * 2.9 + i * 2.11, fseed + 6) - 0.04;
+        final flare = act.flare(x);
+        final lick = math.pow(valueNoise(tt * 0.6 + i * 3.1, fseed + 7), 3).toDouble();
+        var h = cap * tall * (0.35 + 0.65 * math.pow(group, 1.5)) * (0.7 + 0.5 * b) * (flick + 0.6 * lick);
+        h *= (motion ? 1 + 0.55 * flare + 0.35 * act.surge : 1) * (0.25 + 0.75 * grow);
+        h = cap * 1.05 * _tanh(h / (cap * 1.05));
+        final calm = corner > 0 ? smoothstep(corner * 0.25, corner, x) : 1.0;
+        h *= 0.45 + 0.55 * calm;
+        final halfW = (fz * 0.10 + 0.13 * h) * (0.75 + 0.5 * c) * wide * (1 + 0.15 * flare);
+        final shimmer = 0.8 + 0.3 * valueNoise(tt * 2.1 + i * 1.9, fseed + 8);
+        final sway = (valueNoise(tt * 0.3 + i * 0.71, fseed + 4) - 0.5) * 0.25 * h + wind * h;
+        out.add(_Flame(x, base + fz * 0.04 * b, halfW, h, rowHeat * light * shimmer * (1 + 0.6 * flare) * (0.25 + 0.75 * calm), sway, limit, 2.4 + 0.8 * c,
+            a * 37.1, fseed, layers));
+      }
     }
-    canvas.saveLayer(null, _add());
-    canvas.drawPath(path, Paint()..color = hot.alpha(0.42).color);
-    canvas.drawPath(path, Paint()..color = amber.alpha(0.26).color);
+    return out;
+  }
+
+  static List<_Flame> _wordFlames(_FLine line, _Geo geo, FlamePrepared p, MacEnv env, double t, double tt) {
+    final presence = geo.enter * (1 - geo.exit);
+    if (presence <= 0.05) return const [];
+    final fs = p.fontSize;
+    final out = <_Flame>[];
+    for (var wi = 0; wi < line.words.length; wi++) {
+      final w = line.words[wi];
+      final age = t - w.word.start;
+      final dur = math.max(w.word.end - w.word.start, 0.12);
+      if (!(age > 0 && age < dur + 0.9)) continue;
+      final k = Attack.light(age, tau: 0.06) * (1 - smoothstep(dur, dur + 0.9, age)) * presence;
+      if (k <= 0.01) continue;
+      final ox = geo.centerX + w.x;
+      final edge = ox + w.width * clamp01(age / dur);
+      final oy = geo.rowY(w.row);
+      final n = math.max(1, (w.width / (fs * 0.26)).toInt());
+      for (var j = 0; j < n; j++) {
+        final (a, b, c) = hash3(line.index * 64 + wi, j, 131, env.seed);
+        final x = ox + w.width * (j + 0.5 + 0.5 * (a - 0.5)) / n;
+        if (!(x < edge)) continue;
+        final lick = smoothstep(0.25, 0.75, valueNoise(tt * 1.3 + j * 2.7 + wi * 5.1, env.seed + 133));
+        final near = 0.45 + 0.55 * math.exp(-math.max(0, edge - x) / (fs * 1.5));
+        final h = fs * (0.25 + 0.6 * b) * k * lick * near;
+        if (h <= fs * 0.06) continue;
+        out.add(_Flame(x, oy - geo.halfGlyph * 0.25, fs * (0.07 + 0.04 * c), h, 0.85 * k, (valueNoise(tt * 0.8 + j, env.seed + 132) - 0.5) * 0.3 * h, -1e9,
+            3.0 + 0.8 * c, a * 23.3, env.seed + (line.index * 977 + wi * 31 + j) * 0x2545F491, 3));
+      }
+    }
+    return out;
+  }
+
+  static const _outerStops = [0.0, 0.25, 0.5, 0.72, 0.9, 1.0];
+  static const _bodyStops = [0.0, 0.25, 0.5, 0.7];
+  static const _coreStops = [0.0, 0.12, 0.26, 0.36];
+
+  static List<Color> _outerColors(_FlamePalette pal, double h) => [
+        _fc(pal.orange.alpha(math.min(1, 0.42 * h))),
+        _fc(pal.orange.mix(pal.red, 0.5).alpha(math.min(1, 0.42 * h))),
+        _fc(pal.red.alpha(math.min(1, 0.42 * h))),
+        _fc(pal.deep.alpha(math.min(1, 0.38 * h))),
+        _fc(pal.deep.alpha(math.min(1, 0.16 * h))),
+        _fc(pal.deep.alpha(0)),
+      ];
+
+  static List<Color> _bodyColors(_FlamePalette pal, double h) => [
+        _fc(pal.yellow.mix(pal.orange, 0.35).alpha(math.min(1, 0.40 * h))),
+        _fc(pal.orange.alpha(math.min(1, 0.32 * h))),
+        _fc(pal.orange.mix(pal.red, 0.4).alpha(math.min(1, 0.16 * h))),
+        _fc(pal.red.alpha(0)),
+      ];
+
+  static List<Color> _coreColors(_FlamePalette pal, double h) => [
+        _fc(pal.core.alpha(math.min(1, 0.70 * h))),
+        _fc(pal.yellow.alpha(math.min(1, 0.45 * h))),
+        _fc(pal.yellow.alpha(math.min(1, 0.12 * h))),
+        _fc(pal.orange.alpha(0)),
+      ];
+
+  static void _drawFire(Canvas canvas, FlamePrepared p, MacEnv env, List<_Flame> flames, double top, _FlamePalette pal, double light, double tt) {
+    final fs = p.fontSize, H = env.H, W = env.W;
+    final n = env.lowPower ? 14 : 20;
+    final shapes = <(_Flame, Path, Path, Path)>[];
+    final all = Path();
+    var fireTop = H;
+    for (final f in flames) {
+      if (!(f.height > fs * 0.05 && f.heat > 0.005)) continue;
+      final (o, m, c) = _flameShape(f, tt, n);
+      shapes.add((f, o, m, c));
+      all.addPath(o, Offset.zero);
+      fireTop = math.min(fireTop, f.base - f.height * 1.2);
+    }
+    if (shapes.isEmpty) return;
+
+    final glowBlur = p.fire * 0.40;
+    canvas.saveLayer(
+        Rect.fromLTRB(0, math.max(0, fireTop - glowBlur * 3), W, H),
+        _plus()..imageFilter = ui.ImageFilter.blur(sigmaX: glowBlur, sigmaY: glowBlur));
+    canvas.drawPath(
+        all,
+        _plus()
+          ..shader = ui.Gradient.linear(Offset(0, H), Offset(0, top + (H - top) * 0.15),
+              [_fc(pal.orange.alpha(math.min(1, 0.34 * light))), _fc(pal.red.alpha(math.min(1, 0.20 * light))), _fc(pal.red.alpha(0))], const [0, 0.5, 1]));
+    canvas.restore();
+
+    final bodyBlur = math.max(1.0, p.fire * 0.04);
+    canvas.saveLayer(
+        Rect.fromLTRB(0, math.max(0, fireTop - bodyBlur * 3), W, H),
+        _plus()..imageFilter = ui.ImageFilter.blur(sigmaX: bodyBlur, sigmaY: bodyBlur));
+    for (final (f, o, m, core) in shapes) {
+      final a = Offset(0, f.base), b = Offset(0, f.base - f.height * 1.2);
+      canvas.drawPath(o, _plus()..shader = ui.Gradient.linear(a, b, _outerColors(pal, f.heat), _outerStops));
+      canvas.drawPath(m, _plus()..shader = ui.Gradient.linear(a, b, _bodyColors(pal, f.heat), _bodyStops));
+      if (f.layers > 2) canvas.drawPath(core, _plus()..shader = ui.Gradient.linear(a, b, _coreColors(pal, f.heat), _coreStops));
+    }
     canvas.restore();
   }
 
-  static void _addFlame(Path outer, Path mid, Path core, Offset base, double width, double height, double sway, bool hot) {
-    final tip = Offset(base.dx + sway, base.dy - height);
-    _addTongue(outer, base, width * 1.38, tip, sway * 0.38, width * 0.42);
-    _addTongue(mid, Offset(base.dx, base.dy + width * 0.08), width * 0.78, Offset(base.dx + sway * 0.80, base.dy - height * 0.86), sway * 0.22, width * 0.20);
-    _addTongue(core, Offset(base.dx, base.dy + width * 0.16), width * 0.42, Offset(base.dx + sway * 0.58, base.dy - height * (hot ? 0.66 : 0.56)), sway * 0.12,
-        width * 0.10);
+  /// FlameStyle.flameShape: width and centre line pushed by noise travelling up the flame.
+  static (Path, Path, Path) _flameShape(_Flame f, double tt, int n) {
+    const sMax = 1.2;
+    final xs = List<double>.filled(n, 0), ys = List<double>.filled(n, 0);
+    final wo = List<double>.filled(n, 0), wm = List<double>.filled(n, 0), wc = List<double>.filled(n, 0);
+    final wander = 0.5 * f.halfW + 0.16 * f.height;
+    for (var j = 0; j < n; j++) {
+      final s = sMax * j / (n - 1);
+      final q = s * 2.0 - tt * f.speed;
+      final m = valueNoise(q + f.phase, f.seed);
+      final m2 = valueNoise(q * 2.2 + f.phase * 1.7 - tt * 0.8, f.seed + 1);
+      final d = (s - 0.15) / 0.18;
+      final prof = math.pow(math.max(0.0, 1 - s / sMax), 0.7) * (0.85 + 0.4 * math.exp(-d * d));
+      final y = f.base - s * f.height;
+      final w = f.halfW * (prof * (0.38 + 0.82 * m + 0.22 * m2) - 0.40 * smoothstep(0.35, 1.15, s) - 1.6 * smoothstep(f.limit + 0.22 * f.height, f.limit, y));
+      final lat = wander *
+          math.pow(s, 1.2) *
+          (1.5 * (valueNoise(s * 1.2 - tt * 1.5 + f.phase * 2.3, f.seed + 2) - 0.5) + 0.7 * (valueNoise(s * 3.0 - tt * 3.3 + f.phase * 3.1, f.seed + 3) - 0.5));
+      xs[j] = f.x + lat + f.sway * math.pow(s, 1.5);
+      ys[j] = y;
+      wo[j] = w;
+      wm[j] = w * 0.62 - f.halfW * 0.20 * smoothstep(0.15, 0.7, s);
+      wc[j] = w * 0.42 - f.halfW * 0.40 * smoothstep(0.0, 0.5, s);
+    }
+    final eps = f.halfW * 0.03;
+    return (_runs(xs, ys, wo, eps), _runs(xs, ys, wm, eps), _runs(xs, ys, wc, eps));
   }
 
-  static void _addTongue(Path path, Offset base, double width, Offset tip, double lean, double curl) {
-    final left = Offset(base.dx - width, base.dy), right = Offset(base.dx + width, base.dy);
-    final dy = tip.dy - base.dy;
-    final shoulderY = base.dy + dy * 0.28, waistY = base.dy + dy * 0.56, neckY = base.dy + dy * 0.80;
-    final waistL = Offset(base.dx - width * 0.48 + lean * 0.45 - curl * 0.25, waistY);
-    final waistR = Offset(base.dx + width * 0.48 + lean * 0.45 + curl * 0.20, waistY);
-    path
-      ..moveTo(left.dx, left.dy)
-      ..cubicTo(left.dx - width * 0.44 + lean * 0.35, shoulderY, waistL.dx - width * 0.26, waistY - dy * 0.12, waistL.dx, waistL.dy)
-      ..cubicTo(waistL.dx + curl * 0.55, neckY, tip.dx - width * 0.22 + curl * 0.70, tip.dy - dy * 0.08, tip.dx, tip.dy)
-      ..cubicTo(tip.dx + width * 0.20 + curl * 0.35, tip.dy - dy * 0.08, waistR.dx + curl * 0.25, neckY, waistR.dx, waistR.dy)
-      ..cubicTo(waistR.dx + width * 0.28, waistY - dy * 0.12, right.dx + width * 0.42 + lean * 0.25, shoulderY, right.dx, right.dy)
-      ..quadraticBezierTo(base.dx, base.dy + width * 0.36, left.dx, left.dy)
+  static Path _runs(List<double> xs, List<double> ys, List<double> ws, double eps) {
+    final path = Path();
+    final n = ws.length;
+    Offset crossing(int a, int b) {
+      final f = (eps - ws[a]) / (ws[b] - ws[a]);
+      return Offset(xs[a] + (xs[b] - xs[a]) * f, ys[a] + (ys[b] - ys[a]) * f);
+    }
+
+    var j = 0;
+    while (j < n) {
+      if (!(ws[j] > eps)) {
+        j++;
+        continue;
+      }
+      final s = j;
+      while (j + 1 < n && ws[j + 1] > eps) {
+        j++;
+      }
+      final e = j;
+      final pts = <Offset>[];
+      if (s > 0) pts.add(crossing(s - 1, s));
+      for (var k = s; k <= e; k++) {
+        pts.add(Offset(xs[k] - ws[k], ys[k]));
+      }
+      pts.add(e < n - 1 ? crossing(e + 1, e) : Offset(xs[e], ys[e]));
+      for (var k = e; k >= s; k--) {
+        pts.add(Offset(xs[k] + ws[k], ys[k]));
+      }
+      _addSmooth(path, pts);
+      j = e + 1;
+    }
+    return path;
+  }
+
+  static void _addSmooth(Path path, List<Offset> pts) {
+    final n = pts.length;
+    if (n < 3) return;
+    Offset mid(Offset a, Offset b) => Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
+    final m0 = mid(pts[n - 1], pts[0]);
+    path.moveTo(m0.dx, m0.dy);
+    for (var i = 0; i < n; i++) {
+      final m = mid(pts[i], pts[(i + 1) % n]);
+      path.quadraticBezierTo(pts[i].dx, pts[i].dy, m.dx, m.dy);
+    }
+    path.close();
+  }
+
+  // MARK: - Coal bed
+
+  static double _bedTop(double x, FlamePrepared p, MacEnv env) {
+    final fz = p.fire;
+    return env.H - fz * (0.10 + 0.12 * valueNoise(x / (fz * 0.5), env.seed + 60) + 0.05 * valueNoise(x / (fz * 0.17), env.seed + 61));
+  }
+
+  static void _drawBed(Canvas canvas, FlamePrepared p, MacEnv env, double tt, _FlamePalette pal, double light, double detail) {
+    final W = env.W, H = env.H, fz = p.fire;
+    final step = math.max(2.0, fz * 0.12);
+    final ridge = <Offset>[];
+    var x = -2.0;
+    while (x < W + step) {
+      ridge.add(Offset(x, _bedTop(x, p, env)));
+      x += step;
+    }
+    final bed = Path()..moveTo(-2, H + 2);
+    for (final pt in ridge) {
+      bed.lineTo(pt.dx, pt.dy);
+    }
+    bed
+      ..lineTo(ridge.isEmpty ? W : ridge.last.dx, H + 2)
       ..close();
+    canvas.drawPath(bed, Paint()..color = _fc(pal.char));
+    final rim = Path()..addPolygon(ridge, false);
+    canvas.drawPath(
+        rim,
+        _plus()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(1.0, fz * 0.03)
+          ..color = _fc(pal.orange.alpha(math.min(1, 0.40 * light))));
+    final count = (W / (fz * 0.22) * detail).toInt();
+    for (var i = 0; i < count; i++) {
+      final (a, b, k) = hash3(i, 61, 3, env.seed);
+      final cx = (i + a) * W / math.max(count, 1);
+      final cy = _bedTop(cx, p, env) + fz * (0.03 + 0.10 * b);
+      final r = fz * (0.04 + 0.07 * k);
+      final nz = valueNoise(tt * (0.35 + 0.4 * k) + i * 1.91, env.seed + 62);
+      final pulse = 0.35 + 0.65 * nz * nz;
+      final col = pal.red.mix(pal.yellow, 0.7 * pulse);
+      final alpha = math.min(1.0, (0.25 + 0.6 * pulse) * light);
+      canvas.save();
+      canvas.translate(cx, cy);
+      canvas.scale(1.6, 1);
+      canvas.drawCircle(
+          Offset.zero, r, _plus()..shader = ui.Gradient.radial(Offset.zero, r, [_fc(col.alpha(alpha)), _fc(col.alpha(alpha * 0.4)), _fc(col.alpha(0))], const [0, 0.5, 1]));
+      canvas.restore();
+    }
+  }
+
+  // MARK: - Sparks
+
+  static void _drawSparks(Canvas canvas, FlamePrepared p, MacEnv env, double t, double tt, _FlamePalette pal, double level, List<(_FLine, _Geo)> visible,
+      double detail, bool rm) {
+    final W = env.W, H = env.H, fz = p.fire;
+    final wind = _windAt(tt, env.seed);
+    final buckets = List.generate(12, (_) => Path());
+
+    void add(int i, double age, double life, double x0, double y0, double v0, double vT, double vx, bool big, double fade) {
+      if (!(age > 0 && age < life)) return;
+      Offset pos(double a) {
+        const tau = 0.35;
+        final y = y0 - (vT * a + (v0 - vT) * tau * (1 - math.exp(-a / tau)));
+        final x = x0 +
+            vx * 0.5 * (1 - math.exp(-a / 0.5)) +
+            wind * a * fz * 1.6 +
+            fz * 0.9 * (valueNoise(a * 1.1 + i * 3.3, env.seed + 84) - 0.5) * a +
+            fz * 0.12 * math.sin(a * (3 + 2.5 * (i % 7) / 7) + i);
+        return Offset(x, y);
+      }
+
+      final head = pos(age), tail = pos(math.max(0, age - 0.022));
+      final temp = 1 - age / life;
+      final alpha = smoothstep(0, 0.06, age) * (1 - smoothstep(life * 0.7, life, age)) * fade * (0.75 + 0.25 * math.sin(age * 23 + i * 1.7));
+      if (!(alpha > 0.04 && head.dy > -fz && head.dy < H + fz)) return;
+      final colour = temp > 0.62 ? 2 : (temp > 0.3 ? 1 : 0);
+      final bucket = colour * 4 + (big ? 2 : 0) + (alpha > 0.5 ? 1 : 0);
+      buckets[bucket]
+        ..moveTo(tail.dx, tail.dy)
+        ..lineTo(head.dx, head.dy);
+    }
+
+    final ambient = ((rm ? 20.0 : 56.0) * detail).toInt();
+    for (var i = 0; i < ambient; i++) {
+      final (a, b, d) = hash3(i, 81, 7, env.seed);
+      final period = 2.2 + 2.6 * a;
+      final phase = tt + b * period;
+      final cycle = (phase / period).floor();
+      final age = phase - cycle * period;
+      final (xr, vr, lr) = hash3(i, cycle, 83, env.seed);
+      final life = period * (0.35 + 0.4 * lr);
+      add(i, age, life, W * (-0.02 + 1.04 * xr), H - fz * (0.2 + 0.6 * d), fz * (2.5 + 3 * vr), fz * (0.5 + 0.7 * d), 0, lr > 0.8, level);
+    }
+    if (!rm) {
+      for (final (line, geo) in visible) {
+        final presence = geo.enter * (1 - geo.exit);
+        for (var wi = 0; wi < line.words.length; wi++) {
+          final w = line.words[wi];
+          final age = t - w.word.start;
+          if (!(age > 0 && age < wordLife)) continue;
+          final count = (10 * detail).toInt();
+          for (var k = 0; k < count; k++) {
+            final (a, b, c) = hash3(line.index * 64 + wi, k, 87, env.seed);
+            final x0 = geo.centerX + w.x + w.width * (-0.1 + 1.2 * a);
+            add(1000 + line.index * 97 + wi * 13 + k, age - 0.03 * (k % 4), wordLife * (0.55 + 0.4 * c), x0, H - fz * (0.5 + 0.9 * b), fz * (5 + 4 * c),
+                fz * (1.2 + 0.8 * b), fz * 2.4 * (a - 0.5), c > 0.7, presence);
+          }
+        }
+      }
+    }
+    final cols = [pal.red, pal.orange, pal.yellow.mix(pal.core, 0.5)];
+    for (var k = 0; k < 12; k++) {
+      final width = (k ~/ 2) % 2 == 1 ? math.max(1.2, fz * 0.030) : math.max(0.8, fz * 0.018);
+      canvas.drawPath(
+          buckets[k],
+          _plus()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = width
+            ..color = _fc(cols[k ~/ 4].alpha(k % 2 == 1 ? 0.9 : 0.45)));
+    }
+  }
+
+  static void _drawBokeh(Canvas canvas, FlamePrepared p, MacEnv env, double tt, _FlamePalette pal, double level, bool rm) {
+    final W = env.W, H = env.H, fz = p.fire;
+    final count = rm ? 2 : (env.lowPower ? 3 : 6);
+    for (var i = 0; i < count; i++) {
+      final (a, b, k) = hash3(i, 95, 3, env.seed);
+      final period = 7.0 + 4.0 * a;
+      final phase = tt + k * period;
+      final cycle = (phase / period).floor();
+      final life = (phase - cycle * period) / period;
+      final (xr, _, _) = hash3(i, cycle, 96, env.seed);
+      final side = xr < 0.5 ? 0.02 + 0.40 * xr : 0.78 + 0.40 * (xr - 0.5);
+      final x = W * side + math.sin(life * 5 + i) * fz * 0.4;
+      final y = H * (1.02 - 0.75 * life);
+      final r = fz * (0.07 + 0.10 * b);
+      final alpha = 0.30 * math.sin(math.pi * life) * level;
+      if (alpha <= 0.005) continue;
+      canvas.drawCircle(
+          Offset(x, y),
+          r,
+          _plus()
+            ..shader = ui.Gradient.radial(Offset(x, y), r, [_fc(pal.orange.mix(pal.yellow, 0.4).alpha(alpha)), _fc(pal.orange.alpha(alpha * 0.7)), _fc(pal.orange.alpha(0))],
+                const [0, 0.6, 1]));
+    }
   }
 
   // MARK: - Words
 
-  void _drawLine(Canvas canvas, _FLine line, _Geo geo, FlamePrepared p, double t, MacEnv env, double beat, double motion, double detail, bool isPrevious) {
-    final opacity = geo.enter * (1 - geo.exit) * (isPrevious ? 0.72 : 1.0) * (1 - 0.10 * geo.exit);
+  static double _wordHeat(MacWord w, double t) {
+    final on = Attack.light(t - w.start);
+    return on * (0.22 + 0.78 * math.exp(-math.max(0, t - w.end) / 0.9));
+  }
+
+  static RGBA _litColor(_FlamePalette pal, double heat) => pal.lit.mix(pal.whiteHot, math.pow(clamp01(heat), 1.6).toDouble());
+
+  static RGBA _glowColor(_FlamePalette pal, double heat) {
+    final h = clamp01(heat);
+    return pal.red.mix(pal.orange, h).mix(pal.yellow, h * h * 0.6);
+  }
+
+  void _drawLine(Canvas canvas, _FLine line, _Geo geo, FlamePrepared p, double t, _FlamePalette pal, double light) {
+    final opacity = geo.enter * (1 - geo.exit) * (geo.isPrevious ? 0.8 : 1);
     if (opacity <= 0.008) return;
-    final c = env.colors;
-    final fs = p.fontSize;
-    final hot = const RGBA(1.0, 0.97, 0.90).mix(c.text, 0.14);
-    final amber = const RGBA(1.0, 0.56, 0.20).mix(c.highlight, 0.35);
-    final ember = const RGBA(1.0, 0.23, 0.11).mix(c.highlight, 0.22);
-    final rose = const RGBA(1.0, 0.30, 0.22).mix(c.secondary, 0.18);
-    final unlit = c.text.mix(c.secondary, 0.58).alpha(0.34);
-    final halfGlyph = geo.halfGlyph;
-    final centerX = geo.centerX, cy = geo.cy;
-    final scale = 1.0 + 0.025 * geo.enter - 0.025 * geo.exit;
+    final fs = p.fontSize, halfGlyph = geo.halfGlyph;
+    final scale = 1 + 0.02 * geo.enter - 0.02 * geo.exit;
+    final feather = fs * 0.12;
     final baselineOff = (p.ascent - p.descent) / 2;
 
-    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0)));
-    canvas.translate(centerX, cy);
-    canvas.scale(scale);
-    canvas.translate(-centerX, -cy);
-
-    final energy = (0.42 + 0.58 * beat) * geo.enter * (1 - geo.exit);
-    final blockCenter = Offset(centerX, cy);
-    final lineW = math.max(geo.textRight - geo.textLeft, fs * 2.4);
-    final haloR = math.max(lineW * 0.62, fs * 3.8);
-    canvas.drawOval(Rect.fromLTWH(blockCenter.dx - haloR, blockCenter.dy - haloR * 0.42, haloR * 2, haloR * 0.84),
-        Paint()
-          ..shader = ui.Gradient.radial(blockCenter, haloR, [amber.alpha(0.16 + 0.07 * energy).color, ember.alpha(0.055 + 0.03 * energy).color, ember.alpha(0).color], const [0, 0.5, 1]));
-
-    final jetOuter = Path(), jetMid = Path();
-    final wordEmbers = [Path(), Path(), Path()];
-    final wordJetBase = math.max(geo.textBottom + fs * 0.16, geo.floorY - fs * 0.06);
-    final jetLimit = geo.safeBottom + fs * 0.04;
-    for (var wi = 0; wi < line.words.length; wi++) {
-      final w = line.words[wi];
-      if (t < w.word.start - 0.24) continue;
-      final heat = _heat(w.word, t, line.exit);
-      if (heat <= 0.02) continue;
-      final burst = _ignition(w.word, t);
-      final ox = centerX + w.x, oy = geo.rowY(w.row);
-      final intensity = heat * (0.30 + 0.70 * burst) * (isPrevious ? 0.45 : 1.0);
-      final jetCount = env.reduceMotion ? 2 : (env.lowPower ? 3 : 5);
-      for (var k = 0; k < jetCount; k++) {
-        final h1 = _hashUnit(line.index, wi, 300 + k, env.seed), h2 = _hashUnit(line.index, wi, 330 + k, env.seed), h3 = _hashUnit(line.index, wi, 360 + k, env.seed);
-        final uPos = (k + 0.5 + (h1 - 0.5) * 0.5) / jetCount;
-        final flank = k == 0 ? -fs * 0.22 : (k == 1 ? w.width + fs * 0.22 : -fs * 0.10 + (w.width + fs * 0.20) * uPos);
-        final x = ox + flank;
-        final baseY = wordJetBase + fs * (0.06 + 0.12 * h3);
-        final maxH = math.max(0.0, baseY - jetLimit);
-        if (maxH <= fs * 0.12) continue;
-        final flare = (0.24 + 0.48 * burst + 0.20 * heat) * (0.80 + 0.42 * beat);
-        final height = math.min(maxH, fs * (0.30 + 0.60 * h2) * flare * (1 + 0.12 * math.sin(t * (4.0 + 2.3 * h1) + h2 * 9)));
-        final sway = math.sin(t * (3.4 + 2.1 * h2) + h3 * 12) * fs * (0.10 + 0.10 * h1) * motion;
-        final width = fs * (0.10 + 0.10 * h1) * (0.7 + 0.5 * intensity);
-        _addTongue(jetOuter, Offset(x, baseY), width * 1.25, Offset(x + sway, baseY - height), sway * 0.3, width * 0.3);
-        _addTongue(jetMid, Offset(x, baseY + width * 0.08), width * 0.72, Offset(x + sway * 0.75, baseY - height * 0.82), sway * 0.2, width * 0.14);
-      }
-      final emberCount = env.reduceMotion ? 5 : (env.lowPower ? 10 : 20);
-      for (var k = 0; k < emberCount; k++) {
-        final h1 = _hashUnit(line.index, wi, 400 + k, env.seed), h2 = _hashUnit(line.index, wi, 450 + k, env.seed), h3 = _hashUnit(line.index, wi, 500 + k, env.seed);
-        final period = 1.35 + 1.75 * h1;
-        final elapsed = math.max(0.0, t - w.word.start + 0.12);
-        final age = (elapsed + h2 * period).remainder(period);
-        final life = clamp01(age / period);
-        final spawnX = ox + w.width * (0.04 + 0.92 * h3) + (h1 - 0.5) * fs * 0.12;
-        final drift = math.sin(age * (1.25 + 1.65 * h2) + h1 * 15 + wi) * fs * (0.13 + 0.18 * h2) * motion;
-        final x = spawnX + drift * (0.35 + life);
-        final y = (oy + halfGlyph + fs * 0.02) - age * fs * (0.62 + 0.62 * h2) + math.cos(age * 1.6 + h3 * 9) * fs * 0.05 * motion;
-        final fade = math.sin(math.pi * life) * (0.62 + 0.32 * burst) * (0.55 + 0.45 * heat);
-        if (fade <= 0.02) continue;
-        final r = fs * (0.010 + 0.022 * h1 * h1) * (0.8 + 0.5 * burst);
-        wordEmbers[math.min(2, (fade * 3).floor())].addOval(Rect.fromCircle(center: Offset(x, y), radius: r));
-      }
-    }
-    if (!jetOuter.getBounds().isEmpty) {
-      canvas.saveLayer(null, _add());
-      canvas.drawPath(jetOuter,
-          Paint()..shader = _vgrad(geo.floorY, jetLimit - fs, [ember.alpha(0.42 * (0.8 + 0.3 * beat)).color, amber.alpha(0.54 * (0.8 + 0.3 * beat)).color, amber.alpha(0).color], const [0, 0.48, 1]));
-      canvas.drawPath(jetMid, Paint()..shader = _vgrad(geo.floorY, jetLimit - fs, [hot.alpha(0.78).color, amber.alpha(0.50).color, rose.alpha(0).color], const [0, 0.50, 1]));
-      canvas.restore();
-    }
-
-    // Bloom for every glyph that has begun burning.
-    if (!env.reduceMotion) {
-      final bloom = amber.alpha(0.46 + 0.16 * beat).color;
-      final key = 'flb|${(bloom.a * 64).round()}|${bloom.toARGB32() & 0xFFFFFF}';
-      final q = bloom.withValues(alpha: (bloom.a * 64).roundToDouble() / 64);
-      final blurPaint = Paint()
-        ..color = q
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(1.4, fs * 0.15));
-      var any = false;
-      for (final w in line.words) {
-        if (smoothstep(w.word.start - 0.12, w.word.start + 0.05, t) <= 0.01) continue;
-        if (!any) {
-          canvas.saveLayer(null, _add());
-          any = true;
-        }
-        MacText.drawOnBaselineWith(canvas, w.word.text, p.font, blurPaint, key, Offset(centerX + w.x, geo.rowY(w.row) + baselineOff));
-      }
-      if (any) canvas.restore();
-    }
-
-    var heldClips = 0;
+    final placed = <(_FWord, double, double, double, double, double, bool)>[];
     for (final w in line.words) {
-      final w0 = w.word;
-      final ox = centerX + w.x, oy = geo.rowY(w.row);
-      final at = Offset(ox, oy + baselineOff);
-      final lit = smoothstep(w0.start - 0.12, w0.start + 0.05, t);
-      final progress = lit <= 0 ? 0.0 : clamp01((t - w0.start + 0.08) / math.max(w0.end - w0.start, 0.12));
-      final burst = _ignition(w0, t);
-      final heat = _heat(w0, t, line.exit);
-      MacText.drawOnBaseline(canvas, w0.text, p.font, const Color.fromRGBO(0, 0, 0, 0.42), at.translate(0, fs * 0.045));
-      MacText.drawOnBaseline(canvas, w0.text, p.font, unlit.color, at);
-      final box = Rect.fromLTRB(ox - fs * 0.3, oy - halfGlyph - fs * 0.6, ox + w.width + fs * 0.3, oy + halfGlyph + fs * 0.6);
-      if (progress >= 0.999) {
-        _gradientText(canvas, w0.text, p.font, at, box,
-            _vgrad(oy + halfGlyph, oy - halfGlyph, [hot.color, hot.mix(amber, 0.20 + 0.12 * beat).color, c.highlight.mix(amber, 0.42).color], const [0, 0.44, 1]));
-        MacText.drawOnBaseline(canvas, w0.text, p.font, const RGBA(1, 0.985, 0.95).alpha(0.30 + 0.12 * heat).color, at);
-        final rim = const RGBA(1, 0.93, 0.75).alpha(_q(0.22 + 0.10 * heat)).color;
-        MacText.drawOnBaselineWith(
-            canvas, w0.text, p.font, macStroke(rim, math.max(0.6, fs * 0.018), join: StrokeJoin.round), 'flr|${rim.toARGB32()}|${fs.toStringAsFixed(1)}', at);
-      } else if (progress > 0.001) {
-        final edge = ox - fs * 0.10 + (w.width + fs * 0.20) * progress;
-        final yTop = oy - halfGlyph - fs * 0.42;
-        final yHeight = (halfGlyph + fs * 0.42) * 2;
-        // As on the Mac, the karaoke clip is never lifted: every later word of the line (and
-        // the word embers) stays inside it until that word is sung (clipToLayer on the shared
-        // context in FlameStyle.drawLine).
-        canvas.save();
-        heldClips++;
-        canvas.clipRect(Rect.fromLTWH(ox - fs * 0.14, yTop, math.max(0, edge - (ox - fs * 0.14)), yHeight));
-        _gradientText(canvas, w0.text, p.font, at, box,
-            _vgrad(oy + halfGlyph, oy - halfGlyph, [hot.color, hot.mix(amber, 0.22).color, c.highlight.mix(amber, 0.44).color], const [0, 0.48, 1]));
-        final wx = math.max(ox, math.min(ox + w.width, edge));
-        final wr = fs * (0.16 + 0.07 * burst);
-        canvas.drawOval(Rect.fromLTWH(wx - wr, oy - halfGlyph * 0.9 - wr * 1.7, wr * 2, halfGlyph * 1.8 + wr * 3.4),
-            Paint()
-              ..shader = ui.Gradient.radial(Offset(wx, oy), math.max(wr * 1.8, halfGlyph), [const RGBA(1, 0.98, 0.90).alpha(0.82).color, amber.alpha(0.38).color, amber.alpha(0).color],
-                  const [0, 0.5, 1]));
-      }
-      if (burst > 0.02 && !env.reduceMotion && !isPrevious) {
-        final ringAge = t - w0.start;
-        if (ringAge >= 0 && ringAge < 0.42) {
-          final r = fs * (0.24 + 1.15 * Ease.outCubic(ringAge / 0.42));
-          final ringAlpha = (1 - smoothstep(0.20, 0.42, ringAge)) * 0.30;
-          canvas.drawOval(Rect.fromLTWH(ox + w.width * 0.5 - r, oy - r * 0.62, r * 2, r * 1.24), macStroke(amber.alpha(ringAlpha).color, math.max(0.8, fs * 0.030)));
-        }
-      }
+      final ox = geo.centerX + w.x, oy = geo.rowY(w.row);
+      final on = Attack.light(t - w.word.start);
+      final prog = clamp01((t - w.word.start) / math.max(w.word.end - w.word.start, 0.12));
+      final edge = ox + w.width * prog + feather * on;
+      placed.add((w, ox, oy, on, edge, _wordHeat(w.word, t), on > 0 && edge - feather >= ox + w.width + 1));
     }
+    final bounds = Rect.fromLTRB(geo.textLeft - fs * 2, geo.textTop - fs * 1.5, geo.textRight + fs * 2, geo.textBottom + fs * 1.5);
 
-    canvas.saveLayer(null, _add());
-    final cols = [rose, amber, hot];
-    for (var i = 0; i < 3; i++) {
-      canvas.drawPath(wordEmbers[i], Paint()..color = cols[i].alpha(0.34 + 0.20 * i).color);
+    canvas.saveLayer(bounds, Paint()..color = Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0)));
+    canvas.translate(geo.centerX, geo.cy);
+    canvas.scale(scale);
+    canvas.translate(-geo.centerX, -geo.cy);
+
+    // The sung letters glow like hot metal.
+    final gb = fs * 0.20;
+    canvas.saveLayer(bounds, _plus()..imageFilter = ui.ImageFilter.blur(sigmaX: gb, sigmaY: gb));
+    for (final (w, ox, oy, on, edge, heat, _) in placed) {
+      if (on <= 0) continue;
+      canvas.save();
+      canvas.clipRect(Rect.fromLTRB(ox - fs, -1e5, edge, 1e5));
+      MacText.drawOnBaseline(canvas, w.word.text, p.font, _fc(_glowColor(pal, heat).alpha(math.min(1, 0.20 + 0.55 * heat))), Offset(ox, oy + baselineOff));
+      canvas.restore();
     }
     canvas.restore();
-    for (var i = 0; i < heldClips; i++) {
+
+    for (final (w, ox, oy, on, edge, heat, done) in placed) {
+      final at = Offset(ox, oy + baselineOff);
+      if (!done) MacText.drawOnBaseline(canvas, w.word.text, p.font, pal.unsung.color, at);
+      if (on <= 0) continue;
+      final lit = _litColor(pal, heat).color;
+      if (done) {
+        MacText.drawOnBaseline(canvas, w.word.text, p.font, lit, at);
+        continue;
+      }
+      final box = Rect.fromLTRB(ox - feather * 2, oy - fs * 1.2, ox + w.width + feather * 3, oy + fs * 1.2);
+      canvas.saveLayer(box, Paint());
+      MacText.drawOnBaseline(canvas, w.word.text, p.font, lit, at);
+      canvas.drawRect(
+          box,
+          Paint()
+            ..blendMode = BlendMode.dstIn
+            ..shader = ui.Gradient.linear(Offset(edge - feather, 0), Offset(edge + feather, 0), const [Color(0xFFFFFFFF), Color(0x00FFFFFF)]));
+      canvas.restore();
+    }
+
+    // Firelight from below.
+    canvas.saveLayer(bounds, _plus());
+    for (final (w, ox, oy, _, _, _, _) in placed) {
+      MacText.drawOnBaseline(canvas, w.word.text, p.font, const Color(0xFFFFFFFF), Offset(ox, oy + baselineOff));
+    }
+    final fl0 = _fc(pal.firelight.alpha(math.min(1, 0.34 * light))), fl1 = _fc(pal.firelight.alpha(0));
+    for (var r = 0; r < line.rows; r++) {
+      final oy = geo.rowY(r);
+      final y0 = r == 0 ? bounds.top - fs : oy - geo.lineHeight / 2;
+      final y1 = r == line.rows - 1 ? bounds.bottom + fs : oy + geo.lineHeight / 2;
+      canvas.drawRect(
+          Rect.fromLTRB(bounds.left - fs, y0, bounds.right + fs, y1),
+          Paint()
+            ..blendMode = BlendMode.srcIn
+            ..shader = ui.Gradient.linear(Offset(0, oy + halfGlyph), Offset(0, oy - halfGlyph), [fl0, fl1]));
+    }
+    canvas.restore();
+
+    // The hottest point is the leading edge of the word being sung.
+    for (final (w, ox, oy, on, edge, _, done) in placed) {
+      if (!(on > 0 && !done)) continue;
+      final e = edge - feather;
+      final box = Rect.fromLTRB(ox - fs * 0.5, oy - fs * 1.2, ox + w.width + fs * 0.5, oy + fs * 1.2);
+      canvas.saveLayer(box, _plus());
+      MacText.drawOnBaseline(canvas, w.word.text, p.font, const Color(0xFFFFFFFF), Offset(ox, oy + baselineOff));
+      final hot = pal.whiteHot;
+      canvas.drawRect(
+          box,
+          Paint()
+            ..blendMode = BlendMode.srcIn
+            ..shader = ui.Gradient.linear(Offset(e - fs * 0.45, 0), Offset(e + feather * 1.6, 0), [_fc(hot.alpha(0)), _fc(hot.alpha(0.55 * on)), _fc(hot.alpha(0))],
+                const [0, 0.75, 1]));
       canvas.restore();
     }
     canvas.restore();
   }
+}
 
-  static double _q(double a) => (a.clamp(0.0, 1.0) * 64).roundToDouble() / 64;
+double _wrapHue(double h) => h - h.floorToDouble();
 
-  /// Text filled with a shader: the glyphs as a mask, the gradient composited into them.
-  static void _gradientText(Canvas canvas, String text, MacFont font, Offset at, Rect box, Shader shader) {
-    canvas.saveLayer(box, Paint());
-    MacText.drawOnBaseline(canvas, text, font, const Color(0xFFFFFFFF), at);
-    canvas.drawRect(
-        box,
-        Paint()
-          ..shader = shader
-          ..blendMode = BlendMode.srcIn);
-    canvas.restore();
+double _hueDelta(double a, double b) {
+  var d = _wrapHue(b - a);
+  if (d > 0.5) d -= 1;
+  return d;
+}
+
+(double, double, double) _hsvOf(RGBA c) {
+  final mx = math.max(c.r, math.max(c.g, c.b)), mn = math.min(c.r, math.min(c.g, c.b)), d = mx - mn;
+  var h = 0.0;
+  if (d > 0) {
+    if (mx == c.r) {
+      h = (c.g - c.b) / d;
+    } else if (mx == c.g) {
+      h = (c.b - c.r) / d + 2;
+    } else {
+      h = (c.r - c.g) / d + 4;
+    }
+    h /= 6;
+    if (h < 0) h += 1;
   }
+  return (h, mx == 0 ? 0 : d / mx, mx);
+}
+
+/// FlamePalette: a flame's own colours, leaning a little to a warm album, and the night around it.
+class _FlamePalette {
+  factory _FlamePalette(LyricColors colors, AlbumBackground? background) {
+    final hl = RGBA(colors.highlight.r, colors.highlight.g, colors.highlight.b);
+    var (hue, sat, _) = _hsvOf(hl);
+    if (sat < 0.15 && background != null) {
+      for (final c in [background.light, background.surface]) {
+        final v = _hsvOf(RGBA(c.r, c.g, c.b));
+        if (v.$2 >= 0.15) {
+          hue = v.$1;
+          sat = v.$2;
+          break;
+        }
+      }
+    }
+    final pull = (background == null ? 0.35 : 0.9) * smoothstep(0.12, 0.45, sat);
+    double near(double c, double w) {
+      final d = _hueDelta(hue, c).abs() / w;
+      return math.exp(-d * d);
+    }
+
+    final warm = math.min(1.0, near(0.07, 0.09) + near(0.0, 0.05));
+    final rose = pull * near(0.92, 0.06);
+    final lean = pull * warm * _hueDelta(0.07, hue).clamp(-0.06, 0.06);
+    RGBA shift(RGBA c, double k, double toward) {
+      final (h, s, v) = _hsvOf(c);
+      return rgbaHsv(_wrapHue(h + lean * k - rose * 0.035 * toward), s, v);
+    }
+
+    const core = RGBA(1.0, 0.95, 0.82);
+    final yellow = shift(const RGBA(1.0, 0.80, 0.38), 0.6, 0);
+    final orange = shift(const RGBA(1.0, 0.50, 0.10), 1.0, 0.4);
+    final red = shift(const RGBA(0.92, 0.24, 0.05), 1.0, 1.0);
+    final deep = shift(const RGBA(0.55, 0.08, 0.03), 1.0, 1.2);
+
+    RGBA toLum(RGBA c, double l) {
+      final cur = math.max(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, 1e-4);
+      final k = l / cur;
+      return RGBA(math.min(1, c.r * k), math.min(1, c.g * k), math.min(1, c.b * k));
+    }
+
+    var top = const RGBA(0.010, 0.009, 0.016), mid = const RGBA(0.030, 0.016, 0.016), low = const RGBA(0.080, 0.030, 0.016);
+    var high = const RGBA(0.16, 0.15, 0.17);
+    if (background != null) {
+      final sh = RGBA(background.shadow.r, background.shadow.g, background.shadow.b);
+      final su = RGBA(background.surface.r, background.surface.g, background.surface.b);
+      top = top.mix(toLum(sh.mix(su, 0.4), 0.016), 0.85);
+      mid = mid.mix(toLum(su, 0.026), 0.55);
+      low = low.mix(toLum(su.mix(orange, 0.5), 0.05), 0.3);
+      high = high.mix(toLum(su, 0.15), 0.4);
+    }
+    return _FlamePalette._(
+      core: core,
+      yellow: yellow,
+      orange: orange,
+      red: red,
+      deep: deep,
+      glow: orange.mix(red, 0.35),
+      firelight: const RGBA(1.0, 0.62, 0.28).mix(orange, 0.3),
+      smokeLit: const RGBA(0.36, 0.24, 0.18),
+      smokeHigh: high,
+      skyTop: top,
+      skyMid: mid,
+      skyLow: low,
+      char: const RGBA(0.035, 0.020, 0.016),
+      unsung: colors.text.mix(colors.secondary, 0.7),
+      lit: const RGBA(1.0, 0.72, 0.40).mix(yellow, 0.25).mix(RGBA(colors.text.r, colors.text.g, colors.text.b), 0.18),
+      whiteHot: const RGBA(1.0, 0.95, 0.80),
+    );
+  }
+
+  const _FlamePalette._({
+    required this.core,
+    required this.yellow,
+    required this.orange,
+    required this.red,
+    required this.deep,
+    required this.glow,
+    required this.firelight,
+    required this.smokeLit,
+    required this.smokeHigh,
+    required this.skyTop,
+    required this.skyMid,
+    required this.skyLow,
+    required this.char,
+    required this.unsung,
+    required this.lit,
+    required this.whiteHot,
+  });
+
+  final RGBA core, yellow, orange, red, deep, glow, firelight, smokeLit, smokeHigh, skyTop, skyMid, skyLow, char, unsung, lit, whiteHot;
 }
