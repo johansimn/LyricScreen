@@ -3,13 +3,17 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyricscreen_mobile/core/album_colors.dart';
 import 'package:lyricscreen_mobile/core/demo_content.dart';
 import 'package:lyricscreen_mobile/core/settings.dart';
+import 'package:lyricscreen_mobile/core/style_catalog.dart';
+import 'package:lyricscreen_mobile/ui/lyric_stage.dart';
 import 'package:lyricscreen_mobile/ui/styles/aurora_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/branches_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/cables_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/cereal_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/codestyle_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/constellation_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/construction_style.dart';
@@ -35,7 +39,9 @@ import 'package:lyricscreen_mobile/ui/styles/prism_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/rain_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/scope_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/ship_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/slime_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/spatial_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/stained_glass_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/stardust_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/typeset_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/vinyl_style.dart';
@@ -59,7 +65,8 @@ import 'package:material_ui/material_ui.dart';
 const _size = Size(360, 240);
 const _step = 1 / 60;
 const _from = -1.0; // song time never runs earlier (the Mac's windows start at -1 too)
-const _to = StyleSample.length + 2;
+// Past the song's end far enough that DJ Booth and Vinyl (with Reduce Motion) go to sleep too.
+const _to = StyleSample.length + 6;
 
 /// Motion seen at song time t, in an idle stretch whose frame on screen is [shown], that the
 /// Mac's demand also sleeps through: the reason, or null.
@@ -238,27 +245,38 @@ void main() {
     'Map': (env) => _mac(const MapStyle(), env, (p, shown, t) => _mapQuirk(p, t, env)),
     'Hyperspace': (env) => _mac(const HyperspaceStyle(), env, (p, shown, t) => _hyperspaceQuirk(p, t)),
     'Flame': (env) => _mac(const FlameStyle(), env),
-    'DJ Booth': (env) => _mac(const DJBoothStyle(), env),
+    // DJBoothStyle: the beams, lasers, confetti and the beat's bob move with t (less under Reduce
+    // Motion), while the demand sleeps before the first line's lead-in and after the last's tail.
+    'DJ Booth': (env) => _mac(const DJBoothStyle(), env,
+        (p, shown, t) => _outsideSong((at) => const DJBoothStyle().demand(p, at, env), shown) ? 'the club moves with no line up' : null),
     'Aurora': (env) => _mac(const AuroraStyle(), env, (p, shown, t) => _auroraQuirk(p, t, env)),
     'Ink': (env) => _mac(const InkStyle(), env, (p, shown, t) => _inkQuirk(p, t)),
     'Neon': (env) => _mac(const NeonStyle(), env),
     'Vinyl': (env) => _mac(const VinylStyle(), env),
     'Stardust': (env) => _mac(const StardustStyle(), env),
     'Prism': (env) => _mac(const PrismStyle(), env),
-    'Rain': (env) => _mac(const RainStyle(), env, (p, shown, t) => _glowQuirk(p, t, env, 6)),
+    'Rain': (env) => _mac(const RainStyle(), env, (p, shown, t) => _glowQuirk(p, t, env, 8)),
     'Orbit': (env) => _mac(const OrbitStyle(), env, (p, shown, t) => _outsideSpansQuirk(p, t)),
     'Scope': (env) => _mac(const ScopeStyle(), env),
     'Liquid Glass': (env) => _mac(const LiquidGlassStyle(), env),
     'Halo': (env) => _mac(const HaloStyle(), env, (p, shown, t) => _glowQuirk(p, t, env, 4)),
     'Spatial': (env) => _mac(const SpatialStyle(), env),
+    // ConstellationStyle: the sky twinkles at every t, but with motion on its spans run from 0 to
+    // the end of the closing rest (`duration + 2`).
     'Constellation': (env) => _stage(debugConstellationFrames, env,
-        (f, shown, t) => t < _step ? 'the sky twinkles before the song starts' : null),
+        (f, shown, t) => _outsideSong(f.demand, shown) ? 'the sky twinkles before and after the song' : null),
+    'Darts': (env) => _stage(debugDartsFrames, env),
+    'Slime': (env) => _stage(debugSlimeFrames, env),
+    'Stained Glass': (env) => _stage(debugStainedGlassFrames, env, (f, shown, t) => _stainedGlassQuirk(f, env, shown, t)),
+    // CerealStyle: the milk's sheen and the loops around the rim drift with t, while the demand
+    // sleeps until half a second before the first line and from half a second after the last.
+    'Cereal': (env) => _stage(debugCerealFrames, env,
+        (f, shown, t) => _outsideSong(f.demand, shown) ? 'the milk and the loops drift with no line up' : null),
+    'Mosaic': (env) => _stage(debugMosaicFrames, env),
     // CablesStyle: every cable's idle vibration and sag sway with t (a quarter as much under
     // Reduce Motion), while the demand sleeps before the first line and after the last.
-    'Darts': (env) => _stage(debugDartsFrames, env),
-    'Mosaic': (env) => _stage(debugMosaicFrames, env),
     'Cables': (env) => _stage(debugCablesFrames, env,
-        (f, shown, t) => _outsideSong(f, shown) ? 'the cables sway with no line up' : null),
+        (f, shown, t) => _outsideSong(f.demand, shown) ? 'the cables sway with no line up' : null),
     'Construction': (env) => _stage(debugConstructionFrames, env, (f, shown, t) => _constructionQuirk(f, env, shown)),
   };
 
@@ -273,6 +291,102 @@ void main() {
       });
     }
   }
+
+  // The gate only saves a frame if nothing else repaints the stage's layer. LyricStage relays out
+  // every tick (its LayoutBuilder rebuilds), which repaints whatever shares its layer, so each
+  // gated stage needs a layer of its own. Drive the real LyricStage through an idle stretch (no
+  // new stage picture) and through an animating one (a new picture every tick).
+  for (final MapEntry(key: name, value: probeFor) in styles.entries) {
+    testWidgets('$name in LyricStage: idle ticks record no new picture, animating ticks do', (tester) async {
+      final id = StyleID.values.firstWhere((s) => s.title == name);
+      final moving = _stretch(probeFor(_env(reduceMotion: false)).demand, idle: false);
+      expect(moving, isNotNull, reason: '$name never animates');
+      var rm = false;
+      var idle = _stretch(probeFor(_env(reduceMotion: false)).demand, idle: true);
+      if (idle == null) {
+        rm = true;
+        idle = _stretch(probeFor(_env(reduceMotion: true)).demand, idle: true);
+      }
+      expect(idle, isNotNull, reason: '$name never sleeps');
+      expect(await _newPictures(tester, id, moving!, reduceMotion: false), 5, reason: '$name animating at $moving');
+      expect(await _newPictures(tester, id, idle!, reduceMotion: rm), 0,
+          reason: '$name idle at $idle${rm ? ' (Reduce Motion)' : ''} still paints: its CustomPaint shares a layer');
+    });
+  }
+}
+
+/// The start of the first 0.1 s stretch where [demand] sleeps throughout (or animates).
+double? _stretch(FrameDemand Function(double t) demand, {required bool idle}) {
+  for (var t = _from; t < _to; t += _step) {
+    var ok = true;
+    for (var u = t; u <= t + 0.1; u += 0.01) {
+      final d = demand(u);
+      if (idle ? !(d is FrameIdle && (d.until == null || d.until! > t + 0.12)) : d is! FrameAnimating) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return t;
+  }
+  return null;
+}
+
+/// Pumps [style] in a LyricStage at `from`, then five 10 ms ticks: how many of them recorded a new
+/// picture for the stage's painters (the backdrop has its own layer and is left out).
+Future<int> _newPictures(WidgetTester tester, StyleID style, double from, {required bool reduceMotion}) async {
+  final settings = AppSettings.memory()..setReduceMotion(reduceMotion);
+  Widget at(double t) => MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: _size.width,
+            height: _size.height,
+            child: LyricStage(
+              style: style,
+              lyrics: StyleSample.lyrics,
+              time: t,
+              colors: AlbumColors.fallback().vibrant.lyrics,
+              albumBackground: null,
+              settings: settings,
+              duration: StyleSample.length,
+              backdrop: false,
+            ),
+          ),
+        ),
+      );
+  await tester.pumpWidget(at(from));
+  await tester.pump();
+  var last = _stagePictures(tester);
+  var fresh = 0;
+  for (var k = 1; k <= 5; k++) {
+    await tester.pumpWidget(at(from + k * 0.01));
+    final now = _stagePictures(tester);
+    if (now != last) fresh++;
+    last = now;
+  }
+  await tester.pumpWidget(const SizedBox());
+  return fresh;
+}
+
+/// The picture layers under the repaint boundary of every CustomPaint on screen.
+String _stagePictures(WidgetTester tester) {
+  final ids = <int>[];
+  void pictures(Layer? l) {
+    for (; l != null; l = l.nextSibling) {
+      if (l is PictureLayer) ids.add(identityHashCode(l));
+      if (l is ContainerLayer) pictures(l.firstChild);
+    }
+  }
+
+  for (final r in tester.allRenderObjects) {
+    if (r is! RenderCustomPaint || r.painter == null) continue;
+    RenderObject? b = r;
+    while (b != null && !b.isRepaintBoundary) {
+      b = b.parent;
+    }
+    final layer = b?.debugLayer;
+    if (layer is ContainerLayer) pictures(layer.firstChild);
+  }
+  return ids.join(',');
 }
 
 // MARK: - Motion the Mac's demand sleeps through as well
@@ -315,7 +429,8 @@ String? _mapQuirk(MapPrepared p, double t, MacEnv env) {
 /// window when motion is on, though `lit` fades it either way; so does a symbol chip, which
 /// still fades in over 0.08 s (Codestyle Visual); and the scroll and caret move in
 /// 1 ms glides that get no window (`cD > 0.001`), so a frame drawn inside one sleeps with the move
-/// unfinished.
+/// unfinished. Once the song is over the caret switches to its dim state at `blinkStop` (a hard
+/// step under Reduce Motion), but only the demand with motion on wakes for it.
 String? _codestyleQuirk(CodePrepared p, double shown, double t, MacEnv env) {
   if (!env.reduceMotion) return null;
   if (_inAny([for (var i = 0; i < p.calmStart.length; i++) (p.calmStart[i], p.calmEnd[i])], t)) {
@@ -335,6 +450,8 @@ String? _codestyleQuirk(CodePrepared p, double shown, double t, MacEnv env) {
   if (_inAny(chips, t)) return 'Reduce Motion sleeps through a chip fading in';
   final e = CodestyleStyle.lastEvent(p, shown);
   if (shown - e < 0.001 && t - _step < e + 0.001) return 'a 1 ms Reduce Motion glide caught mid-way';
+  // The step `t > blinkStop` happens in the first frame past it (the one before may sit on it).
+  if (t > p.blinkStop && t - _step <= p.blinkStop + 1e-9) return 'Reduce Motion sleeps through the caret dimming at the end';
   return null;
 }
 
@@ -392,13 +509,24 @@ String? _inkQuirk(EffectLayout p, double t) {
 /// (`0.06 * sin(t * 0.5 + phase)`) even under Reduce Motion, which sleeps between events.
 /// Allowed only before the first line's first event and after the last one, where the Mac sleeps.
 String? _constructionQuirk(_Frames f, MacEnv env, double shown) {
-  if (!_outsideSong(f, shown)) return null;
+  if (!_outsideSong(f.demand, shown)) return null;
   return env.reduceMotion ? 'the crane hooks bob under Reduce Motion' : 'the site moves with no line up';
 }
 
 /// Whether the frame shown at `shown` sleeps before the song's first event or after its last.
-bool _outsideSong(_Frames f, double shown) {
-  final first = (f.demand(-1e9) as FrameIdle).until;
-  final d = f.demand(shown);
+bool _outsideSong(FrameDemand Function(double t) demand, double shown) {
+  final first = (demand(-1e9) as FrameIdle).until;
+  final d = demand(shown);
   return d is FrameIdle && (d.until == null || d.until == first);
+}
+
+/// StainedGlassStyle: the dust drifts and the god-ray sways with t, but the demand sleeps before
+/// the first line and after the last one is gone. With Reduce Motion the window light still
+/// follows the song energy, which decays for 2.5 s after each word starts, past the word's busy
+/// span (`end + 0.55`).
+String? _stainedGlassQuirk(_Frames f, MacEnv env, double shown, double t) {
+  if (!env.reduceMotion) return _outsideSong(f.demand, shown) ? 'the dust drifts with no line up' : null;
+  return _inAny([for (final w in _words) (w.start, w.start + 2.5)], t)
+      ? 'Reduce Motion: the window light fades with the song energy'
+      : null;
 }

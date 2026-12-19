@@ -620,9 +620,13 @@ class _MacStyleStageState<P> extends State<MacStyleStage<P>> {
     hit ??= _Prepared(key, style.prepare(MacTimeline.of(lyrics, duration), env));
     _preparedCache[key] = hit;
     if (_preparedCache.length > 90) _preparedCache.remove(_preparedCache.keys.first);
-    return CustomPaint(
-      size: args.canvas,
-      painter: _MacPainter<P>(style, hit.value as P, args.time, env, _shown, GlyphSampler.revision),
+    // Its own layer: the stage around it relays out every tick, which would repaint a shared
+    // layer and draw the frames the demand skips.
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: args.canvas,
+        painter: _MacPainter<P>(style, hit.value as P, args.time, env, _shown, GlyphSampler.revision),
+      ),
     );
   }
 }
