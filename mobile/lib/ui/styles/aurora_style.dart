@@ -10,10 +10,15 @@ import 'effect_stage.dart';
 import 'fx_kit.dart';
 import 'mac_kit.dart';
 
-/// Aurora, ported from AuroraFX.swift: northern lights coloured by the album. Each curtain is a
-/// folded sheet of rays seen from below, bunching and brightening in its folds, with a hot lower
-/// hem; sung words swell the curtain above them. Stars, horizon haze and ice crystals fill the sky,
-/// and the line sits beneath, each word filling with light as it is sung.
+/// Aurora, ported from AuroraFX.swift: northern lights over a mountain lake. A cached plate holds
+/// the night (gradient, airglow, a faint Milky Way, stars) and the lake mirroring it; a second one
+/// the snowy range, forested hills and spruces with their reflections. Three folded curtains, far
+/// to near, carry rays coloured by height above their lower border (green 557.7 nm border, red
+/// 630 nm crown, a little blue-violet at the top, a pink fringe in surges), leaning towards the
+/// album's colours. Lyrics drive the light, frame for frame as on the Mac: a sung word brightens
+/// the curtain above it, draws the sheet down towards it and sends a ripple along the fold; every
+/// line opens with a substorm surge. Words float above the lake, raked by the aurora's light, and
+/// the water mirrors them.
 class AuroraStage extends StatelessWidget {
   const AuroraStage({super.key, required this.args});
   final EffectStageArgs args;
@@ -28,8 +33,24 @@ class AuroraStyle extends FxStyle {
   @override
   String get id => 'aurora';
 
+  static const enter = 0.55, exit = 0.7;
+
+  /// How long a sung word's light stays on the curtain, and how long a line's surge runs.
+  static const wordLife = 2.4, surgeLife = 3.4;
+
+  /// A line drifts up into the light and fades as the next one rises into place.
+  static const leaveTime = 0.62;
+
+  static double surgeStart(ELine l) => l.words.isEmpty ? l.start : l.words.first.start;
+
   @override
-  List<EffectSpan> spans(List<ELine> lines) => EffectTiming.standard(lines, enter: 0.55, wordAfter: 1.4, exit: 0.7);
+  List<EffectSpan> spans(List<ELine> lines) => [
+        ...EffectTiming.standard(lines, enter: enter, wordAfter: wordLife, exit: exit),
+        for (final l in lines) ...[
+          EffectSpan(surgeStart(l) - 0.04, surgeStart(l) + surgeLife, 120),
+          EffectSpan(l.end - enter - 0.02, l.end - enter + leaveTime, 120),
+        ],
+      ];
 
   @override
   double? get ambient => 120;
@@ -37,337 +58,139 @@ class AuroraStyle extends FxStyle {
   @override
   FxOptions get options => const FxOptions(baseSize: 52, wrap: 0.72, lineSpacing: 1.3);
 
-  static const _segFrac = [0.0, 0.07, 0.27, 0.56, 1.0];
-  static const _segAlpha = [0.7, 0.42, 0.2, 0.09];
-  static const _segLevel = [0.4, 0.68, 1.0];
-  static const _curtains = [
-    _Curtain(0.63, 0.12, 0.32, 10.5, 0.20, 3, 4.2),
-    _Curtain(0.55, 0.17, 0.5, 7.5, 0.3, 2, 2.1),
-    _Curtain(0.43, 0.36, 1.0, 6.0, 0.45, 1, 0),
-  ];
+  static const lightBins = 64;
+  static const _levelAlpha = [0.12, 0.26, 0.45, 0.68, 0.95];
+  static const _rayStops = [0.0, 0.015, 0.04, 0.08, 0.14, 0.22, 0.32, 0.44, 0.58, 0.74, 0.88, 1.0];
+  static const _sheetAlpha = [0.24, 0.15, 0.09, 0.055];
+  static const _sheetFrac = [0.10, 0.24, 0.46, 0.80];
+  static const _reflectionSmear = [(-3.5, 0.30), (-1.2, 0.55), (0.0, 1.0), (1.6, 0.55), (4.0, 0.30)];
+
+  static _Scene _sceneOf(EffectLayout p, MacEnv env) {
+    final W = p.W, H = p.H, top = env.topInset;
+    final sky = math.max(H - top, 1.0);
+    final wide = smoothstep(0.8, 2.4, W / sky);
+    return _Scene(W, H, top, sky, p.unit, (top + sky * (0.75 - 0.05 * wide)).roundToDouble(), top + sky * (0.57 - 0.07 * wide), wide);
+  }
+
+  static List<_Curtain> _curtains(_Scene sc) {
+    final w = sc.wide;
+    return [
+      _Curtain(0.60 - 0.02 * w, 0.20, 0.45, 7.0, 0.25, 0.03, 0.12, 0.55, 0.75, 3, 4.2),
+      _Curtain(0.45 - 0.03 * w, 0.34, 0.62, 5.5, 0.38, 0.05, 0.30, 0.25, 0.85, 2, 2.1),
+      _Curtain(0.34 - 0.05 * w, 0.68, 1.0, 4.2, 0.62, 0.075, 0.46, 0.0, 0.0, 1, 0),
+    ];
+  }
 
   @override
   void paint(Canvas canvas, Size size, EffectLayout p, double t, MacEnv env) {
-    final W = p.W, H = p.H, u = p.unit;
-    const top = 0.0;
-    final sky = H - top;
-    final tm = env.reduceMotion ? 0.0 : t;
-    final pal = _AuroraPalette(env.colors, env.album);
-    final detail = env.reduceMotion ? 0.52 : (env.lowPower ? 0.74 : 1.0);
-    final beatEnergy = EffectTiming.energy(p, t, decay: 0.72);
-    final surge = 1 + 0.62 * math.min(beatEnergy, 1.7);
-    final full = Offset.zero & size;
+    final sc = _sceneOf(p, env);
+    final W = sc.W, H = sc.H;
+    final rm = env.reduceMotion;
+    final tm = rm ? 0.0 : t;
+    final pal = AuroraPalette(env.colors, env.album);
+    final detail = env.lowPower ? 0.62 : 1.0;
+    final act = _activity(p, t, sc, !rm);
 
-    if (env.fullScreen) {
-      final night = pal.night;
-      final horizon = night.mix(pal.lower, 0.12), midSky = night.mix(pal.upper, 0.10);
-      canvas.drawRect(
-          full,
-          Paint()
-            ..shader = ui.Gradient.linear(const Offset(0, top), Offset(0, H),
-                [night.alpha(0.88).color, midSky.alpha(0.78).color, horizon.alpha(0.66).color, night.alpha(0.74).color], const [0, 0.45, 0.78, 1]));
+    final land = _AuroraLand.make(sc, p.seed);
+    final key = '${W.round()}x${H.round()}|${sc.top.round()}|${sc.shore}|${p.seed}|${env.lowPower}|${pal.key}';
+    final back = _AuroraPlates.image('$key|back', () => _backPlate(sc, pal, p.seed, env.lowPower));
+    final plate = Paint()..filterQuality = FilterQuality.medium;
+    canvas.drawImageRect(back, Rect.fromLTWH(0, 0, back.width.toDouble(), back.height.toDouble()), Rect.fromLTWH(0, 0, W, H), plate);
+    _drawTwinkles(canvas, p, sc, tm, pal, detail);
+
+    final cs = _curtains(sc);
+    final built = [for (final c in cs) _build(c, p, sc, tm, act, detail, !rm)];
+    final stops = [for (final c in cs) rayStopColors(pal, c.haze)];
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, W, sc.shore));
+    _drawAurora(canvas, cs, built, stops, sc, pal, act, false, 1, env.lowPower);
+    canvas.restore();
+    if (H > sc.shore) {
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(0, sc.shore, W, H - sc.shore));
+      canvas.translate(0, 2 * sc.shore);
+      canvas.scale(1, -1);
+      _drawAurora(canvas, cs, built, stops, sc, pal, act, true, 0.62, env.lowPower);
+      canvas.restore();
     }
-    _drawStars(canvas, p, top, sky, pal);
-    _drawHorizonHaze(canvas, p, top, sky, tm, pal, detail, beatEnergy, full);
-    _drawTwinkles(canvas, p, top, sky, tm, detail, beatEnergy, pal);
+    final front = _AuroraPlates.image('$key|front', () => _frontPlate(sc, land, pal));
+    canvas.drawImageRect(
+        front, Rect.fromLTWH(0, 0, front.width.toDouble(), front.height.toDouble()), Rect.fromLTWH(0, land.plateTop, W, H - land.plateTop), plate);
+    _drawLandLight(canvas, sc, land, pal, act);
+    _drawWords(canvas, p, sc, t, tm, env, pal, act, _mergedLight(built));
+    _drawDust(canvas, p, sc, tm, pal, detail, act);
+  }
 
-    final pulses = <(double, double, double)>[];
-    final stage = p.onStage(t, enter: 0.55, exit: 0.7);
-    for (final s in stage) {
-      for (final w in s.line.words) {
+  // MARK: Activity
+
+  static _Activity _activity(EffectLayout p, double t, _Scene sc, bool motion) {
+    final a = _Activity();
+    final i = p.line(t, lead: 0.1);
+    if (i < 0) return a;
+    final W = sc.W;
+    var sum = 0.0;
+    for (var j = math.max(0, i - 2); j <= i; j++) {
+      final l = p.lines[j];
+      for (final w in l.words) {
         final age = t - w.start;
-        if (age <= 0 || age >= 1.35) continue;
-        final a = Attack.light(age, tau: 0.04) * math.exp(-age / 0.68) * smoothstep(1.35, 0.95, age);
-        pulses.add((W / 2 + w.x + w.width / 2, a * 1.35, (120 + 560 * age) * u));
+        if (!(age > 0 && age < wordLife)) continue;
+        final cut = smoothstep(wordLife, wordLife * 0.62, age);
+        final light = Attack.light(age, tau: 0.045) * math.exp(-age / 0.85) * cut;
+        final lean = (1 - math.exp(-age / 0.26)) * math.exp(-age / 0.95) * cut / 0.47;
+        a.pulses.add(_Pulse(W / 2 + w.x + w.width / 2, light, lean, age));
+        sum += light;
       }
-    }
-    final built = [for (final c in _curtains) _build(c, p, top, sky, tm, pulses, beatEnergy, detail)];
-
-    // Diffuse sheet light and bloom.
-    canvas.saveLayer(
-        full,
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..imageFilter = ui.ImageFilter.blur(sigmaX: 10 * u, sigmaY: 10 * u));
-    for (var ci = 0; ci < _curtains.length; ci++) {
-      final c = _curtains[ci], b = built[ci];
-      final cols = pal.segSets[ci % pal.segSets.length];
-      canvas.drawPath(b.hem, Paint()..color = pal.hemColors[ci % 3].alpha(math.min(1, 0.65 * surge * c.gain * pal.gain)).color);
-      const sheetA = [0.28, 0.16, 0.09];
-      for (var k = 0; k < b.sheet.length; k++) {
-        canvas.drawPath(b.sheet[k], Paint()..color = cols[math.min(k + 1, cols.length - 1)].alpha(math.min(1, sheetA[k] * surge * c.gain * pal.gain)).color);
-      }
-    }
-    canvas.restore();
-    // Crisp rays and hems.
-    canvas.saveLayer(full, Paint()..blendMode = BlendMode.plus);
-    for (var ci = 0; ci < _curtains.length; ci++) {
-      final c = _curtains[ci], b = built[ci];
-      final cols = pal.segSets[ci % pal.segSets.length];
-      final k = surge * c.gain * pal.gain;
-      for (var seg = 0; seg < 4; seg++) {
-        for (var lv = 0; lv < 3; lv++) {
-          canvas.drawPath(b.rays[seg * 3 + lv], Paint()..color = cols[seg].alpha(math.min(1, _segAlpha[seg] * _segLevel[lv] * k)).color);
-        }
-      }
-      canvas.drawPath(b.fringe, Paint()..color = pal.fringeColors[ci % 3].alpha(math.min(1, 0.24 * k)).color);
-      canvas.drawPath(b.hem, Paint()..color = pal.hemColors[ci % 3].alpha(math.min(1, 0.72 * k)).color);
-      canvas.drawPath(b.filaments, macStroke(cols[0].alpha(math.min(1, 0.15 * k)).color, math.max(0.55, 0.8 * u), cap: StrokeCap.round));
-    }
-    canvas.restore();
-
-    // Beat surge ripples.
-    if (beatEnergy > 0.02) {
-      canvas.saveLayer(
-          full,
-          Paint()
-            ..blendMode = BlendMode.plus
-            ..imageFilter = ui.ImageFilter.blur(sigmaX: 14 * u, sigmaY: 14 * u));
-      for (var ci = 0; ci < _curtains.length; ci++) {
-        canvas.drawPath(built[ci].hem, Paint()..color = pal.hemColors[ci % 3].alpha(0.17 * math.min(beatEnergy, 1.7) * _curtains[ci].gain).color);
-      }
-      for (var k = 0; k < 3; k++) {
-        final cols = pal.segSets[k % pal.segSets.length];
-        final yBase = top + sky * (0.56 + 0.06 * k);
-        final wave = Path();
-        for (var step = 0; step <= 40; step++) {
-          final x = W * step / 40;
-          final yy = yBase + math.sin(step * 0.34 + t * (1.7 + 0.4 * k) + k * 1.9) * sky * (0.035 + 0.02 * math.min(beatEnergy, 1.5));
-          if (step == 0) {
-            wave.moveTo(x, yy);
-          } else {
-            wave.lineTo(x, yy);
+      final s0 = surgeStart(l);
+      final age = t - s0;
+      if (age > 0 && age < surgeLife) {
+        final gap = j > 0 ? s0 - p.lines[j - 1].lastWordEnd : 4.0;
+        final dense = l.words.where((w) => w.start < s0 + 1.6).length.toDouble();
+        final strength = 0.5 + 0.32 * smoothstep(0.3, 3.0, gap) + 0.18 * smoothstep(1, 4, dense);
+        final cut = smoothstep(surgeLife, surgeLife * 0.55, age);
+        final s = strength * Attack.light(age, tau: 0.09) * math.exp(-age / 1.25) * cut;
+        a.surge += 0.45 * s;
+        if (motion) {
+          var lo = double.infinity, hi = -double.infinity;
+          for (final w in l.words) {
+            lo = math.min(lo, W / 2 + w.x);
+            hi = math.max(hi, W / 2 + w.x);
           }
-        }
-        canvas.drawPath(wave, macStroke(cols[2].alpha(0.12 * math.min(beatEnergy, 1.7)).color, (2.2 + 2.0 * k) * u, cap: StrokeCap.round));
-      }
-      canvas.restore();
-    }
-
-    final cy = p.centreY(0.72);
-    canvas.drawOval(
-        Rect.fromLTWH(W * 0.10, cy - p.lineHeight * 1.05, W * 0.80, p.lineHeight * 2.10),
-        Paint()
-          ..color = pal.night.mix(const RGBA(0, 0, 0), 0.35).alpha(0.34).color
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 26 * u));
-    {
-      canvas.saveLayer(
-          full,
-          Paint()
-            ..blendMode = BlendMode.plus
-            ..imageFilter = ui.ImageFilter.blur(sigmaX: 26 * u, sigmaY: 26 * u));
-      final veil = Rect.fromLTWH(W * 0.08, cy - p.lineHeight * 1.35, W * 0.84, p.lineHeight * 2.7);
-      canvas.drawOval(
-          veil,
-          Paint()
-            ..shader = ui.Gradient.radial(Offset(W / 2, cy), W * (0.46 + 0.05 * math.min(beatEnergy, 1.5)), [
-              pal.glow.alpha(0.12 + 0.16 * beatEnergy).color,
-              pal.lower.alpha(0.05 + 0.04 * beatEnergy).color,
-              pal.upper.alpha(0.02 * beatEnergy).color,
-              pal.glow.alpha(0).color,
-            ], const [0, 1 / 3, 2 / 3, 1]));
-      canvas.restore();
-    }
-
-    _drawIce(canvas, p, top, sky, tm, detail, pal, false);
-    final glows = <(EWord, Offset, double, double)>[];
-    final fs = p.fontSize;
-    for (final s in stage) {
-      final alpha = s.presence;
-      if (alpha <= 0.002) continue;
-      final rise = s.shift(p.lineHeight * 0.95);
-      for (final w in s.line.words) {
-        var o = p.origin(s.line, w, W / 2, cy);
-        o = Offset(o.dx, o.dy + rise);
-        final age = t - w.start;
-        final on = Attack.light(age);
-        final feather = math.max(4.0, 9 * u);
-        final edge = o.dx + w.width * w.progress(t) + feather * on;
-        p.drawWord(canvas, w.text, o.translate(0, fs * 0.045), _q(Color.fromRGBO(0, 0, 0, 0.58 * alpha)));
-        final unlit = env.colors.secondary.mix(env.colors.text, 0.62).alpha(alpha);
-        final litC = env.colors.text.mix(const RGBA(1, 1, 1), 0.18).alpha(alpha);
-        final done = edge - feather >= o.dx + w.width + 1;
-        if (!done) p.drawWord(canvas, w.text, o, _q(unlit.color));
-        if (on > 0) {
-          if (done) {
-            p.drawWord(canvas, w.text, o, _q(litC.color));
-          } else {
-            final bounds = Rect.fromLTRB(o.dx - feather * 2, o.dy - fs * 2, o.dx + w.width + feather * 3, o.dy + fs * 2);
-            canvas.saveLayer(bounds, Paint());
-            p.drawWord(canvas, w.text, o, _q(litC.color));
-            canvas.drawRect(
-                bounds,
-                Paint()
-                  ..blendMode = BlendMode.dstIn
-                  ..shader = ui.Gradient.linear(Offset(edge - feather, 0), Offset(edge + feather, 0), const [Color(0xFFFFFFFF), Color(0x00FFFFFF)]));
-            canvas.restore();
-          }
-          final rim = Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeJoin = StrokeJoin.round
-            ..strokeWidth = math.max(0.7, (1.05 + 0.35 * math.min(beatEnergy, 1.5)) * u)
-            ..color = _q(pal.hot.alpha(math.min(1, (0.22 + 0.22 * math.min(beatEnergy, 1.5)) * on * alpha)).color);
-          MacText.drawWith(canvas, w.text, p.font, rim, 'au|${rim.color.toARGB32()}|${rim.strokeWidth.toStringAsFixed(2)}', o, anchor: MacAnchor.leading);
-          final g = on * (0.22 + 0.78 * math.exp(-age / 0.5)) * alpha * (0.9 + 0.25 * math.min(beatEnergy, 1.5));
-          if (g > 0.01) glows.add((w, o, edge, g));
+          if (!lo.isFinite) lo = hi = W / 2;
+          final xc = (lo + hi) / 2;
+          final reach = W * 0.62 * (1 - math.exp(-age / 0.9));
+          final sigma = W * (0.07 + 0.05 * age);
+          a.fronts.add(_Front(xc - reach, s, sigma));
+          a.fronts.add(_Front(xc + reach, s, sigma));
         }
       }
     }
-    if (glows.isNotEmpty) {
-      canvas.saveLayer(full, Paint()..blendMode = BlendMode.plus);
-      for (final (w, o, edge, g) in glows) {
-        canvas.save();
-        canvas.clipRect(Rect.fromLTRB(o.dx - 50, -1e5, edge, 1e5));
-        final c = _q(pal.glow.mix(pal.hot, 0.25 + 0.25 * math.min(beatEnergy, 1.5)).alpha(math.min(1, 0.5 * g * surge)).color);
-        final paint = Paint()
-          ..color = c
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, fs * 0.22);
-        MacText.drawWith(canvas, w.text, p.font, paint, 'aug|${c.toARGB32()}', o, anchor: MacAnchor.leading);
-        canvas.restore();
-      }
-      canvas.restore();
-    }
-    _drawIce(canvas, p, top, sky, tm, detail, pal, true);
+    a.level = 1.5 * (1 - math.exp(-(0.55 * sum + a.surge) / 1.5));
+    return a;
   }
 
-  static Color _q(Color c) => c.withValues(alpha: (c.a * 64).roundToDouble() / 64);
+  // MARK: Curtains
 
-  static void _drawHorizonHaze(Canvas canvas, EffectLayout p, double top, double sky, double t, _AuroraPalette pal, double detail, double energy, Rect full) {
-    final surge = 1 + 0.55 * math.min(energy, 1.6);
-    final W = p.W, u = p.unit;
-    final y = top + sky * 0.66;
-    canvas.saveLayer(
-        full,
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..imageFilter = ui.ImageFilter.blur(sigmaX: 24 * u, sigmaY: 24 * u));
-    canvas.drawRect(
-        Rect.fromLTWH(-W * 0.1, y, W * 1.2, sky * 0.24),
-        Paint()
-          ..shader = ui.Gradient.linear(Offset(0, y), Offset(0, y + sky * 0.24), [
-            pal.lower.alpha(0).color,
-            pal.lower.alpha(math.min(1, 0.14 * surge * detail)).color,
-            pal.upper.alpha(math.min(1, 0.07 * surge * detail)).color,
-            pal.lower.alpha(0).color,
-          ], const [0, 0.42, 0.72, 1]));
-    canvas.restore();
-    final breathe = 0.5 + 0.5 * math.sin(t * 0.09 + 1.7);
-    canvas.drawOval(
-        Rect.fromLTWH(W * 0.12, y - sky * 0.04, W * 0.76, sky * 0.14),
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..color = pal.glow.alpha((0.025 + 0.025 * breathe) * surge * detail).color
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 42 * u));
-  }
-
-  static void _drawTwinkles(Canvas canvas, EffectLayout p, double top, double sky, double t, double detail, double energy, _AuroraPalette pal) {
-    final W = p.W, u = p.unit;
-    final count = ((p.W > 900 ? 26 : 16) * detail).floor();
-    for (var i = 0; i < count; i++) {
-      final (a, b, c) = hash3(i, 8, 41, p.seed);
-      final x = a * W, y = top + sky * (0.08 + 0.52 * b);
-      final phase = t * (0.35 + 0.55 * c) + a * 6.283 + b * 3.1;
-      final tw = math.pow(math.max(0.0, math.sin(phase)), 7).toDouble();
-      if (tw <= 0.015) continue;
-      final r = (0.55 + 1.15 * c * c) * u;
-      final cool = const RGBA(0.82, 0.90, 1).mix(pal.hot, 0.32);
-      final warm = const RGBA(1, 0.92, 0.82).mix(pal.upper, 0.30);
-      final col = (b < 0.55 ? cool : warm).alpha(math.min(1, 0.55 * tw * detail * (1 + 0.45 * math.min(energy, 1.5))));
-      canvas.drawCircle(Offset(x, y), r, Paint()
-        ..blendMode = BlendMode.plus
-        ..color = col.color);
-      if (tw > 0.55) {
-        final arm = r * 4.2;
-        final glint = Path()
-          ..moveTo(x - arm, y)
-          ..lineTo(x + arm, y)
-          ..moveTo(x, y - arm)
-          ..lineTo(x, y + arm);
-        canvas.drawPath(glint, macStroke(col.alpha(0.35 * tw).color, math.max(0.45, 0.6 * u), cap: StrokeCap.round)..blendMode = BlendMode.plus);
-      }
-    }
-  }
-
-  static void _drawIce(Canvas canvas, EffectLayout p, double top, double sky, double t, double detail, _AuroraPalette pal, bool foreground) {
-    final W = p.W, u = p.unit;
-    final count = ((foreground ? 26 : 44) * detail).floor();
-    if (count <= 0 || sky <= 1) return;
-    for (var i = 0; i < count; i++) {
-      final (a, b, c) = hash3(i, foreground ? 9 : 4, 23, p.seed);
-      final speed = (foreground ? 0.020 : 0.010) + 0.014 * c;
-      final drift = (foreground ? 12 : 7) * u * (0.4 + c);
-      var x = a * W + math.sin(t * (0.10 + 0.08 * b) + c * 6.283) * drift + t * 5 * u * (0.2 + c);
-      x = x % W;
-      var y = top + (b * sky + t * speed * sky) % sky;
-      if (y < top) y += sky;
-      final r = (foreground ? 0.75 : 0.45) * (0.55 + 1.5 * c * c) * u;
-      final alpha = (foreground ? 0.26 : 0.14) * (0.45 + 0.55 * a) * detail;
-      final col = const RGBA(0.78, 0.90, 1.0).mix(pal.lower, 0.34).alpha(alpha);
-      canvas.drawCircle(Offset(x, y), r, Paint()
-        ..blendMode = BlendMode.plus
-        ..color = col.color);
-      if (foreground && c > 0.72) {
-        final halo = r * 4.5;
-        canvas.drawCircle(
-            Offset(x, y),
-            halo,
-            Paint()
-              ..blendMode = BlendMode.plus
-              ..shader = ui.Gradient.radial(Offset(x, y), halo, [col.alpha(0.10).color, col.alpha(0).color]));
-      }
-    }
-  }
-
-  static void _drawStars(Canvas canvas, EffectLayout p, double top, double sky, _AuroraPalette pal) {
-    final W = p.W, u = p.unit;
-    final faint = List.generate(4, (_) => Path());
-    final bright = <(Offset, double, RGBA)>[];
-    final count = math.min(220.0, math.max(40.0, W * sky / 5200)).floor();
-    for (var i = 0; i < count; i++) {
-      final (a, b, c) = hash3(i, 3, 71, p.seed);
-      final (m, tint, _) = hash3(i, 5, 13, p.seed);
-      final y = top + sky * 0.64 * b;
-      final fade = 1 - smoothstep(0.35, 0.64, b);
-      final mag = m * m * m;
-      final r = math.max(0.45, (0.5 + 1.25 * mag) * u);
-      final x = a * W;
-      if (mag > 0.55 && c > 0.4) {
-        final cool = const RGBA(0.82, 0.88, 1).mix(pal.hot, 0.34);
-        final warm = const RGBA(1, 0.93, 0.82).mix(pal.upper, 0.32);
-        bright.add((Offset(x, y), r, (tint < 0.5 ? cool : warm).alpha(fade)));
-      } else {
-        final lv = math.min(3, ((mag * 0.6 + c * 0.4) * 4 * fade).floor());
-        faint[lv].addOval(Rect.fromCircle(center: Offset(x, y), radius: r));
-      }
-    }
-    for (var lv = 0; lv < 4; lv++) {
-      canvas.drawPath(faint[lv], Paint()..color = const RGBA(0.9, 0.93, 1).alpha(0.22 + 0.17 * lv).color);
-    }
-    for (final (c, r, col) in bright) {
-      final halo = r * 3.2;
-      canvas.drawCircle(c, halo, Paint()..shader = ui.Gradient.radial(c, halo, [col.alpha(0.22).color, col.alpha(0).color]));
-      canvas.drawCircle(c, r, Paint()..color = col.alpha(0.95).color);
-    }
-  }
-
-  static _Built _build(_Curtain c, EffectLayout p, double top, double sky, double t, List<(double, double, double)> pulses, double beatEnergy,
-      double detail) {
-    final W = p.W, u = p.unit;
-    final y0 = top + sky * c.hem;
-    final h0 = sky * c.height;
-    final ds = math.max(c.spacing * u / math.max(detail, 0.5), 1.1);
+  static _Built _build(_Curtain c, EffectLayout p, _Scene sc, double t, _Activity act, double detail, bool motion) {
+    final W = sc.W, u = sc.u;
+    final y0 = sc.top + sc.sky * c.hem;
+    final L = sc.sky * c.length;
+    final ds = math.max(c.spacing * u / detail, 1.5);
     final seed = p.seed + c.salt * 0x9E3779B9;
-    const modes = [(0.042, 0.62, 0.012), (0.0115, 0.24, -0.03), (0.0017, 0.09, 0.055)];
-    final rays = List.generate(12, (_) => Path());
-    final hemTop = <Offset>[], hemBottom = <Offset>[], fringe = <Offset>[], fringeBottom = <Offset>[], base = <Offset>[];
-    final tops = [<Offset>[], <Offset>[], <Offset>[]];
-    final filaments = Path();
-    final s0 = -0.1 * W;
-    final n = math.min((1.2 * W / ds).floor(), 2400);
+    const modes = [(0.042, 0.62, 0.010), (0.013, 0.23, -0.026), (0.0022, 0.085, 0.05)];
+    final target = sc.cy - p.lineHeight * 0.95;
+    final b = _Built()
+      ..bucketH = math.max(3 * u, 1.5)
+      ..length = L;
+    final hemTop = <Offset>[], hemBottom = <Offset>[], fringeTop = <Offset>[], fringeBottom = <Offset>[];
+    final base = <Offset>[], crownLow = <Offset>[], crownHigh = <Offset>[];
+    final tops = [<Offset>[], <Offset>[], <Offset>[], <Offset>[]];
+    final n = math.min((1.2 * W / ds).floor(), 3000);
+    final binW = W / lightBins;
+    var fringeSum = 0.0;
     for (var i = 0; i < n; i++) {
       final (j1, r2, r3) = hash3(i, c.salt, 31, p.seed);
-      final (r4, r5, _) = hash3(i, c.salt, 37, p.seed);
-      final s = s0 + (i + 0.85 * (j1 - 0.5)) * ds;
+      final (_, r5, _) = hash3(i, c.salt, 37, p.seed);
+      final s = -0.1 * W + (i + 0.85 * (j1 - 0.5)) * ds;
       var x = s, yh = y0;
       for (var k = 0; k < modes.length; k++) {
         final m = modes[k];
@@ -377,89 +200,827 @@ class AuroraStyle extends FxStyle {
         yh -= m.$1 * W * c.rho * math.cos(th);
       }
       final sx = s / W - 0.5;
-      yh += sky * 0.06 * sx * sx * 4 + 5 * u * math.sin(s / W * 7.1 + t * 0.23 + c.phase);
-      final patch = smoothstep(0.12, 0.88, valueNoise(s / W * 3.4 - t * 0.045 + c.salt * 7.7, seed));
-      final flick = valueNoise(t * (0.32 + 0.3 * r5) + i * 17.31, seed + 99);
-      var swell = 0.0;
-      for (final q in pulses) {
-        final d = (x - q.$1) / q.$3;
-        swell += q.$2 * math.exp(-d * d);
+      yh += sc.sky * c.bow * sx * sx * 4 + 4 * u * math.sin(s / W * 6.3 + t * 0.21 + c.phase);
+      final persp = (1 + 1.4 * (y0 - yh) / sc.sky).clamp(0.65, 1.45);
+
+      var swell = 0.0, lean = 0.0, ripple = 0.0;
+      for (final q in act.pulses) {
+        final d = s - q.x;
+        final sg = (80 + 280 * q.age) * u;
+        swell += q.light * math.exp(-d * d / (sg * sg));
+        if (motion) {
+          final sl = (85 + 120 * q.age) * u;
+          lean += q.lean * math.exp(-d * d / (sl * sl));
+          final f = d.abs() - 430 * u * q.age;
+          final rw = (34 + 30 * q.age) * u;
+          ripple += q.light * math.exp(-f * f / (rw * rw));
+        }
       }
-      final beatWave = 0.5 + 0.5 * math.sin(s / W * 9.0 - t * 2.6 + c.salt * 1.4);
-      final env = 0.18 + 0.82 * patch;
-      final bright = env * (0.45 + 0.85 * flick * flick) * (1 + 1.65 * swell + 0.78 * beatEnergy * (0.55 + 0.65 * beatWave));
-      final persp = (1 + 1.6 * (y0 - yh) / sky).clamp(0.6, 1.5);
-      final h = h0 * (0.42 + 0.78 * r2) * persp * (0.75 + 0.25 * env) * (1 + 0.38 * swell + 0.42 * beatEnergy * (0.55 + 0.65 * beatWave));
-      final w = (1.6 + 5.5 * r3 * r3) * u * math.min(bright, 2.2) * (1 + 0.35 * math.min(beatEnergy, 1.5));
-      final hb = h0 * persp * (0.35 + 0.65 * env) * (1 + 0.3 * swell + 0.22 * beatEnergy);
+      var surge = act.surge;
+      for (final f in act.fronts) {
+        final d = (s - f.x) / f.sigma;
+        surge += f.a * math.exp(-d * d);
+      }
+      if (motion) {
+        yh += math.min(math.max(0.0, target - yh) * c.reach, 0.065 * sc.sky) * math.min(lean, 1.2);
+        yh -= 9 * u * ripple;
+        x += 5 * u * ripple * math.sin(s / (11 * u));
+      }
+
+      final patch = smoothstep(0.08, 0.92, valueNoise(s / W * 3.1 - t * 0.035 + c.salt * 7.7, seed));
+      final arc = 1 - c.extent * smoothstep(0.30, 0.62, valueNoise(s / W * 1.3 + t * 0.012 + c.salt * 2.9, seed + 3));
+      final pulsate = valueNoise(t * 0.23 + s / W * 2.3 + c.salt * 3.3, seed + 7);
+      final bundle = valueNoise(s / (15 * u) - t * 2.1 + c.salt * 11.3, seed + 13);
+      final flick = valueNoise(t * (0.55 + 1.05 * r5) + i * 17.31, seed + 99);
+      final envB = (0.14 + 0.86 * patch) * arc;
+      final texture = (0.25 + 1.05 * bundle * bundle) * (0.6 + 0.6 * flick * flick);
+      final bright = (envB * (0.70 + 0.30 * pulsate) * (1 + 1.6 * swell + 1.1 * ripple + 1.2 * surge) + arc * (0.30 * swell + 0.22 * ripple + 0.16 * surge)) * texture;
+
+      final tall = valueNoise(s / (W * 0.09) + t * 0.05 + c.salt * 5.1, seed + 21);
+      final h = math.min(L * 1.15, L * (0.38 + 0.62 * tall) * (0.72 + 0.48 * r2) * persp * (0.78 + 0.22 * envB) * (1 + 0.28 * swell + 0.32 * surge));
+      final w = (1.3 + 3.0 * r3 * r3) * u * (0.7 + 0.3 * math.min(bright, 2.5));
+
+      final hb = L * persp * (0.42 + 0.58 * envB) * (0.55 + 0.45 * tall) * (1 + 0.25 * swell + 0.3 * surge) * (0.62 + 0.38 * math.min(bright, 1.5));
       base.add(Offset(x, yh + 0.5 * u));
-      const fr = [0.12, 0.38, 0.8];
-      for (var k = 0; k < 3; k++) {
-        tops[k].add(Offset(x, yh - hb * fr[k] * (0.6 + 0.4 * math.min(bright, 1.4))));
+      for (var k = 0; k < 4; k++) {
+        tops[k].add(Offset(x, yh - hb * _sheetFrac[k]));
       }
-      final bb = math.min(bright, 1.6);
-      final th = (0.15 + 1.4 * bb * bb) * u;
+      crownLow.add(Offset(x, yh - hb * 0.34));
+      crownHigh.add(Offset(x, yh - hb * (0.95 + 0.25 * math.min(surge, 1.5))));
+      final bb = math.min(bright, 1.8);
+      final th = (0.06 + 1.2 * bb * bb) * u;
       hemTop.add(Offset(x, yh - th));
-      hemBottom.add(Offset(x, yh + 0.4 * u));
-      fringe.add(Offset(x, yh + 0.4 * u));
-      fringeBottom.add(Offset(x, yh + (0.4 + 2.6 * math.min(bright, 1.4)) * u));
-      if (w <= 0.12) continue;
-      final lean = -(x - W / 2) / W * 0.10;
-      final lv = r4 < 0.45 ? 0 : (r4 < 0.85 ? 1 : 2);
-      for (var seg = 0; seg < 4; seg++) {
-        final ya = yh - h * _segFrac[seg], yb = yh - h * _segFrac[seg + 1];
-        final xa = x + lean * h * _segFrac[seg], xb = x + lean * h * _segFrac[seg + 1];
-        final wb = seg == 3 ? w * 0.15 : w;
-        rays[seg * 3 + lv].addPolygon([Offset(xa - w / 2, ya), Offset(xb - wb / 2, yb), Offset(xb + wb / 2, yb), Offset(xa + w / 2, ya)], true);
-      }
-      if (i.isEven) {
-        final fx = x + lean * h * 0.30;
-        filaments
-          ..moveTo(fx, yh - 0.4 * u)
-          ..lineTo(fx + lean * h * 0.58, yh - h * 0.94);
+      hemBottom.add(Offset(x, yh + 0.5 * u));
+      final fl = math.min(surge + 0.35 * swell, 1.6);
+      fringeTop.add(Offset(x, yh + 0.5 * u));
+      fringeBottom.add(Offset(x, yh + (0.6 + (1.2 + 7.0 * fl) * math.min(bright, 1.5)) * u));
+      fringeSum += fl;
+
+      final bin = (x / binW).toInt().clamp(0, lightBins - 1);
+      b.light[bin] += math.min(bright, 2.5) * w / u;
+
+      if (bright <= 0.07) continue;
+      final lv = bright < 0.25 ? 0 : (bright < 0.55 ? 1 : (bright < 0.95 ? 2 : (bright < 1.5 ? 3 : 4)));
+      final tilt = -(x - W / 2) / W * 0.10;
+      final key = (yh / b.bucketH).floor();
+      final anchor = key * b.bucketH;
+      final group = b.rays.putIfAbsent(key, () => List.generate(_levelAlpha.length, (_) => Path()));
+      final tw = w * 0.22;
+      final ly = yh - anchor;
+      group[lv].addPolygon([
+        Offset(x - w / 2, ly),
+        Offset(x + tilt * h - tw / 2, ly - h),
+        Offset(x + tilt * h + tw / 2, ly - h),
+        Offset(x + w / 2, ly),
+      ], true);
+    }
+    Path band(List<Offset> a, List<Offset> z) => Path()..addPolygon([...a, ...z.reversed], true);
+    b.hem = band(hemTop, hemBottom);
+    b.fringe = band(fringeTop, fringeBottom);
+    b.sheet = [for (final tp in tops) band(tp, base)];
+    b.crown = band(crownHigh, crownLow);
+    b.fringeLevel = n > 0 ? fringeSum / n : 0;
+    final norm = c.gain / math.max(W / ds / lightBins * 2.2, 1);
+    for (var k = 0; k < lightBins; k++) {
+      b.light[k] *= norm;
+    }
+    return b;
+  }
+
+  /// AuroraFX.emission: light at height fraction f above a ray's lower border.
+  static RGBA emission(AuroraPalette pal, double f, double haze) {
+    final g = math.exp(-f / 0.14) * (1 + 0.7 * math.exp(-f / 0.014));
+    final r = pal.wRed * 0.34 * smoothstep(0.15, 0.45, f) * math.exp(-math.max(0, f - 0.45) / 0.30) * (1 - smoothstep(0.80, 1, f));
+    final v = pal.wViolet * 0.17 * smoothstep(0.24, 0.58, f) * (1 - smoothstep(0.74, 1, f));
+    final green = pal.green.mix(const RGBA(0.55, 0.70, 0.62), haze * 0.45);
+    return RGBA(g * green.r + r * pal.red.r + v * pal.violet.r, g * green.g + r * pal.red.g + v * pal.violet.g, g * green.b + r * pal.red.b + v * pal.violet.b);
+  }
+
+  static List<RGBA> rayStopColors(AuroraPalette pal, double haze) {
+    final out = <RGBA>[];
+    for (final f in _rayStops) {
+      final e = emission(pal, f, haze);
+      final m = math.max(e.r, math.max(e.g, e.b));
+      if (m > 1) {
+        out.add(RGBA(e.r / m, e.g / m, e.b / m).mix(const RGBA(1, 1, 1), 0.6 * (1 - 1 / m)));
+      } else {
+        out.add(m > 1e-4 ? RGBA(e.r / m, e.g / m, e.b / m, m) : (out.isEmpty ? pal.red : out.last).alpha(0));
       }
     }
-    Path poly(List<Offset> a, List<Offset> b) => Path()..addPolygon([...a, ...b.reversed], true);
-    return _Built(rays, poly(hemTop, hemBottom), poly(fringe, fringeBottom), [for (final tp in tops) poly(tp, base)], filaments);
+    for (var k = out.length - 1; k > 0; k--) {
+      if (out[k].a < 1e-4) out[k] = RGBA(out[k - 1].r, out[k - 1].g, out[k - 1].b, 0);
+    }
+    return out;
   }
+
+  static RGBA _sheetColor(AuroraPalette pal, int k, double haze) {
+    final e = emission(pal, const [0.06, 0.16, 0.34, 0.58][k], haze);
+    final a = math.max(math.max(e.r, math.max(e.g, e.b)), 1e-4);
+    return RGBA(e.r / a, e.g / a, e.b / a);
+  }
+
+  /// A colour at full float precision (faint additive light loses too much in 8 bits).
+  static Color _fc(RGBA c) => Color.from(alpha: c.a.clamp(0.0, 1.0), red: c.r.clamp(0.0, 1.0), green: c.g.clamp(0.0, 1.0), blue: c.b.clamp(0.0, 1.0));
+
+  static Paint _plus(Color c) => Paint()
+    ..blendMode = BlendMode.plus
+    ..color = c;
+
+  static void _drawAurora(Canvas canvas, List<_Curtain> cs, List<_Built> bs, List<List<RGBA>> stops, _Scene sc, AuroraPalette pal, _Activity act,
+      bool reflection, double opacity, bool low) {
+    final u = sc.u;
+    final lift = 1 + 0.30 * act.level;
+    final blur = (reflection ? 14 : 10) * u;
+    canvas.saveLayer(
+        null,
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..color = Color.fromRGBO(0, 0, 0, opacity)
+          ..imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur));
+    for (var ci = 0; ci < cs.length; ci++) {
+      final curtain = cs[ci], b = bs[ci];
+      final g = curtain.gain * pal.gain * lift;
+      canvas.drawPath(b.crown, _plus(pal.red.mix(pal.violet, 0.2).alpha(math.min(1, 0.055 * pal.wRed * g * (1 + 1.4 * act.surge))).color));
+      for (var j = 0; j < b.sheet.length; j++) {
+        canvas.drawPath(b.sheet[j], _plus(_sheetColor(pal, j, curtain.haze).alpha(math.min(1, _sheetAlpha[j] * g)).color));
+      }
+      canvas.drawPath(b.hem, _plus(pal.green.mix(const RGBA(1, 1, 1), 0.2).alpha(math.min(1, 0.5 * g)).color));
+      final fringe = pal.wPink * math.min(1, 0.2 + 1.4 * b.fringeLevel);
+      canvas.drawPath(b.fringe, _plus(pal.pink.alpha(math.min(1, 0.55 * fringe * g)).color));
+    }
+    canvas.restore();
+
+    // Tiles keep the reflection to the diffuse light and draw the rays unsoftened.
+    if (low && reflection) return;
+    final rb = (reflection ? 2.6 : 0.9) * u;
+    final layer = Paint()
+      ..blendMode = BlendMode.plus
+      ..color = Color.fromRGBO(0, 0, 0, opacity);
+    if (!low) layer.imageFilter = ui.ImageFilter.blur(sigmaX: rb, sigmaY: rb);
+    canvas.saveLayer(null, layer);
+    final cull = sc.mirror(sc.H);
+    for (var ci = 0; ci < cs.length; ci++) {
+      final curtain = cs[ci], b = bs[ci];
+      final g = curtain.gain * pal.gain * lift;
+      // One gradient per brightness level, anchored at the bucket's lower border (y = 0 locally).
+      final paints = <Paint>[
+        for (final la in _levelAlpha)
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..shader = ui.Gradient.linear(Offset.zero, Offset(0, -b.length), [for (final c in stops[ci]) _fc(c.alpha(math.min(1, la * g)))], _rayStops),
+      ];
+      final keys = b.rays.keys.toList()..sort();
+      for (final key in keys) {
+        final anchor = key * b.bucketH;
+        if (reflection && anchor + b.bucketH < cull) continue;
+        final group = b.rays[key]!;
+        canvas.save();
+        canvas.translate(0, anchor);
+        for (var lv = 0; lv < _levelAlpha.length; lv++) {
+          canvas.drawPath(group[lv], paints[lv]);
+        }
+        canvas.restore();
+      }
+      canvas.drawPath(b.hem, _plus(pal.green.mix(const RGBA(1, 1, 1), 0.3).alpha(math.min(1, 0.5 * g)).color));
+      final fringe = pal.wPink * math.min(1, 0.15 + 1.5 * b.fringeLevel);
+      canvas.drawPath(b.fringe, _plus(pal.pink.alpha(math.min(1, 0.32 * fringe * g)).color));
+    }
+    canvas.restore();
+  }
+
+  static List<double> _mergedLight(List<_Built> bs) {
+    final out = List<double>.filled(lightBins, 0);
+    for (final b in bs) {
+      for (var k = 0; k < lightBins; k++) {
+        out[k] += b.light[k];
+      }
+    }
+    final soft = List<double>.filled(lightBins, 0);
+    for (var k = 0; k < lightBins; k++) {
+      var s = 0.0, wsum = 0.0;
+      for (var d = -3; d <= 3; d++) {
+        final j = k + d;
+        if (j < 0 || j >= lightBins) continue;
+        final wt = 4.0 - d.abs();
+        s += out[j] * wt;
+        wsum += wt;
+      }
+      soft[k] = s / wsum;
+    }
+    return soft;
+  }
+
+  // MARK: Land light
+
+  static void _drawLandLight(Canvas canvas, _Scene sc, _AuroraLand land, AuroraPalette pal, _Activity act) {
+    final k = 0.10 + 0.10 * act.level + 0.12 * act.surge;
+    final col = pal.green.mix(const RGBA(0.75, 0.85, 1), 0.35);
+    final top = land.rangeTop, bottom = sc.shore;
+    canvas.drawPath(
+        land.range,
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..shader = ui.Gradient.linear(Offset(0, top), Offset(0, bottom), [col.alpha(math.min(1, k)).color, col.alpha(math.min(1, k * 0.25)).color]));
+    if (sc.H <= sc.shore) return;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, sc.shore, sc.W, sc.H - sc.shore));
+    canvas.translate(0, 2 * sc.shore);
+    canvas.scale(1, -1);
+    canvas.drawPath(
+        land.range,
+        Paint()
+          ..blendMode = BlendMode.plus
+          ..shader = ui.Gradient.linear(Offset(0, top), Offset(0, bottom), [col.alpha(math.min(1, k * 0.5)).color, col.alpha(math.min(1, k * 0.12)).color]));
+    canvas.restore();
+  }
+
+  // MARK: Words
+
+  static Color _q(Color c) => c.withValues(alpha: (c.a * 64).roundToDouble() / 64);
+
+  static void _drawWords(Canvas canvas, EffectLayout p, _Scene sc, double t, double tm, MacEnv env, AuroraPalette pal, _Activity act, List<double> light) {
+    final u = sc.u, W = sc.W;
+    final stage = p.onStage(t, enter: enter, exit: exit);
+    if (stage.isEmpty) return;
+    final fs = p.fontSize;
+    final binW = W / lightBins;
+    double lightAt(double x) {
+      final f = x / binW - 0.5;
+      final i = f.floor(), fr = f - f.floorToDouble();
+      final a = light[i.clamp(0, lightBins - 1)], b = light[(i + 1).clamp(0, lightBins - 1)];
+      return math.min(1.6, a + (b - a) * fr);
+    }
+
+    final skyLight = pal.green.mix(const RGBA(1, 1, 1), 0.30);
+    final litColor = env.colors.text.mix(const RGBA(1, 1, 1), 0.2);
+    final unlitColor = env.colors.secondary.mix(env.colors.text, 0.42);
+    final placed = <_Placed>[];
+    for (final s in stage) {
+      final leave = smoothstep(s.line.end - enter, s.line.end - enter + leaveTime, t);
+      final alpha = smoothstep(0.3, 1, s.appear) * (1 - smoothstep(0, 0.6, leave));
+      if (alpha <= 0.002) continue;
+      final rise = (1 - Ease.outCubic(s.appear)) * p.lineHeight * 0.8 - Ease.inOutCubic(leave) * p.lineHeight * 0.85;
+      for (final w in s.line.words) {
+        final o0 = p.origin(s.line, w, W / 2, sc.cy);
+        final o = Offset(o0.dx, o0.dy + rise);
+        final age = t - w.start;
+        final on = Attack.light(age);
+        final feather = math.max(4.0, 9 * u);
+        final edge = o.dx + w.width * w.progress(t) + feather * on;
+        final fresh = age > 0 ? math.exp(-age / 0.55) * smoothstep(wordLife, wordLife * 0.6, age) : 0.0;
+        final glow = on * (0.30 + 0.70 * fresh) * alpha;
+        placed.add(_Placed(w, o, edge, feather, on, alpha, glow));
+      }
+    }
+
+    canvas.drawOval(
+        Rect.fromLTWH(W * 0.12, sc.cy - p.lineHeight * 0.95, W * 0.76, p.lineHeight * 1.9),
+        Paint()
+          ..color = pal.zenith.alpha(0.42).color
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 24 * u));
+
+    var block = Rect.zero;
+    for (final w in placed) {
+      final r = Rect.fromLTRB(w.o.dx - fs, w.o.dy - fs * 1.6, w.o.dx + w.word.width + fs, w.o.dy + fs * 1.6);
+      block = block.isEmpty ? r : block.expandToInclude(r);
+    }
+
+    void glowLayer() {
+      final gb = fs * 0.24;
+      canvas.saveLayer(
+          block,
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..imageFilter = ui.ImageFilter.blur(sigmaX: gb, sigmaY: gb));
+      for (final w in placed) {
+        if (w.glow <= 0.01) continue;
+        canvas.save();
+        canvas.clipRect(Rect.fromLTRB(w.o.dx - 60 * u, -1e5, w.edge, 1e5));
+        p.drawWord(canvas, w.word.text, w.o, _q(pal.glow.alpha(math.min(1, 0.55 * w.glow * (1 + 0.4 * act.level))).color));
+        canvas.restore();
+      }
+      canvas.restore();
+    }
+
+    glowLayer();
+    for (final w in placed) {
+      p.drawWord(canvas, w.word.text, w.o.translate(0, fs * 0.04), _q(Color.fromRGBO(0, 0, 0, 0.45 * w.alpha)));
+      _wipe(canvas, p, w, unlitColor.alpha(w.alpha), litColor.alpha(w.alpha), 1);
+      // The aurora rakes across the letters from above.
+      final x0 = w.o.dx, x1 = w.o.dx + math.max(w.word.width, 1);
+      final cols = <Color>[], st = <double>[];
+      for (var k = 0; k <= 6; k++) {
+        final f = k / 6;
+        final a = lightAt(x0 + (x1 - x0) * f) * (0.13 + 0.09 * act.level) * w.alpha;
+        cols.add(skyLight.alpha(math.min(1, a)).color);
+        st.add(f);
+      }
+      final box = Rect.fromLTRB(x0 - fs * 0.3, w.o.dy - fs * 1.2, x1 + fs * 0.3, w.o.dy + fs * 1.2);
+      canvas.saveLayer(box, Paint()..blendMode = BlendMode.plus);
+      p.drawWord(canvas, w.word.text, w.o, const Color(0xFFFFFFFF));
+      canvas.drawRect(
+          box,
+          Paint()
+            ..blendMode = BlendMode.srcIn
+            ..shader = ui.Gradient.linear(Offset(x0, 0), Offset(x1, 0), cols, st));
+      canvas.restore();
+      if (w.on > 0) {
+        final rim = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = math.max(0.7, 1.0 * u)
+          ..color = _q(pal.hot.alpha(math.min(1, (0.20 + 0.16 * act.level) * w.on * w.alpha)).color);
+        MacText.drawWith(canvas, w.word.text, p.font, rim, 'au2|${rim.color.toARGB32()}|${rim.strokeWidth.toStringAsFixed(2)}', w.o, anchor: MacAnchor.leading);
+      }
+    }
+
+    if (sc.H <= sc.shore) return;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, sc.shore + 1, W, sc.H - sc.shore));
+    canvas.translate(0, 2 * sc.shore);
+    canvas.scale(1, -1);
+    glowLayer();
+    final mb = 1.2 * u;
+    canvas.saveLayer(
+        block,
+        Paint()
+          ..color = const Color.fromRGBO(0, 0, 0, 0.34)
+          ..imageFilter = ui.ImageFilter.blur(sigmaX: mb, sigmaY: mb));
+    for (var k = 0; k < _reflectionSmear.length; k++) {
+      final (dy, a) = _reflectionSmear[k];
+      canvas.save();
+      canvas.translate(math.sin(k * 2.3 + tm * 0.9) * 1.4 * u, dy * u);
+      for (final w in placed) {
+        _wipe(canvas, p, w, unlitColor.alpha(w.alpha * 0.8), litColor.alpha(w.alpha), a);
+      }
+      canvas.restore();
+    }
+    canvas.restore();
+    canvas.restore();
+  }
+
+  /// The word unlit, then lit up to its edge with a soft feathered edge (AuroraFX.wipe); [k] scales
+  /// both colours' opacity.
+  static void _wipe(Canvas canvas, EffectLayout p, _Placed w, RGBA unlit, RGBA lit, double k) {
+    final o = w.o, feather = w.feather, edge = w.edge;
+    final done = edge - feather >= o.dx + w.word.width + 1;
+    if (!done) p.drawWord(canvas, w.word.text, o, _q(unlit.alpha(k).color));
+    if (w.on <= 0) return;
+    if (done) {
+      p.drawWord(canvas, w.word.text, o, _q(lit.alpha(k).color));
+      return;
+    }
+    final bounds = Rect.fromLTRB(o.dx - feather * 2, o.dy - p.fontSize * 2, o.dx + w.word.width + feather * 3, o.dy + p.fontSize * 2);
+    canvas.saveLayer(bounds, Paint());
+    p.drawWord(canvas, w.word.text, o, _q(lit.alpha(k).color));
+    canvas.drawRect(
+        bounds,
+        Paint()
+          ..blendMode = BlendMode.dstIn
+          ..shader = ui.Gradient.linear(Offset(edge - feather, 0), Offset(edge + feather, 0), const [Color(0xFFFFFFFF), Color(0x00FFFFFF)]));
+    canvas.restore();
+  }
+
+  // MARK: Twinkles and dust
+
+  static void _drawTwinkles(Canvas canvas, EffectLayout p, _Scene sc, double t, AuroraPalette pal, double detail) {
+    final u = sc.u;
+    final count = ((sc.W > 900 ? 22 : 14) * detail).floor();
+    for (var i = 0; i < count; i++) {
+      final (a, b, k) = hash3(i, 8, 41, p.seed);
+      final x = a * sc.W;
+      final y = sc.top + (sc.shore - sc.top) * (0.05 + 0.78 * b);
+      final low = smoothstep(0.4, 0.85, b);
+      final tw = 0.5 + 0.5 * math.sin(t * (1.6 + 2.2 * k) + a * 40) * math.sin(t * (0.7 + 0.9 * b) + k * 17);
+      final mag = 0.25 + 0.75 * k * k;
+      final alpha = mag * (0.35 + 0.65 * tw * (0.5 + 0.5 * low)) * (1 - 0.6 * low);
+      final r = (0.5 + 0.9 * mag) * u;
+      final col = (k < 0.5 ? pal.starCool : pal.starWarm).alpha(math.min(1, 0.85 * alpha));
+      canvas.drawCircle(Offset(x, y), r, _plus(col.color));
+      final halo = r * 3.4;
+      canvas.drawCircle(
+          Offset(x, y),
+          halo,
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..shader = ui.Gradient.radial(Offset(x, y), halo, [col.alpha(0.28).color, col.alpha(0).color]));
+    }
+  }
+
+  static void _drawDust(Canvas canvas, EffectLayout p, _Scene sc, double t, AuroraPalette pal, double detail, _Activity act) {
+    final u = sc.u, W = sc.W;
+    final count = (28 * detail).floor();
+    if (count <= 0) return;
+    final col = pal.green.mix(const RGBA(0.85, 0.92, 1), 0.6);
+    for (var i = 0; i < count; i++) {
+      final (a, b, k) = hash3(i, 9, 23, p.seed);
+      final fall = (0.006 + 0.010 * k) * sc.sky;
+      var x = a * W + math.sin(t * (0.13 + 0.09 * b) + k * 6.283) * 14 * u * (0.4 + k) + t * 3 * u * (0.2 + k);
+      x = x.remainder(W);
+      if (x < 0) x += W;
+      final span = sc.H - sc.top;
+      var y = sc.top + (b * span + t * fall).remainder(span);
+      if (y < sc.top) y += span;
+      final glint = math.pow(math.max(0.0, math.sin(t * (0.9 + 1.3 * k) + a * 31)), 12).toDouble();
+      final alpha = (0.05 + 0.10 * (0.5 + 0.5 * act.level) + 0.45 * glint) * (0.4 + 0.6 * a);
+      final r = (0.5 + 0.9 * k * k) * u;
+      canvas.drawCircle(Offset(x, y), r, _plus(col.alpha(math.min(1, alpha)).color));
+    }
+  }
+
+  // MARK: Plates
+
+  static double plateScale(double W) => math.min(2.0, 3072.0 / math.max(W, 1));
+
+  static void _linear(Canvas c, Rect rect, double y0, double y1, List<(double, RGBA)> stops, [double alpha = 1]) {
+    c.drawRect(
+        rect,
+        Paint()
+          ..shader = ui.Gradient.linear(Offset(0, y0), Offset(0, y1), [for (final s in stops) s.$2.alpha(alpha).color], [for (final s in stops) s.$1]));
+  }
+
+  static void _blob(Canvas c, Offset at, double r, RGBA col) {
+    if (r <= 0) return;
+    c.drawCircle(at, r, Paint()..shader = ui.Gradient.radial(at, r, [col.color, col.alpha(0.45).color, col.alpha(0).color], const [0, 0.45, 1]));
+  }
+
+  static ui.Image _record(double W, double H, double y0, void Function(Canvas c) draw) {
+    final scale = plateScale(W);
+    final pxW = math.max(1, (W * scale).round()), pxH = math.max(1, (H * scale).round());
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    c.scale(pxW / W, pxH / H);
+    c.translate(0, -y0);
+    draw(c);
+    final pic = rec.endRecording();
+    final img = pic.toImageSync(pxW, pxH);
+    pic.dispose();
+    return img;
+  }
+
+  static ui.Image _backPlate(_Scene sc, AuroraPalette pal, int seed, bool low) => _record(sc.W, sc.H, 0, (cg) {
+        final W = sc.W, H = sc.H, u = sc.u, shore = sc.shore;
+        final skyH = math.max(shore - sc.top, 1.0);
+        _linear(cg, Rect.fromLTWH(0, 0, W, shore), sc.top, shore,
+            [(0, pal.zenith), (0.55, pal.zenith.mix(pal.horizon, 0.38)), (0.86, pal.horizon), (1, pal.horizon.mix(pal.horizonGlow, 0.6))]);
+        _linear(cg, Rect.fromLTWH(0, shore - skyH * 0.42, W, skyH * 0.42), shore - skyH * 0.42, shore,
+            [(0, pal.airglow.alpha(0)), (0.55, pal.airglow.alpha(0.07)), (0.82, pal.airglow.alpha(0.045)), (1, pal.airglow.alpha(0.0))]);
+
+        final mwStart = Offset(W * 0.06, shore + skyH * 0.05);
+        final mwEnd = Offset(W * 0.80, sc.top - skyH * 0.10);
+        (Offset, Offset) mw(double f) {
+          final bend = math.sin(f * math.pi) * skyH * 0.10;
+          final x = mwStart.dx + (mwEnd.dx - mwStart.dx) * f;
+          final y = mwStart.dy + (mwEnd.dy - mwStart.dy) * f - bend;
+          final dx = mwEnd.dx - mwStart.dx, dy = mwEnd.dy - mwStart.dy - math.cos(f * math.pi) * math.pi * skyH * 0.10;
+          final len = math.max(math.sqrt(dx * dx + dy * dy), 1.0);
+          return (Offset(x, y), Offset(-dy / len, dx / len));
+        }
+
+        final bandW = math.min(W, skyH) * 0.16;
+        cg.save();
+        cg.clipRect(Rect.fromLTWH(0, 0, W, shore));
+        final blobs = low ? 40 : 70;
+        for (var i = 0; i < blobs; i++) {
+          final (a, b, c) = hash3(i, 61, 5, seed);
+          final (pt, nrm) = mw(a);
+          final off = (b - 0.5) * bandW * 0.8;
+          final r = bandW * (0.45 + 0.7 * c);
+          final core = 0.55 + 0.45 * math.sin(a * math.pi);
+          _blob(cg, pt + nrm * off, r, pal.milky.alpha(0.030 * core));
+        }
+        for (var i = 0; i < (low ? 16 : 28); i++) {
+          final (a, b, c) = hash3(i, 62, 9, seed);
+          final (pt, nrm) = mw(0.12 + 0.8 * a);
+          final off = (0.05 + 0.18 * (b - 0.5)) * bandW;
+          final r = bandW * (0.12 + 0.20 * c);
+          _blob(cg, pt + nrm * off, r, pal.zenith.alpha(0.38));
+        }
+        final dust = low ? 260 : 620;
+        for (var i = 0; i < dust; i++) {
+          final (a, b, c) = hash3(i, 63, 3, seed);
+          final (pt, nrm) = mw(a);
+          final g = (b + c + hash3(i, 64, 4, seed).$1 - 1.5) * 0.9;
+          final x = pt.dx + nrm.dx * g * bandW, y = pt.dy + nrm.dy * g * bandW;
+          if (y >= shore - 2) continue;
+          final r = math.max(0.32, 0.45 * u) * (0.7 + 0.6 * c);
+          final al = ((0.18 + 0.30 * c) * (1 - g.abs())).clamp(0.0, 1.0);
+          cg.drawOval(Rect.fromLTWH(x - r, y - r, r * 2, r * 2), Paint()..color = RGBA(0.92, 0.92, 0.95, al).color);
+        }
+        cg.restore();
+
+        final count = math.min(low ? 300.0 : 900.0, math.max(60.0, W * skyH / (low ? 2600 : 1300))).floor();
+        final reflections = <(Offset, double, RGBA)>[];
+        for (var i = 0; i < count; i++) {
+          final (a, b, c) = hash3(i, 3, 71, seed);
+          final (m, tint, _) = hash3(i, 5, 13, seed);
+          final x = a * W;
+          final y = sc.top + skyH * b * 0.98;
+          final ext = 1 - 0.75 * smoothstep(0.55, 1.0, b);
+          final mag = m * m * m;
+          final r = math.max(0.38, (0.42 + 1.15 * mag) * u);
+          final col = tint < 0.35 ? pal.starCool : (tint < 0.8 ? const RGBA(0.94, 0.95, 1) : pal.starWarm);
+          final alpha = (0.25 + 0.75 * (0.35 * c + 0.65 * mag)) * ext;
+          if (mag > 0.42) _blob(cg, Offset(x, y), r * 3.6, col.alpha(0.20 * alpha));
+          cg.drawOval(Rect.fromLTWH(x - r, y - r, r * 2, r * 2), Paint()..color = col.alpha(math.min(1, alpha)).color);
+          if (mag > 0.3) reflections.add((Offset(x, y), r, col.alpha(alpha)));
+        }
+
+        final lakeH = H - shore;
+        if (lakeH > 0) {
+          final reach = math.min(lakeH / skyH, 1.0);
+          _linear(cg, Rect.fromLTWH(0, shore, W, lakeH), shore, H, [
+            (0, pal.horizon.mix(pal.horizonGlow, 0.6).mix(pal.water, 0.35)),
+            (0.25, pal.horizon.mix(pal.water, 0.45)),
+            (1, pal.horizon.mix(pal.zenith, math.min(1, reach * 1.2)).mix(pal.water, 0.62)),
+          ]);
+          _linear(cg, Rect.fromLTWH(0, shore, W, lakeH), shore, shore + math.min(skyH * 0.42, lakeH),
+              [(0, pal.airglow.alpha(0.03)), (0.6, pal.airglow.alpha(0.04)), (1, pal.airglow.alpha(0))]);
+          for (final (pt, r, col) in reflections) {
+            final y = sc.mirror(pt.dy);
+            if (!(y < H + r && y > shore + 1)) continue;
+            final depth = (y - shore) / lakeH;
+            cg.drawOval(Rect.fromLTWH(pt.dx - r * 0.9, y - r * 1.6, r * 1.8, r * 3.2), Paint()..color = col.alpha(0.42 * (1 - 0.5 * depth)).color);
+          }
+        }
+      });
+
+  static ui.Image _frontPlate(_Scene sc, _AuroraLand land, AuroraPalette pal) => _record(sc.W, sc.H - land.plateTop, land.plateTop, (cg) {
+        final W = sc.W, H = sc.H, u = sc.u, shore = sc.shore;
+        void scenery(double k) {
+          cg.save();
+          cg.clipPath(land.range);
+          _linear(cg, Rect.fromLTWH(0, land.rangeTop, W, shore - land.rangeTop), land.rangeTop, shore,
+              [(0, pal.snow), (0.45, pal.snow.mix(pal.rock, 0.45)), (1, pal.rock.mix(pal.horizon, 0.25))], k);
+          cg.drawPath(land.shade, Paint()..color = pal.rock.mix(pal.snow, 0.32).alpha(0.78 * k).color);
+          cg.drawPath(land.ribs, Paint()..color = pal.rock.alpha(0.45 * k).color);
+          _linear(cg, Rect.fromLTWH(0, shore - sc.sky * 0.08, W, sc.sky * 0.08), shore - sc.sky * 0.08, shore, [(0, pal.horizon.alpha(0)), (1, pal.horizon.alpha(0.65))], k);
+          cg.restore();
+          cg.drawPath(land.hills, Paint()..color = pal.forest.mix(pal.horizon, 0.22).alpha(k).color);
+          cg.drawPath(land.trees, Paint()..color = pal.forest.alpha(k).color);
+        }
+
+        scenery(1);
+        if (H > shore) {
+          cg.save();
+          cg.clipRect(Rect.fromLTWH(0, shore, W, H - shore));
+          cg.save();
+          cg.translate(0, 2 * shore);
+          cg.scale(1, -1);
+          scenery(0.86);
+          cg.restore();
+          final lakeH = H - shore;
+          _linear(cg, Rect.fromLTWH(0, shore, W, lakeH), shore, H, [(0, pal.water.alpha(0.18)), (1, pal.water.alpha(0.55))]);
+          cg.drawRect(Rect.fromLTWH(0, shore, W, math.max(0.6, 0.7 * u)), Paint()..color = pal.horizonGlow.alpha(0.16).color);
+          final lines = math.min(90.0, math.max(16.0, lakeH / (2.4 * u))).floor();
+          for (var i = 0; i < lines; i++) {
+            final (a, b, c) = hash3(i, 77, 19, W.round() + 5);
+            final depth = math.pow(b, 1.7).toDouble();
+            final y = shore + 2 + depth * (lakeH - 2);
+            final len = W * (0.05 + 0.30 * c) * (0.4 + depth);
+            final x = a * W - len / 2;
+            final th = math.max(0.5, (0.5 + 1.4 * depth) * u);
+            final col = pal.horizonGlow.mix(pal.airglow, 0.3);
+            cg.drawRect(Rect.fromLTWH(x, y, len, th), Paint()..color = col.alpha((0.035 + 0.05 * c) * (1 - 0.4 * depth)).color);
+          }
+          cg.restore();
+        }
+      });
+}
+
+class _Scene {
+  const _Scene(this.W, this.H, this.top, this.sky, this.u, this.shore, this.cy, this.wide);
+  final double W, H, top, sky, u, shore, cy, wide;
+  double mirror(double y) => 2 * shore - y;
 }
 
 class _Curtain {
-  const _Curtain(this.hem, this.height, this.gain, this.spacing, this.rho, this.salt, this.phase);
-  final double hem, height, gain, spacing, rho;
+  const _Curtain(this.hem, this.length, this.gain, this.spacing, this.rho, this.bow, this.reach, this.haze, this.extent, this.salt, this.phase);
+  final double hem, length, gain, spacing, rho, bow, reach, haze, extent;
   final int salt;
   final double phase;
 }
 
 class _Built {
-  _Built(this.rays, this.hem, this.fringe, this.sheet, this.filaments);
-  final List<Path> rays;
-  final Path hem, fringe;
-  final List<Path> sheet;
-  final Path filaments;
+  final rays = <int, List<Path>>{};
+  double bucketH = 1, length = 1;
+  Path hem = Path(), fringe = Path(), crown = Path();
+  List<Path> sheet = const [];
+  final light = List<double>.filled(AuroraStyle.lightBins, 0);
+  double fringeLevel = 0;
 }
 
-double _wrap(double h) => h - h.floorToDouble();
-
-double _hueDelta(double a, double b) {
-  var d = _wrap(b - a);
-  if (d > 0.5) d -= 1;
-  return d;
+class _Pulse {
+  const _Pulse(this.x, this.light, this.lean, this.age);
+  final double x, light, lean, age;
 }
 
-double _hueLerp(double a, double b, double f) {
-  final short = _hueDelta(a, b);
-  final long = short > 0 ? short - 1 : short + 1;
-  bool crossesOlive(double d) {
-    for (var k = 1; k < 20; k++) {
-      final x = _wrap(a + d * k / 20);
-      if (x > 0.12 && x < 0.24) return true;
+class _Front {
+  const _Front(this.x, this.a, this.sigma);
+  final double x, a, sigma;
+}
+
+class _Activity {
+  final pulses = <_Pulse>[];
+  final fronts = <_Front>[];
+  double surge = 0, level = 0;
+}
+
+class _Placed {
+  const _Placed(this.word, this.o, this.edge, this.feather, this.on, this.alpha, this.glow);
+  final EWord word;
+  final Offset o;
+  final double edge, feather, on, alpha, glow;
+}
+
+/// Cached plates (pictures rasterised once per canvas and colours).
+abstract final class _AuroraPlates {
+  static final _entries = <String, ui.Image>{};
+
+  static ui.Image image(String key, ui.Image Function() render) {
+    final hit = _entries.remove(key);
+    if (hit != null) {
+      _entries[key] = hit;
+      return hit;
     }
-    return false;
+    final img = render();
+    _entries[key] = img;
+    while (_entries.length > 4) {
+      _entries.remove(_entries.keys.first)?.dispose();
+    }
+    return img;
+  }
+}
+
+/// AuroraLand: the range (low in the middle), its shaded flanks and rock ribs, the forested hills
+/// and the spruces, built once per canvas.
+class _AuroraLand {
+  _AuroraLand(this.range, this.shade, this.ribs, this.hills, this.trees, this.rangeTop, this.plateTop);
+  final Path range, shade, ribs, hills, trees;
+  final double rangeTop, plateTop;
+
+  static final _cache = <String, _AuroraLand>{};
+
+  static _AuroraLand make(_Scene sc, int seed) {
+    final key = '${sc.W.round()}x${sc.H.round()}|${sc.top.round()}|$seed';
+    final hit = _cache[key];
+    if (hit != null) return hit;
+    final built = _build(sc, seed);
+    if (_cache.length >= 4) _cache.remove(_cache.keys.first);
+    return _cache[key] = built;
   }
 
-  final d = crossesOlive(short) && !crossesOlive(long) ? long : short;
-  return _wrap(a + d * f);
+  static double rangeHeight(double x, _Scene sc, int seed) {
+    final xn = x / sc.W;
+    final side = smoothstep(0.12, 0.50, (xn - 0.5).abs());
+    final scale = 0.24 * sc.sky;
+    var n = 0.0, amp = 0.55, f = x / scale;
+    for (var o = 0; o < 5; o++) {
+      final v = valueNoise(f + o * 13.1, seed + o * 977);
+      n += amp * (1 - (2 * v - 1).abs());
+      amp *= 0.47;
+      f *= 2.07;
+    }
+    final shape = 0.30 + 0.70 * math.pow(math.min(n / 1.0, 1.0), 1.6);
+    return sc.sky * (0.030 + (0.025 + 0.24 * math.pow(side, 1.2)) * shape);
+  }
+
+  static double hillHeight(double x, _Scene sc, int seed) {
+    final xn = x / sc.W;
+    final side = smoothstep(0.10, 0.50, (xn - 0.5).abs());
+    final f = x / (0.14 * sc.sky);
+    final n = 0.6 * valueNoise(f, seed + 31) + 0.3 * valueNoise(f * 2.3 + 5, seed + 37) + 0.1 * valueNoise(f * 5.1 + 9, seed + 41);
+    return sc.sky * (0.006 + (0.008 + 0.075 * math.pow(side, 1.4)) * n);
+  }
+
+  static _AuroraLand _build(_Scene sc, int seed) {
+    final W = sc.W, u = sc.u, shore = sc.shore;
+    final step = math.max(2.0, 2.5 * u);
+    final n = (W / step).toInt() + 2;
+    var top = shore;
+    final ridge = <Offset>[];
+    for (var i = 0; i <= n; i++) {
+      final x = math.min(i * step, W + 2) - 1;
+      final y = shore - rangeHeight(x, sc, seed);
+      ridge.add(Offset(x, y));
+      top = math.min(top, y);
+    }
+    final range = Path()..addPolygon([Offset(-2, shore + 1), ...ridge, Offset(W + 2, shore + 1)], true);
+
+    final shade = Path();
+    final win = math.max(3, (0.03 * W / step).toInt());
+    var i = win;
+    while (i < ridge.length - win) {
+      final y = ridge[i].dy;
+      var peak = shore - y > 8 * u;
+      if (peak) {
+        for (var k = i - win; k <= i + win; k++) {
+          if (k != i && ridge[k].dy < y) {
+            peak = false;
+            break;
+          }
+        }
+      }
+      if (!peak) {
+        i++;
+        continue;
+      }
+      var j = i + 1, lowest = i;
+      while (j < ridge.length - 1) {
+        if (ridge[j].dy > ridge[lowest].dy) lowest = j;
+        if (ridge[j].dy < ridge[lowest].dy - 4 * u) break;
+        j++;
+      }
+      final (a, _, _) = hash3(i, 97, 3, seed);
+      final tp = ridge[i], saddle = ridge[lowest];
+      final drop = shore - tp.dy;
+      final lean = drop * (0.10 + 0.30 * a);
+      final face = <Offset>[tp, ...ridge.sublist(i + 1, lowest + 1), Offset(saddle.dx + (shore - saddle.dy) * 0.12, shore + 1)];
+      for (var k = 5; k >= 1; k--) {
+        final f = k / 5;
+        final jog = (hash3(i, 98 + k, 5, seed).$1 - 0.5) * drop * 0.10 * (1 - f * 0.5);
+        face.add(Offset(tp.dx + lean * f + jog, tp.dy + drop * f));
+      }
+      shade.addPolygon(face, true);
+      i = math.max(lowest, i + 1);
+    }
+
+    final ribs = Path();
+    for (var i = 2; i < ridge.length - 2; i++) {
+      final (a, b, c) = hash3(i, 91, 7, seed);
+      if (a >= 0.20) continue;
+      final p0 = ridge[i];
+      final hgt = shore - p0.dy;
+      if (hgt <= 6 * u) continue;
+      final slope = (ridge[i + 1].dy - ridge[i - 1].dy) / (2 * step);
+      final dir = slope > 0 ? 1.0 : -1.0;
+      final len = hgt * (0.06 + 0.22 * b);
+      final wdt = (0.7 + 1.8 * c) * u;
+      final drift = dir * len * (0.35 + 0.5 * slope.abs()) * (0.6 + 0.6 * c);
+      ribs
+        ..moveTo(p0.dx - wdt * 0.5, p0.dy + 1)
+        ..quadraticBezierTo(p0.dx + drift * 0.3 - wdt, p0.dy + len * 0.55, p0.dx + drift, p0.dy + len)
+        ..quadraticBezierTo(p0.dx + drift * 0.3 + wdt, p0.dy + len * 0.45, p0.dx + wdt * 0.5, p0.dy + 1)
+        ..close();
+    }
+
+    final hillRidge = <Offset>[];
+    for (var i = 0; i <= n; i++) {
+      final x = math.min(i * step, W + 2) - 1;
+      hillRidge.add(Offset(x, shore - hillHeight(x, sc, seed)));
+    }
+    final hills = Path()..addPolygon([Offset(-2, shore + 1), ...hillRidge, Offset(W + 2, shore + 1)], true);
+
+    final trees = Path();
+    var x = -4.0;
+    var k = 0;
+    while (x < W + 4) {
+      final (a, b, c) = hash3(k, 93, 11, seed);
+      k++;
+      final xn = x / W;
+      final side = smoothstep(0.06, 0.46, (xn - 0.5).abs());
+      x += (1.6 + 4.5 * a) * u * (1.4 - 0.6 * side);
+      if (b >= 0.18 + 0.82 * side) continue;
+      final ix = ((x + 1) / step).toInt().clamp(0, hillRidge.length - 1);
+      final baseY = hillRidge[ix].dy + (1.5 + 2.5 * c) * u;
+      final h = sc.sky * (0.012 + 0.07 * math.pow(side, 1.6) + 0.014 * c) * (0.75 + 0.5 * b);
+      _spruce(trees, x, baseY, h, seed, k, u);
+    }
+    return _AuroraLand(range, shade, ribs, hills, trees, top, math.max(0, (top - 4).floorToDouble()));
+  }
+
+  static void _spruce(Path p, double x, double baseY, double h, int seed, int k, double u) {
+    final tiers = math.max(4, math.min(11, (h / (2.2 * u)).toInt()));
+    final apex = Offset(x, baseY - h);
+    final right = <Offset>[], left = <Offset>[];
+    for (var t = 1; t <= tiers; t++) {
+      final f = t / tiers;
+      final (a, b, _) = hash3(k, 95 + t, 13, seed);
+      final y = baseY - h + h * 0.92 * math.pow(f, 0.92);
+      final hw = h * (0.05 + 0.17 * f) * (0.8 + 0.4 * a);
+      final tierH = h * 0.92 / tiers;
+      right.add(Offset(x + hw, y + tierH * 0.15));
+      right.add(Offset(x + hw * (0.30 + 0.2 * b), y + tierH * 0.45));
+      left.add(Offset(x - hw * (0.95 + 0.1 * b), y + tierH * 0.15));
+      left.add(Offset(x - hw * (0.30 + 0.2 * a), y + tierH * 0.45));
+    }
+    p.addPolygon([
+      apex,
+      apex,
+      ...right,
+      Offset(x + math.max(0.5, 0.06 * h), baseY + h * 0.03),
+      Offset(x - math.max(0.5, 0.06 * h), baseY + h * 0.03),
+      ...left.reversed,
+    ], true);
+  }
+}
+
+double _wrapHue(double h) => h - h.floorToDouble();
+
+double _hueDelta(double a, double b) {
+  var d = _wrapHue(b - a);
+  if (d > 0.5) d -= 1;
+  return d;
 }
 
 (double, double, double) _hsvOf(RGBA c) {
@@ -479,74 +1040,108 @@ double _hueLerp(double a, double b, double f) {
   return (h, mx == 0 ? 0 : d / mx, mx);
 }
 
-class _AuroraPalette {
-  factory _AuroraPalette(LyricColors colors, AlbumBackground? background) {
-    final highlight = RGBA(colors.highlight.r, colors.highlight.g, colors.highlight.b, 1);
-    final secondary = RGBA(colors.secondary.r, colors.secondary.g, colors.secondary.b, 1);
-    final bgLight = background == null ? null : RGBA(background.light.r, background.light.g, background.light.b, 1);
-    final bgSurface = background == null ? null : RGBA(background.surface.r, background.surface.g, background.surface.b, 1);
-    final shadow = background == null ? const RGBA(0.02, 0.03, 0.07) : RGBA(background.shadow.r, background.shadow.g, background.shadow.b, 1);
-    final hsvH = _hsvOf(highlight), hsvS = _hsvOf(secondary);
-    final bgHsv = [for (final c in [bgLight, bgSurface]) if (c != null) _hsvOf(c)];
-    var primaryHue = hsvH.$1, primarySat = hsvH.$2;
-    if (primarySat < 0.12) {
-      final pick = bgHsv.where((x) => x.$2 >= 0.12).firstOrNull;
-      if (pick != null) {
-        primaryHue = pick.$1;
-        primarySat = pick.$2;
-      } else if (hsvS.$2 >= 0.12) {
-        primaryHue = hsvS.$1;
-        primarySat = hsvS.$2;
-      } else {
-        primaryHue = 0.58;
-        primarySat = 0.12;
+/// AuroraPalette: a natural aurora by default, leaning towards the album's colours.
+class AuroraPalette {
+  factory AuroraPalette(LyricColors colors, AlbumBackground? background) {
+    final hl = RGBA(colors.highlight.r, colors.highlight.g, colors.highlight.b);
+    var (hue, sat, _) = _hsvOf(hl);
+    if (sat < 0.15 && background != null) {
+      for (final c in [background.light, background.surface]) {
+        final v = _hsvOf(RGBA(c.r, c.g, c.b));
+        if (v.$2 >= 0.15) {
+          hue = v.$1;
+          sat = v.$2;
+          break;
+        }
       }
     }
-    final colorful = primarySat >= 0.22 || hsvS.$2 >= 0.22 || bgHsv.any((x) => x.$2 >= 0.22);
-    final lowerSat = colorful ? primarySat.clamp(0.62, 0.94) : 0.12;
-    double? companionHue;
-    var companionBaseSat = 0.0, bestScore = -1.0;
-    for (final cand in [hsvS, ...bgHsv]) {
-      final diff = _hueDelta(primaryHue, cand.$1).abs();
-      final score = cand.$2 * (0.55 + 0.75 * diff) + 0.10 * cand.$3 + (diff > 0.04 ? 0.08 : 0);
-      if (cand.$2 >= 0.10 && score > bestScore) {
-        bestScore = score;
-        companionHue = cand.$1;
-        companionBaseSat = cand.$2;
-      }
+    final pull = (background == null ? 0.22 : 0.85) * smoothstep(0.12, 0.45, sat);
+    double near(double c, double w) {
+      final d = _hueDelta(hue, c).abs() / w;
+      return math.exp(-d * d);
     }
-    if (companionHue == null) {
-      final shift = primaryHue < 0.5 ? 0.14 : -0.14;
-      companionHue = _hueLerp(primaryHue, _wrap(primaryHue + shift), 1.0);
-      companionBaseSat = colorful ? math.max(primarySat * 0.82, 0.58) : 0.08;
+
+    final warm = near(0.04, 0.09), blue = near(0.59, 0.09), cyan = near(0.50, 0.07);
+    final violetish = near(0.76, 0.08), pinkish = near(0.91, 0.07);
+    final gHue = _wrapHue(0.365 + pull * _hueDelta(0.365, hue).clamp(-0.035, 0.13));
+    final rHue = _wrapHue(0.965 + pull * _hueDelta(0.965, hue).clamp(-0.06, 0.08));
+    final green = rgbaHsv(gHue, 0.80 - 0.10 * pull * cyan, 1.0);
+    final red = rgbaHsv(rHue, 0.82, 1.0);
+    final violet = rgbaHsv(_wrapHue(0.70 + 0.05 * pull * (violetish - blue)), 0.62, 1.0);
+    final pink = rgbaHsv(_wrapHue(0.925 + 0.04 * pull * (pinkish - warm)), 0.58, 1.0);
+    final wRed = 0.6 + pull * (1.1 * warm + 0.45 * pinkish + 0.35 * violetish);
+    final wViolet = 0.5 + pull * (0.9 * blue + 0.7 * violetish + 0.35 * cyan);
+    final wPink = 0.45 + pull * (1.1 * pinkish + 0.45 * violetish + 0.35 * warm);
+
+    RGBA toLum(RGBA c, double l) {
+      final cur = math.max(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b, 1e-4);
+      final k = l / cur;
+      return RGBA(math.min(1, c.r * k), math.min(1, c.g * k), math.min(1, c.b * k));
     }
-    final cHue = companionHue;
-    final companionSat = colorful ? companionBaseSat.clamp(0.58, 0.90) : 0.10;
-    final lowerC = rgbaHsv(primaryHue, lowerSat, 1.0);
-    final upperC = rgbaHsv(cHue, companionSat, 0.95);
-    final hotC = lowerC.mix(const RGBA(1, 1, 1), 0.42);
-    final fringeC = rgbaHsv(cHue, (companionSat * 0.95).clamp(0.42, 0.90), 0.92);
-    final glowC = lowerC.mix(upperC, 0.30).mix(const RGBA(1, 1, 1), 0.22);
-    final mid = rgbaHsv(_hueLerp(primaryHue, cHue, 0.50), (lowerSat + companionSat) * 0.5, 0.97);
-    final whiteHot = const RGBA(1, 0.98, 1.0).mix(hotC, 0.20);
-    final segC = [hotC, lowerC, lowerC.mix(mid, 0.55), mid.mix(upperC, 0.58)];
-    final sets = [
-      [whiteHot, upperC.mix(lowerC, 0.35), rgbaHsv(cHue, math.min(companionSat + 0.06, 1), 0.82), upperC.mix(whiteHot, 0.25)],
-      [whiteHot, lowerC.mix(const RGBA(1, 1, 1), 0.08), lowerC.mix(upperC, 0.42), upperC.mix(lowerC, 0.25)],
-      segC,
-    ];
-    final hems = [upperC.mix(whiteHot, 0.25), lowerC.mix(upperC, 0.45), lowerC.mix(whiteHot, 0.20)];
-    final fringes = [upperC, upperC.mix(lowerC, 0.35), upperC.mix(whiteHot, 0.18)];
-    final base = shadow.mix(const RGBA(0.004, 0.006, 0.012), 0.55);
-    final tint = rgbaHsv(cHue, 0.55, 0.10);
-    var sky = base.mix(tint, 0.42);
-    if (sky.luminance > 0.10) sky = sky.mix(const RGBA(0.004, 0.006, 0.012), 0.55);
-    final gain = math.pow(0.62 / math.max(lowerC.luminance, 0.12), 0.5).toDouble().clamp(0.8, 1.5);
-    return _AuroraPalette._(lowerC, hotC, upperC, fringeC, glowC, sky, sets, hems, fringes, gain);
+
+    var zen = const RGBA(0.008, 0.013, 0.036), hor = const RGBA(0.040, 0.058, 0.090);
+    var tint = const RGBA(0.30, 0.40, 0.60);
+    if (background != null) {
+      final sh = RGBA(background.shadow.r, background.shadow.g, background.shadow.b);
+      final su = RGBA(background.surface.r, background.surface.g, background.surface.b);
+      zen = zen.mix(toLum(sh.mix(su, 0.3), 0.015), 0.7);
+      hor = hor.mix(toLum(su, 0.065), 0.68);
+      tint = tint.mix(toLum(su, 0.40), 0.55);
+    }
+    return AuroraPalette._(
+      green: green,
+      red: red,
+      violet: violet,
+      pink: pink,
+      wRed: wRed,
+      wViolet: wViolet,
+      wPink: wPink,
+      hot: green.mix(const RGBA(1, 1, 1), 0.45),
+      glow: green.mix(const RGBA(1, 1, 1), 0.38),
+      zenith: zen,
+      horizon: hor,
+      horizonGlow: hor.mix(const RGBA(0.30, 0.32, 0.34), 0.18),
+      airglow: const RGBA(0.38, 0.78, 0.52).mix(green, 0.35),
+      milky: const RGBA(0.86, 0.84, 0.80).mix(tint, 0.15),
+      rock: const RGBA(0.020, 0.025, 0.036).mix(toLum(tint, 0.022), 0.4),
+      snow: const RGBA(0.24, 0.275, 0.33).mix(toLum(tint, 0.27), 0.3),
+      forest: const RGBA(0.006, 0.009, 0.012),
+      water: const RGBA(0.004, 0.008, 0.016).mix(toLum(tint, 0.008), 0.4),
+      starCool: const RGBA(0.78, 0.86, 1.0),
+      starWarm: const RGBA(1.0, 0.86, 0.68),
+      gain: 1.0,
+    );
   }
-  const _AuroraPalette._(this.lower, this.hot, this.upper, this.fringe, this.glow, this.night, this.segSets, this.hemColors, this.fringeColors, this.gain);
-  final RGBA lower, hot, upper, fringe, glow, night;
-  final List<List<RGBA>> segSets;
-  final List<RGBA> hemColors, fringeColors;
+
+  const AuroraPalette._({
+    required this.green,
+    required this.red,
+    required this.violet,
+    required this.pink,
+    required this.wRed,
+    required this.wViolet,
+    required this.wPink,
+    required this.hot,
+    required this.glow,
+    required this.zenith,
+    required this.horizon,
+    required this.horizonGlow,
+    required this.airglow,
+    required this.milky,
+    required this.rock,
+    required this.snow,
+    required this.forest,
+    required this.water,
+    required this.starCool,
+    required this.starWarm,
+    required this.gain,
+  });
+
+  final RGBA green, red, violet, pink;
+  final double wRed, wViolet, wPink;
+  final RGBA hot, glow, zenith, horizon, horizonGlow, airglow, milky, rock, snow, forest, water, starCool, starWarm;
   final double gain;
+
+  /// The tones baked into the plates.
+  String get key => [zenith, horizon, horizonGlow, airglow, milky, rock, snow, forest, water].map((c) => c.color.toARGB32()).join(',');
 }
