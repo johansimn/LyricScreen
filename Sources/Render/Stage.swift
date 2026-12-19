@@ -31,6 +31,7 @@ enum PreparedStage: Sendable {
     case darts(DartsStyle.Prepared)
     case slime(SlimeStyle.Prepared)
     case cereal(CerealStyle.Prepared)
+    case fireworks(FireworksStyle.Prepared)
     case stainedGlass(StainedGlassStyle.Prepared)
     case liveCaptions(LiveCaptions)
     case empty
@@ -66,6 +67,7 @@ enum PreparedStage: Sendable {
         case .darts: return .darts(DartsStyle().prepare(tl, env: env))
         case .slime: return .slime(SlimeStyle().prepare(tl, env: env))
         case .cereal: return .cereal(CerealStyle().prepare(tl, env: env))
+        case .fireworks: return .fireworks(FireworksStyle().prepare(tl, env: env))
         case .stainedGlass: return .stainedGlass(StainedGlassStyle().prepare(tl, env: env))
         }
     }
@@ -109,6 +111,7 @@ enum PreparedStage: Sendable {
         case .darts(let p): return DartsStyle().demand(p, at: t, env: env)
         case .slime(let p): return SlimeStyle().demand(p, at: t, env: env)
         case .cereal(let p): return CerealStyle().demand(p, at: t, env: env)
+        case .fireworks(let p): return FireworksStyle().demand(p, at: t, env: env)
         case .stainedGlass(let p): return StainedGlassStyle().demand(p, at: t, env: env)
         case .liveCaptions: return .idle(until: nil)
         case .empty: return .idle(until: nil)
@@ -448,6 +451,7 @@ struct StageFrame: View {
         case .darts(let p): DartsStyle().view(p, at: t, env: env)
         case .slime(let p): SlimeStyle().view(p, at: t, env: env)
         case .cereal(let p): CerealStyle().view(p, at: t, env: env)
+        case .fireworks(let p): FireworksStyle().view(p, at: t, env: env)
         case .stainedGlass(let p): StainedGlassStyle().view(p, at: t, env: env)
         case .liveCaptions(let captions): LiveCaptionClockView(captions: captions, env: env)
         case .empty: Color.clear

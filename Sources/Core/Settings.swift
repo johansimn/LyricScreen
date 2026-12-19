@@ -8,7 +8,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
     case messages, money, map, japanMap, notifications
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
     case liquidGlass, halo, spatial
-    case construction, cables, hyperspace, flame, origami, mosaic, djBooth, darts, slime, cereal, stainedGlass
+    case construction, cables, hyperspace, flame, origami, mosaic, djBooth, darts, slime, cereal, stainedGlass, fireworks
 
     var id: String { rawValue }
 
@@ -53,6 +53,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .darts: return "Darts"
         case .slime: return "Slime"
         case .cereal: return "Cereal"
+        case .fireworks: return "Fireworks"
         case .stainedGlass: return "Stained Glass"
         }
     }
@@ -64,7 +65,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .messages, .money, .map, .japanMap, .notifications: return "Phone Screens"
         case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
              .liquidGlass, .halo, .spatial: return "Visualizers"
-        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .cereal, .stainedGlass: return "Showpieces"
+        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .cereal, .stainedGlass, .fireworks: return "Showpieces"
         }
     }
 
@@ -109,6 +110,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .darts: return "A dart lands on the angled board for each word."
         case .slime: return "A pool of liquid at the center flows into the lyrics and draws them back in."
         case .cereal: return "Letters rise through the milk, float as they’re sung and sink beneath the surface."
+        case .fireworks: return "Rockets climb the night sky and burst into each word as it’s sung."
         case .stainedGlass: return "Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters."
         }
     }
