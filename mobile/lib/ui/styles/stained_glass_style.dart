@@ -1,4 +1,6 @@
+import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -7,18 +9,21 @@ import '../../core/style_catalog.dart';
 import 'effect_stage.dart';
 import 'glyph_fx.dart';
 import 'mac_kit.dart' show FrameAnimating, FrameDemand, FrameIdle, MacShownFrame, macDemandDue;
+import 'stained_glass_nave.dart';
 
-/// Stained Glass: every word is cut from leaded jewel glass. Shards of ruby, cobalt, amber and
-/// emerald spiral in and slot into the letter shapes, molten lead traces around each piece, then
-/// light floods through the glass from behind. The sung word blazes as the light passes through it
-/// and sung words stay lit. At the end of the line the window cracks and the shards fall away,
-/// tumbling and glinting. Behind it all: a dim cathedral nave with a rose window, lancets, a god-ray
-/// and drifting dust (baked once). Every frame is a pure function of song time.
+/// Stained Glass: every word is cut from leaded jewel glass. Shards spiral in and slot into the
+/// letter shapes, molten lead traces around each piece, then light floods through the glass from
+/// behind. The sung word blazes as the light passes through it and sung words stay lit. At the end
+/// of the line the window cracks and the shards fall away, tumbling and glinting. Behind it all: a
+/// dark nave lit only through its rose and lancets (baked per pixel, see stained_glass_nave.dart),
+/// with coloured shafts and dust that glints only in them. Every frame is a pure function of song
+/// time.
 ///
-/// Flutter twin of the macOS `StainedGlassStyle`: same palette knots, cut rules, flight, lead,
-/// sweep, brightness, crack and fall timings. A shard is its letter's text clipped to a convex
-/// cell (Flutter has no glyph outlines to intersect), and the lead between shards is the dark
-/// letter showing through the gap between neighbouring cells.
+/// Flutter twin of the macOS `StainedGlassStyle`: same palette, light model, cut rules, flight,
+/// lead, sweep, brightness, crack and fall timings, and the same baked nave (bit for bit, baked off
+/// the UI isolate; the stage repaints when it lands). A shard is its letter's text clipped to a
+/// convex cell (Flutter has no glyph outlines to intersect), and the lead between shards is the
+/// dark letter showing through the gap between neighbouring cells.
 class StainedGlassStage extends StatefulWidget {
   const StainedGlassStage({super.key, required this.args});
 
@@ -28,10 +33,11 @@ class StainedGlassStage extends StatefulWidget {
   State<StainedGlassStage> createState() => _StainedGlassStageState();
 }
 
-/// The stage's picture and frame demand at song time t, for tests.
+/// The stage's picture and frame demand at song time t, for tests. The nave is baked on the
+/// calling isolate here (and decoded asynchronously), so it lands within the tests' first settle.
 @visibleForTesting
 ({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugStainedGlassFrames(EffectStageArgs args) {
-  final p = _glassPrepared(args);
+  final p = _glassPrepared(args, bakeHere: true);
   final rm = args.settings.reduceMotion;
   return (
     paint: (canvas, size, t) => _GlassPainter(p, t, rm, args.preview, MacShownFrame()).paint(canvas, size),
@@ -82,6 +88,7 @@ class _Shard {
     required this.spin,
     required this.flipRate,
     required this.glints,
+    required this.group,
   });
 
   final List<Offset> cell;
@@ -94,6 +101,9 @@ class _Shard {
   // Exit: when it breaks loose and how it falls.
   final double fallDelay, vx, vy, spin, flipRate;
   final bool glints;
+
+  /// Which way its streaks run (0 or 1).
+  final int group;
 }
 
 class _GlassLetter {
@@ -142,8 +152,6 @@ class _GlassRow {
   final double minX, maxX, y;
   final int first, last; // letter range [first, last)
   double sweep0 = 0, sweep1 = 0;
-  List<Color> streakColors = const [];
-  List<double> streakStops = const [];
   final List<int> words = [];
 }
 
@@ -177,81 +185,182 @@ class _GlassLine {
   double get gone => exit + _fallLife + 0.1;
 }
 
+/// A speck of dust drifting through the nave; it only shows where a shaft lights it.
 class _Mote {
-  const _Mote(this.u, this.v, this.phase, this.speed, this.size, this.bright);
-  final double u, v, phase, speed, size;
-  final bool bright;
+  const _Mote(this.u, this.v, this.phase, this.speed, this.size, this.wander);
+  final double u, v, phase, speed, size, wander;
+}
+
+/// The baked nave, its shafts, the dust's light field and the glass textures, filled in when the
+/// bake lands; the painter repaints then.
+class _GlassAssets extends ChangeNotifier {
+  ui.Image? plate, shafts;
+  Float32List? field;
+  int fieldW = 0, fieldH = 0;
+  double fieldScale = 1;
+  List<Paint> texture = const [];
+
+  void land(GlassNaveOutput o, double texSize) {
+    var pending = 2 + o.tex.length;
+    final tex = List<ui.Image?>.filled(o.tex.length, null);
+    void done() {
+      if (--pending > 0) return;
+      field = o.field;
+      fieldW = o.fieldW;
+      fieldH = o.fieldH;
+      fieldScale = o.fieldScale;
+      final k = texSize / o.texN;
+      texture = [
+        for (var g = 0; g < tex.length; g++)
+          if (tex[g] != null)
+            Paint()
+              ..shader = ui.ImageShader(
+                tex[g]!,
+                TileMode.repeated,
+                TileMode.repeated,
+                Float64List.fromList([
+                  k, 0, 0, 0, //
+                  0, k, 0, 0, //
+                  0, 0, 1, 0, //
+                  g == 0 ? 0 : texSize * 0.37, g == 0 ? 0 : texSize * 0.61, 0, 1,
+                ]),
+                filterQuality: FilterQuality.low,
+              ),
+      ];
+      notifyListeners();
+    }
+
+    ui.decodeImageFromPixels(o.plate, o.plateW, o.plateH, ui.PixelFormat.rgba8888, (img) {
+      plate = img;
+      done();
+    });
+    ui.decodeImageFromPixels(o.shaft, o.fieldW, o.fieldH, ui.PixelFormat.rgba8888, (img) {
+      shafts = img;
+      done();
+    });
+    for (var g = 0; g < o.tex.length; g++) {
+      ui.decodeImageFromPixels(o.tex[g], o.texN, o.texN, ui.PixelFormat.rgba8888, (img) {
+        tex[g] = img;
+        done();
+      });
+    }
+  }
 }
 
 class _GlassPalette {
-  _GlassPalette._(this.knots, this.jewels, this.gold, this.white, this.highlight, this.stoneTop, this.stoneMid,
-      this.stoneBottom, this.stoneLine);
+  _GlassPalette._(this.jewels, this.trans, this.sun, this.stone, this.gold, this.white, this.highlight);
 
   factory _GlassPalette.of(EffectStageArgs a) {
     final hi = fxOpaque(fxFromRgba(a.colors.highlight));
-    final tint = fxSaturated(hi, 0.45, 1);
     final bg = a.albumBackground;
-    final base = [
-      fxRgb(0.14, 0.34, 0.98), // cobalt
-      fxRgb(0.94, 0.13, 0.24), // ruby
-      fxRgb(1.00, 0.68, 0.16), // amber
-      fxRgb(0.12, 0.74, 0.44), // emerald
-      fxRgb(0.64, 0.30, 0.96), // violet
-      fxRgb(0.14, 0.74, 0.88), // aqua
-    ];
-    var js = [for (final c in base) fxMix(c, tint, 0.16)];
+    List<Color> js;
     if (bg != null) {
-      final album = fxSaturated(fxOpaque(fxFromRgba(bg.light)), 0.45, 1);
-      js = [for (final c in js) fxMix(c, album, 0.12)];
+      // Matched to the album: its hue leads, an analogue deepens it, a classic partner (cobalt for
+      // warm covers, ruby for cool ones), silver-stain gold, a pale glass tinted by the cover's
+      // light and one accent complete the window.
+      final album = fxSaturated(fxOpaque(fxFromRgba(bg.light)), 0.5, 1);
+      var ha = _hue(album);
+      final warm = ha < 0.17 || ha > 0.80;
+      // Glass has its own gamut: greens fire towards emerald, yellows towards amber.
+      if (ha > 0.17 && ha < 0.47) ha += (0.37 - ha) * 0.45;
+      if (ha > 0.11 && ha <= 0.17) ha += (0.10 - ha) * 0.5;
+      final primary = fxHsv(ha, 0.88, 0.88);
+      final secondary = fxHsv(_wrap(ha + 0.06), 0.92, 0.74);
+      final partner = warm ? fxRgb(0.12, 0.30, 0.95) : fxRgb(0.90, 0.10, 0.20);
+      final gold = fxMix(fxRgb(1.0, 0.72, 0.18), album, 0.18);
+      final pale = fxMix(fxRgb(0.95, 0.93, 0.86), fxOpaque(fxFromRgba(bg.light)), 0.32);
+      final accent = fxHsv(_wrap(ha + 0.36), 0.70, 0.78);
+      js = [primary, secondary, partner, gold, pale, accent];
+    } else {
+      // The classic window: cobalt and ruby, emerald, pot-metal yellow, white and violet, nudged
+      // towards the chosen highlight.
+      final tint = fxSaturated(hi, 0.45, 1);
+      js = [
+        for (final c in [
+          fxRgb(0.12, 0.30, 0.98),
+          fxRgb(0.92, 0.10, 0.20),
+          fxRgb(0.10, 0.66, 0.38),
+          fxRgb(1.0, 0.70, 0.16),
+          fxRgb(0.94, 0.92, 0.84),
+          fxRgb(0.58, 0.28, 0.90),
+        ])
+          fxMix(c, tint, 0.16),
+      ];
     }
-    final light = fxMix(fxRgb(1, 0.98, 0.93), fxOpaque(fxFromRgba(a.colors.text)), 0.20);
-    final g = fxMix(fxRgb(1.0, 0.82, 0.50), hi, 0.30);
-    final black = fxRgb(0.018, 0.016, 0.032);
-    final knots = [
-      for (final j in js)
-        [
-          fxMix(j, black, 0.86),
-          fxMix(j, black, 0.58),
-          fxMix(fxMix(j, black, 0.26), light, 0.05),
-          fxMix(j, light, 0.17),
-          fxMix(fxMix(j, light, 0.42), g, 0.10),
-        ],
+    final tr = <double>[
+      for (final j in js) ...[math.pow(j.r, 2.2).toDouble(), math.pow(j.g, 2.2).toDouble(), math.pow(j.b, 2.2).toDouble()],
     ];
-    final shadow = bg != null ? fxOpaque(fxFromRgba(bg.shadow)) : fxRgb(0.040, 0.036, 0.075);
-    final surface = bg != null ? fxOpaque(fxFromRgba(bg.surface)) : fxRgb(0.070, 0.062, 0.115);
+    var sunC = fxRgb(1.0, 0.93, 0.80);
+    if (bg != null) {
+      final l = fxOpaque(fxFromRgba(bg.light));
+      final m = math.max(fxMax3(l), 0.01);
+      sunC = fxMix(sunC, Color.from(alpha: 1, red: l.r / m, green: l.g / m, blue: l.b / m), 0.25);
+    }
+    final sun = [sunC.r, sunC.g, sunC.b];
+    var stoneC = fxRgb(0.62, 0.58, 0.53);
+    if (bg != null) {
+      final st = fxOpaque(fxFromRgba(bg.surface));
+      final m = math.max(fxMax3(st), 0.01);
+      stoneC = fxMix(stoneC, Color.from(alpha: 1, red: st.r / m * 0.62, green: st.g / m * 0.62, blue: st.b / m * 0.62), 0.30);
+    }
+    final stone = [math.pow(stoneC.r, 2.2).toDouble(), math.pow(stoneC.g, 2.2).toDouble(), math.pow(stoneC.b, 2.2).toDouble()];
+    final light = fxMix(fxRgb(1, 0.98, 0.93), fxOpaque(fxFromRgba(a.colors.text)), 0.20);
     return _GlassPalette._(
-      knots,
-      js,
-      g,
+      [for (var j = 0; j < 6; j++) _light(tr, sun, j, 1.0)],
+      tr,
+      sun,
+      stone,
+      fxMix(fxRgb(1.0, 0.82, 0.50), hi, 0.30),
       light,
       hi,
-      fxMix(shadow, fxRgb(0.045, 0.042, 0.080), 0.55),
-      fxMix(fxMix(surface, fxRgb(0.050, 0.046, 0.085), 0.55), shadow, 0.35),
-      fxMix(shadow, fxRgb(0.012, 0.011, 0.022), 0.62),
-      fxMix(surface, fxRgb(0.30, 0.28, 0.36), 0.45),
     );
   }
 
-  /// Per jewel, the glass colour at each brightness knot (dark, unlit, dim, lit, blazing).
-  final List<List<Color>> knots;
+  /// The six glasses (primary, secondary, partner, gold, pale, accent) as they look lit.
   final List<Color> jewels;
+
+  /// The same glasses as linear transmittance (r, g, b per jewel), for the light model.
+  final List<double> trans;
+
+  /// The light behind the glass and the stone it falls on, linear.
+  final List<double> sun, stone;
   final Color gold, white, highlight;
-  final Color stoneTop, stoneMid, stoneBottom, stoneLine;
-  final Color lead = fxRgb(0.028, 0.026, 0.040);
-  final Color pewter = fxRgb(0.74, 0.74, 0.82);
+  final Color lead = fxRgb(0.028, 0.026, 0.034);
+  final Color pewter = fxRgb(0.70, 0.70, 0.74);
 
-  static const List<double> knotB = [0, 0.32, 0.56, 1.0, 1.4];
+  /// How often each glass is cut into the lyrics.
+  static const List<double> weights = [0.30, 0.22, 0.13, 0.16, 0.07, 0.12];
 
-  Color shade(int j, double b) {
-    final k = knots[j];
-    if (b <= 0) return k[0];
-    if (b >= knotB[4]) return k[4];
-    var i = 0;
-    while (i < 3 && b > knotB[i + 1]) {
-      i++;
+  static double _wrap(double h) => h - h.floorToDouble();
+
+  static double _hue(Color c) {
+    final mx = fxMax3(c), mn = fxMin3(c), d = mx - mn;
+    if (d <= 0) return 0;
+    double h;
+    if (mx == c.r) {
+      h = (c.g - c.b) / d;
+    } else if (mx == c.g) {
+      h = (c.b - c.r) / d + 2;
+    } else {
+      h = (c.r - c.g) / d + 4;
     }
-    return fxMix(k[i], k[i + 1], (b - knotB[i]) / (knotB[i + 1] - knotB[i]));
+    h /= 6;
+    return h < 0 ? h + 1 : h;
   }
+
+  /// The film curve of the nave for one channel.
+  static double _film(double x) => math.pow(1 - math.exp(-math.max(x, 0.0) * 1.08), 1 / 2.2).toDouble();
+
+  /// Glass j lit from behind with brightness b: transmittance times light, tone-mapped, so a
+  /// blazing pane saturates towards white while deep glass keeps its colour. Cast glass is thick:
+  /// its colour runs deeper than the jewel's (tr^1.3, as in the nave).
+  static Color _light(List<double> tr, List<double> sun, int j, double b) {
+    final k = math.max(b, 0.0) * 2.5;
+    double ch(int c) => _film((math.pow(tr[j * 3 + c], 1.3) * 0.94 + 0.018) * k * sun[c]);
+    return Color.from(alpha: 1, red: ch(0), green: ch(1), blue: ch(2));
+  }
+
+  Color shade(int j, double b) => _light(trans, sun, j, b);
 }
 
 class _GlassPrepared {
@@ -259,10 +368,7 @@ class _GlassPrepared {
     required this.lines,
     required this.enters,
     required this.busy,
-    required this.plate,
-    required this.plateScale,
-    required this.rose,
-    required this.roseR,
+    required this.assets,
     required this.motes,
     required this.palette,
     required this.font,
@@ -279,10 +385,7 @@ class _GlassPrepared {
 
   /// Building, singing and breaking (from, to), sorted by start: full frame rate on the Mac.
   final List<(double, double)> busy;
-  final ui.Image? plate;
-  final double plateScale;
-  final Offset rose;
-  final double roseR;
+  final _GlassAssets assets;
   final List<_Mote> motes;
   final _GlassPalette palette;
   final GlyphFont font;
@@ -336,43 +439,44 @@ List<({double enter, double assembled, double exit, double gone, int shards})> d
 
 final Map<String, _GlassPrepared> _glassCache = <String, _GlassPrepared>{};
 
-_GlassPrepared _glassPrepared(EffectStageArgs a) {
+_GlassPrepared _glassPrepared(EffectStageArgs a, {bool bakeHere = false}) {
   final c = a.colors, bg = a.albumBackground;
   final key = '${identityHashCode(a.lyrics)}|${a.lyrics.lines.length}|${a.canvas.width.toStringAsFixed(1)}x'
-      '${a.canvas.height.toStringAsFixed(1)}|${a.settings.textScale.toStringAsFixed(3)}|${a.preview}|'
-      '${a.settings.font.name}|${c.text.argb}|${c.highlight.argb}|${bg?.shadow.argb}|${bg?.surface.argb}|'
-      '${bg?.light.argb}';
+      '${a.canvas.height.toStringAsFixed(1)}|${a.settings.textScale.toStringAsFixed(3)}|${a.preview}|${a.fullScreen}|'
+      '${a.topInset.toStringAsFixed(1)}|${a.settings.font.name}|${c.text.argb}|${c.highlight.argb}|${bg?.shadow.argb}|'
+      '${bg?.surface.argb}|${bg?.light.argb}';
   final hit = _glassCache[key];
   if (hit != null) return hit;
-  final built = _prepareGlass(a);
+  final built = _prepareGlass(a, bakeHere: bakeHere);
   if (_glassCache.length >= 4) _glassCache.remove(_glassCache.keys.first);
   _glassCache[key] = built;
   return built;
 }
 
-_GlassPrepared _prepareGlass(EffectStageArgs args) {
+_GlassPrepared _prepareGlass(EffectStageArgs args, {required bool bakeHere}) {
   final W = math.max(args.canvas.width, 1.0), H = math.max(args.canvas.height, 1.0);
-  final full = !args.preview;
+  // The Mac's surfaces: Full Screen (content scale capped, under the safe area) or the preview
+  // surface (window stage and tiles); tiles take the light paths.
+  final full = args.fullScreen;
   final lowPower = args.preview;
-  const top = 0.0;
+  final top = full ? args.topInset : 0.0;
   final h = math.max(H - top, 1.0);
   final pal = _GlassPalette.of(args);
   final seed = fxSongSeed(args.lyrics);
 
   // Heavy serif capitals read as carved cathedral lettering; the black weight leaves room for glass.
+  // EffectBuilder's size: round(baseSize * unit * sizeScale), the same unit for the motion.
   final choice = args.settings.font == LyricFontChoice.sfPro ? LyricFontChoice.newYork : args.settings.font;
-  final base = args.preview ? math.min(W * 0.112, H * 0.23) : math.min(W * 0.10, H * 0.20);
-  final fs = (base * (args.preview ? 1.0 : args.settings.textScale)).clamp(12.0, 104.0).toDouble();
+  final fs = macEffectFontSize(full ? 104 : 86, args.canvas, preview: !full, sizeScale: args.settings.textScale);
   final font = GlyphFont(size: fs, family: choice.family, weight: FontWeight.w900);
   final layout = buildGlyphLayout(args.lyrics, font, maxRow: W * 0.78, lineSpacing: 1.22);
-  final unit = fs / (full ? 104 : 86);
+  final unit = macEffectUnit(args.canvas, preview: !full);
   final cx = W * 0.5;
   final cy = top + h * (full ? 0.56 : 0.57);
 
   final cutCache = <String, List<List<List<Offset>>>>{};
   final lines = <_GlassLine>[];
-  // Classic window palette: mostly cobalt and ruby with amber, emerald and violet accents.
-  const weights = [0.27, 0.24, 0.17, 0.13, 0.11, 0.08];
+  const weights = _GlassPalette.weights;
 
   for (var li = 0; li < layout.lines.length; li++) {
     final line = layout.lines[li];
@@ -417,7 +521,7 @@ _GlassPrepared _prepareGlass(EffectStageArgs args) {
       lineMaxX = cx + 1;
     }
     final lineWidth = math.max(lineMaxX - lineMinX, fs);
-    final halfLead = math.max(0.9, fs * 0.038) / 2;
+    final halfLead = math.max(0.9, fs * 0.030) / 2;
 
     for (final w in line.words) {
       final vis = w.shape.letters.where((l) => l.visible).toList();
@@ -474,6 +578,7 @@ _GlassPrepared _prepareGlass(EffectStageArgs args) {
             spin: rng.range(-4.5, 4.5),
             flipRate: flipRate,
             glints: rng.unit() < 0.45,
+            group: rng.unit() < 0.5 ? 0 : 1,
           ));
         }
         wx0 = math.min(wx0, box.left);
@@ -584,17 +689,6 @@ _GlassPrepared _prepareGlass(EffectStageArgs args) {
         letters[i].ignite = r.sweep0 + (r.sweep1 - r.sweep0) * f;
       }
     }
-    for (final r in rows) {
-      final count = math.max(4, ((r.maxX - r.minX) / (fs * 0.22)).floor());
-      final colors = <Color>[], stops = <double>[];
-      for (var i = 0; i <= count; i++) {
-        final a = rng.unit() < 0.45 ? rng.range(0.03, 0.10) : 0.0;
-        colors.add(fxAlpha(pal.white, a));
-        stops.add(i / count);
-      }
-      r.streakColors = colors;
-      r.streakStops = stops;
-    }
     lines.add(_GlassLine(
       enter: enter,
       assembled: assembled,
@@ -609,17 +703,32 @@ _GlassPrepared _prepareGlass(EffectStageArgs args) {
     ));
   }
 
-  // The nave: a rose window high in the middle, lancets on both sides, dust in the light.
-  final rose = Offset(W * 0.5, top + h * 0.12);
-  final roseR = math.min(W * 0.10, h * 0.16);
-  final plateScale = math.min(2.0, 2048.0 / math.max(W, H));
-  final plate = _makePlate(W, H, top, rose, roseR, pal, unit, seed, plateScale);
+  // The nave, baked once per canvas and palette off the UI isolate; dust that glints only in the
+  // shafts.
+  final assets = _GlassAssets();
+  final input = GlassNaveInput(
+    width: W,
+    height: H,
+    top: top,
+    unit: unit,
+    lowPower: lowPower,
+    jewels: pal.trans,
+    sun: pal.sun,
+    stone: pal.stone,
+    textY: cy,
+  );
+  final texSize = fs * 1.15;
+  if (bakeHere) {
+    assets.land(bakeGlassNave(input), texSize);
+  } else {
+    Isolate.run(() => bakeGlassNave(input)).then((o) => assets.land(o, texSize), onError: (Object _) {});
+  }
   final mrng = FxRandom(seed, 0xD057);
-  final moteCount = lowPower ? 16 : (full ? 44 : 32);
+  final moteCount = lowPower ? 0 : (full ? 260 : 190);
   final motes = <_Mote>[
     for (var i = 0; i < moteCount; i++)
-      _Mote(mrng.range(-0.5, 0.5), mrng.range(0.05, 1.0), mrng.range(0, 6.283), mrng.range(0.10, 0.32),
-          mrng.range(0.7, 1.9) * math.max(unit, 0.5), i % 4 == 0),
+      _Mote(mrng.unit(), mrng.unit(), mrng.range(0, 6.283), mrng.range(0.5, 1.6), mrng.range(0.55, 1.7) * math.max(unit, 0.5),
+          mrng.range(6, 22)),
   ];
 
   final busy = <(double, double)>[
@@ -634,10 +743,7 @@ _GlassPrepared _prepareGlass(EffectStageArgs args) {
     lines: lines,
     enters: [for (final l in lines) l.enter],
     busy: busy,
-    plate: plate,
-    plateScale: plateScale,
-    rose: rose,
-    roseR: roseR,
+    assets: assets,
     motes: motes,
     palette: pal,
     font: font,
@@ -680,7 +786,7 @@ List<List<Offset>> _cut(Rect box, double fs, bool lowPower, FxRandom rng) {
   if (box.width <= 0.5 || box.height <= 0.5) return [];
   final area = box.width * box.height;
   final wanted = (area / (fs * fs * 0.085)).round();
-  final target = lowPower ? math.min(3, math.max(2, wanted)) : math.max(2, math.min(6, wanted));
+  final target = lowPower ? math.min(3, math.max(2, wanted)) : math.max(2, math.min(5, wanted));
   const pad = 2.0;
   final cells = <List<Offset>>[
     [
@@ -823,263 +929,10 @@ List<Offset> _insetPoly(List<Offset> poly, double d) {
   return out;
 }
 
-// MARK: - The nave (baked once)
-
-ui.Image? _makePlate(double W, double H, double top, Offset rose, double roseR, _GlassPalette pal, double unit,
-    int seed, double scale) {
-  if (W <= 1 || H <= 1) return null;
-  final recorder = ui.PictureRecorder();
-  final cg = Canvas(recorder);
-  cg.scale(scale);
-  final h = H - top;
-  final u = math.max(unit, 0.3);
-  final rng = FxRandom(seed, 0xCA7ED);
-  final full = Rect.fromLTWH(0, 0, W, H);
-
-  Paint grad(Offset a, Offset b, List<Color> colors, [List<double>? stops]) =>
-      Paint()..shader = ui.Gradient.linear(a, b, colors, stops);
-  Paint stroke(Color c, double w) => Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = w
-    ..color = c;
-
-  // Stone.
-  cg.drawRect(full, grad(Offset.zero, Offset(0, H), [pal.stoneTop, pal.stoneMid, pal.stoneBottom], [0, 0.55, 1]));
-  // Faint ashlar courses.
-  final course = math.max(16.0, 44 * u);
-  final ashlar = Path();
-  var yy = top + course * 0.5;
-  var ci = 0;
-  while (yy < H) {
-    ashlar
-      ..moveTo(0, yy)
-      ..lineTo(W, yy);
-    var xx = ci.isEven ? 0.0 : course * 1.1;
-    while (xx < W) {
-      ashlar
-        ..moveTo(xx, yy)
-        ..lineTo(xx, yy + course);
-      xx += course * 2.2;
-    }
-    yy += course;
-    ci++;
-  }
-  cg.drawPath(ashlar, stroke(fxAlpha(pal.stoneLine, 0.05), math.max(0.6, 1.0 * u)));
-
-  Path archPath(double x0, double x1, double yTop, double yBottom) {
-    final w = x1 - x0, xm = (x0 + x1) / 2;
-    final spring = yTop + w * 0.95;
-    return Path()
-      ..moveTo(x0, yBottom)
-      ..lineTo(x0, spring)
-      ..cubicTo(x0, spring - w * 0.55, xm - w * 0.20, yTop + w * 0.20, xm, yTop)
-      ..cubicTo(xm + w * 0.20, yTop + w * 0.20, x1, spring - w * 0.55, x1, spring)
-      ..lineTo(x1, yBottom)
-      ..close();
-  }
-
-  // Lancet windows: quarry glazing with jewel medallions, dim, glowing faintly.
-  void lancet(double xc, double w, double yTop, double yBottom, double dim) {
-    final x0 = xc - w / 2, x1 = xc + w / 2;
-    final arch = archPath(x0, x1, yTop, yBottom);
-    cg.drawPath(
-      arch,
-      Paint()
-        ..color = fxAlpha(fxMix(pal.gold, pal.jewels[0], 0.55), 0.26 * dim)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.45),
-    );
-    cg.drawPath(arch, Paint()..color = pal.stoneTop);
-
-    cg.save();
-    cg.clipPath(arch);
-    cg.drawRect(
-      Rect.fromLTRB(x0, yTop, x1, yBottom),
-      grad(Offset(0, yTop), Offset(0, yBottom), [pal.shade(0, 0.62 * dim), pal.shade(0, 0.42 * dim), pal.shade(4, 0.30 * dim)],
-          [0, 0.5, 1]),
-    );
-    // Medallions down the middle.
-    final mr = w * 0.30;
-    var my = yTop + w * 0.95;
-    var mi = 0;
-    const order = [1, 2, 3, 1, 4, 2];
-    while (my < yBottom - mr) {
-      final j = order[mi % 6];
-      final rect = Rect.fromLTWH(xc - mr, my - mr, mr * 2, mr * 2);
-      cg.drawOval(rect, Paint()..color = pal.shade(j, (0.42 + 0.08 * rng.unit()) * dim));
-      cg.drawOval(rect.deflate(mr * 0.42), Paint()..color = pal.shade(2, 0.46 * dim));
-      my += mr * 2.9;
-      mi++;
-    }
-    // Diamond quarries.
-    final quarries = Path();
-    final step = w * 0.26;
-    var d = -h;
-    while (d < h * 2) {
-      quarries
-        ..moveTo(x0, yTop + d)
-        ..lineTo(x1, yTop + d + w * 0.9)
-        ..moveTo(x1, yTop + d)
-        ..lineTo(x0, yTop + d + w * 0.9);
-      d += step;
-    }
-    cg.drawPath(quarries, stroke(fxAlpha(pal.lead, 0.85), math.max(0.6, w * 0.016)));
-    // Medallion leads.
-    my = yTop + w * 0.95;
-    final mlead = stroke(fxAlpha(pal.lead, 0.85), math.max(0.8, w * 0.026));
-    while (my < yBottom - mr) {
-      final rect = Rect.fromLTWH(xc - mr, my - mr, mr * 2, mr * 2);
-      cg.drawOval(rect, mlead);
-      cg.drawOval(rect.deflate(mr * 0.42), mlead);
-      my += mr * 2.9;
-    }
-    // Iron saddle bars.
-    final bars = Path();
-    var by = yTop + w * 1.2;
-    while (by < yBottom) {
-      bars
-        ..moveTo(x0, by)
-        ..lineTo(x1, by);
-      by += w * 1.15;
-    }
-    cg.drawPath(bars, stroke(pal.lead, math.max(1, w * 0.035)));
-    // Daylight is brighter towards the top of the opening.
-    cg.drawRect(
-      Rect.fromLTRB(x0, yTop, x1, yBottom),
-      grad(Offset(0, yTop), Offset(0, yTop + (yBottom - yTop) * 0.6), [fxAlpha(pal.white, 0.16 * dim), fxAlpha(pal.white, 0)])
-        ..blendMode = BlendMode.plus,
-    );
-    cg.restore();
-    // Stone frame and mullion.
-    cg.drawPath(arch, stroke(fxMix(pal.stoneMid, pal.stoneLine, 0.25), math.max(2, w * 0.10)));
-    cg.drawPath(arch, stroke(fxAlpha(pal.stoneLine, 0.22), math.max(0.6, w * 0.014)));
-  }
-
-  // Light falling from the side windows onto the floor.
-  for (final side in const [-1.0, 1.0]) {
-    final xc = W * 0.5 + side * W * 0.43;
-    final beam = Path()
-      ..moveTo(xc - W * 0.035, top + h * 0.18)
-      ..lineTo(xc + W * 0.035, top + h * 0.26)
-      ..lineTo(xc - side * W * 0.22, H)
-      ..lineTo(xc - side * W * 0.36, H)
-      ..close();
-    cg.drawPath(
-      beam,
-      grad(Offset(xc, top + h * 0.2), Offset(xc - side * W * 0.3, H),
-          [fxAlpha(fxMix(pal.gold, pal.jewels[0], 0.35), 0.075), fxAlpha(pal.gold, 0.02), fxAlpha(pal.gold, 0)], [0, 0.6, 1])
-        ..blendMode = BlendMode.plus,
-    );
-  }
-
-  // Windows: tall outer lancets, smaller ones further back.
-  final outerW = math.min(W * 0.07, h * 0.16);
-  lancet(W * 0.068, outerW, top + h * 0.10, top + h * 0.82, 0.36);
-  lancet(W * 0.932, outerW, top + h * 0.10, top + h * 0.82, 0.36);
-  final innerW = outerW * 0.70;
-  lancet(W * 0.185, innerW, top + h * 0.24, top + h * 0.74, 0.24);
-  lancet(W * 0.815, innerW, top + h * 0.24, top + h * 0.74, 0.24);
-
-  // Rose window.
-  final R = roseR;
-  final c = rose;
-  cg.drawCircle(
-    c,
-    R * 1.04,
-    Paint()
-      ..color = fxAlpha(pal.gold, 0.20)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, R * 0.45),
-  );
-  cg.drawCircle(c, R * 1.04, Paint()..color = pal.stoneTop);
-  cg.drawCircle(c, R * 0.97, Paint()..color = pal.shade(0, 0.18));
-  const petals = 12;
-  final petalLeads = Path();
-  for (var i = 0; i < petals; i++) {
-    final a = i / petals * 2 * math.pi - math.pi / 2;
-    final dir = Offset(math.cos(a), math.sin(a)), perp = Offset(-math.sin(a), math.cos(a));
-    final r0 = R * 0.26, r1 = R * 0.74, hw = R * 0.115;
-    final pa = c + dir * r0, pb = c + dir * r1;
-    final m = (pa + pb) / 2;
-    final petal = Path()
-      ..moveTo(pa.dx, pa.dy)
-      ..quadraticBezierTo(m.dx + perp.dx * hw * 2, m.dy + perp.dy * hw * 2, pb.dx, pb.dy)
-      ..quadraticBezierTo(m.dx - perp.dx * hw * 2, m.dy - perp.dy * hw * 2, pa.dx, pa.dy)
-      ..close();
-    cg.drawPath(petal, Paint()..color = pal.shade(i.isEven ? 1 : 0, 0.23));
-    petalLeads.addPath(petal, Offset.zero);
-    // Little roundels between the petals.
-    final b2 = a + math.pi / petals;
-    final rc = Offset(c.dx + math.cos(b2) * R * 0.85, c.dy + math.sin(b2) * R * 0.85);
-    final rr = R * 0.075;
-    cg.drawCircle(rc, rr, Paint()..color = pal.shade(i % 3 == 0 ? 3 : 4, 0.22));
-    petalLeads.addOval(Rect.fromCircle(center: rc, radius: rr));
-  }
-  cg.drawCircle(c, R * 0.20, Paint()..color = pal.shade(2, 0.30));
-  // Leads.
-  for (var i = 0; i < petals; i++) {
-    final a = i / petals * 2 * math.pi - math.pi / 2 + math.pi / petals;
-    petalLeads
-      ..moveTo(c.dx + math.cos(a) * R * 0.22, c.dy + math.sin(a) * R * 0.22)
-      ..lineTo(c.dx + math.cos(a) * R * 0.76, c.dy + math.sin(a) * R * 0.76);
-  }
-  cg.drawPath(petalLeads, stroke(pal.lead, math.max(0.8, R * 0.018)));
-  // Stone tracery rings.
-  for (final (r, wdt) in const [(0.21, 0.035), (0.77, 0.04), (0.95, 0.05), (1.02, 0.07)]) {
-    cg.drawCircle(c, R * r, stroke(fxMix(pal.stoneMid, pal.stoneLine, 0.25), math.max(1, R * wdt)));
-  }
-  // Light through the rose, brightest at the hub.
-  cg.drawCircle(
-    c,
-    R,
-    Paint()
-      ..blendMode = BlendMode.plus
-      ..shader = ui.Gradient.radial(
-          c, R, [fxAlpha(fxMix(pal.white, pal.gold, 0.4), 0.13), fxAlpha(pal.gold, 0.03), fxAlpha(pal.gold, 0)], [0, 0.55, 1]),
-  );
-
-  // Floor: coloured light pools from the windows.
-  const pools = [1, 0, 2, 3, 4, 1];
-  for (var i = 0; i < 6; i++) {
-    final side = i.isEven ? -1.0 : 1.0;
-    final px = W * 0.5 + side * W * (0.16 + 0.07 * (i ~/ 2)) + rng.range(-0.02, 0.02) * W;
-    final py = top + h * (0.93 + 0.03 * rng.unit());
-    final pr = W * 0.06;
-    final j = pools[i];
-    cg.save();
-    cg.translate(px, py);
-    cg.scale(1, 0.28);
-    cg.drawCircle(
-      Offset.zero,
-      pr,
-      Paint()
-        ..blendMode = BlendMode.plus
-        ..shader = ui.Gradient.radial(Offset.zero, pr, [fxAlpha(pal.jewels[j], 0.08), fxAlpha(pal.jewels[j], 0)]),
-    );
-    cg.restore();
-  }
-
-  // Vignette.
-  final vc = Offset(W * 0.5, top + h * 0.5);
-  cg.drawRect(
-    full,
-    Paint()
-      ..shader = ui.Gradient.radial(
-          vc, math.max(W, H) * 0.72, const [Color(0x00000000), Color(0x2E000000), Color(0x8C000000)], [0, 0.6, 1]),
-  );
-
-  final picture = recorder.endRecording();
-  try {
-    return picture.toImageSync((W * scale).ceil(), (H * scale).ceil());
-  } catch (_) {
-    return null;
-  } finally {
-    picture.dispose();
-  }
-}
-
 // MARK: - Painting
 
 class _GlassPainter extends CustomPainter {
-  _GlassPainter(this.p, this.t, this.reduce, this.lowPower, this.shown);
+  _GlassPainter(this.p, this.t, this.reduce, this.lowPower, this.shown) : super(repaint: p.assets);
 
   final _GlassPrepared p;
   final double t;
@@ -1099,20 +952,26 @@ class _GlassPainter extends CustomPainter {
 
   static final Paint _add = Paint()..blendMode = BlendMode.plus;
 
+  /// How strongly the sun shines through at t (0...1): clouds drift across it now and then.
+  static double _sunlight(double t, bool reduce) {
+    if (reduce) return 0.55;
+    final a = math.sin(t * 0.23 + 0.7) * math.cos(t * 0.071 + 0.3);
+    final b = math.sin(t * 0.137 + 2.1);
+    return 0.5 + 0.35 * a + 0.15 * b;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     shown.t = t;
     final W = p.width, H = p.height;
-    final plate = p.plate;
+    final full = Rect.fromLTWH(0, 0, W, H);
+    final assets = p.assets;
+    final plate = assets.plate;
     if (plate != null) {
-      canvas.drawImageRect(
-        plate,
-        Rect.fromLTWH(0, 0, plate.width.toDouble(), plate.height.toDouble()),
-        Rect.fromLTWH(0, 0, plate.width / p.plateScale, plate.height / p.plateScale),
-        Paint()..filterQuality = FilterQuality.medium,
-      );
+      canvas.drawImageRect(plate, Rect.fromLTWH(0, 0, plate.width.toDouble(), plate.height.toDouble()), full,
+          Paint()..filterQuality = FilterQuality.medium);
     } else {
-      canvas.drawRect(Rect.fromLTWH(0, 0, W, H), Paint()..color = pal.stoneBottom);
+      canvas.drawRect(full, Paint()..color = fxRgb(0.02, 0.018, 0.024));
     }
 
     // Lines on stage, oldest first.
@@ -1124,95 +983,73 @@ class _GlassPainter extends CustomPainter {
       }
     }
 
-    // Song energy from recent word onsets lifts the window light.
+    // Song energy from recent word onsets lifts the light a little (not with Reduce Motion, whose
+    // frames sleep between words).
     var energy = 0.0;
-    for (final l in onStage) {
-      for (final w in l.words) {
-        if (w.start <= t && t - w.start < 2.5) {
-          final age = t - w.start;
-          energy += fxSmoothstep(0, 0.06, age) * math.exp(-age / 0.55);
+    if (!reduce) {
+      for (final l in onStage) {
+        for (final w in l.words) {
+          if (w.start <= t && t - w.start < 2.5) {
+            final age = t - w.start;
+            energy += fxSmoothstep(0, 0.06, age) * math.exp(-age / 0.55);
+          }
         }
       }
+      energy = math.min(energy, 1.2);
     }
-    energy = math.min(energy, 1.2);
 
-    _drawLightAndDust(canvas, energy);
+    // The air only moves while the stage is awake (demand sleeps before and after the song).
+    final ta = p.lines.isEmpty ? t : math.min(math.max(t, p.lines.first.enter - 0.05), p.lines.last.gone + 0.1);
+    final light = _sunlight(ta, reduce);
+    final shafts = assets.shafts;
+    if (shafts != null) {
+      final k = math.min(1.0, 0.70 + 0.30 * light + 0.10 * math.min(energy, 1.0));
+      canvas.drawImageRect(shafts, Rect.fromLTWH(0, 0, shafts.width.toDouble(), shafts.height.toDouble()), full,
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..filterQuality = FilterQuality.medium
+            ..color = Color.fromRGBO(0, 0, 0, k));
+    }
+    if (!lowPower) _drawDust(canvas, ta, 0.6 + 0.4 * light);
+
     for (final line in onStage) {
       _drawLine(canvas, line);
     }
   }
 
-  void _drawLightAndDust(Canvas canvas, double energy) {
-    final W = p.width, H = p.height;
-    final c = p.rose, R = p.roseR;
-    // The rose breathes with the singing.
-    final glowR = R * 1.7;
-    canvas.drawCircle(
-      c,
-      glowR,
-      Paint()
-        ..blendMode = BlendMode.plus
-        ..shader = ui.Gradient.radial(c, glowR, [
-          fxAlpha(fxMix(pal.gold, pal.white, 0.3), 0.04 + 0.08 * energy),
-          fxAlpha(fxMix(pal.gold, pal.white, 0.3), 0.04 + 0.08 * energy),
-          fxAlpha(pal.gold, 0.025 + 0.03 * energy),
-          const Color(0x00000000),
-        ], [
-          0,
-          0.2 / 1.7,
-          (0.2 / 1.7 + 1) / 2,
-          1,
-        ]),
-    );
-    // A soft god-ray from the rose down through the lyrics.
-    final sway = reduce ? 0.0 : math.sin(t * 0.11) * W * 0.018;
-    final pulse = reduce ? 0.0 : 0.012 * math.sin(t * 0.7);
-    final ray = Path()
-      ..moveTo(c.dx - R * 0.55, c.dy + R * 0.35)
-      ..lineTo(c.dx + R * 0.55, c.dy + R * 0.35)
-      ..lineTo(W * 0.5 + sway + W * 0.25, H)
-      ..lineTo(W * 0.5 + sway - W * 0.25, H)
-      ..close();
-    canvas.drawPath(
-      ray,
-      Paint()
-        ..blendMode = BlendMode.plus
-        ..shader = ui.Gradient.linear(Offset(c.dx, c.dy + R * 0.35), Offset(W * 0.5 + sway, H), [
-          fxAlpha(fxMix(pal.gold, pal.white, 0.3), 0.075 + pulse + 0.03 * energy),
-          fxAlpha(pal.gold, 0.03 + 0.012 * energy),
-          const Color(0x00000000),
-        ], [
-          0,
-          0.5,
-          1,
-        ]),
-    );
-    if (lowPower) return;
-    // Dust drifting in the beam.
-    final dim = Path(), bright = Path();
-    final top = c.dy + R * 0.6;
+  static final List<double> _fieldOut = [0, 0, 0];
+
+  /// Dust rising slowly through the nave, invisible in the dark, glinting in the colour of the
+  /// shaft it drifts through as it tumbles.
+  void _drawDust(Canvas canvas, double t, double light) {
+    final field = p.assets.field;
+    if (field == null) return;
+    final W = p.width, H = p.height, u = p.unit;
+    final a = p.assets;
+    final paint = Paint()..blendMode = BlendMode.plus;
+    final f = _fieldOut;
     for (final m in p.motes) {
-      final fall = reduce ? 0.0 : t * m.speed * 0.04;
-      var v = (m.v + fall) % 1.0;
-      if (v < 0) v += 1;
-      final y = top + (H - top) * v;
-      final spread = R * 0.55 + (W * 0.25 - R * 0.55) * v;
-      final x = W * 0.5 + sway * v + m.u * spread * 1.7 + (reduce ? 0 : math.sin(t * m.speed * 2.1 + m.phase) * 14 * p.unit);
-      final tw = reduce ? 0.6 : 0.5 + 0.5 * math.sin(t * (0.9 + m.speed * 3) + m.phase * 2);
-      final r = m.size * (0.7 + 0.5 * tw);
-      final rect = Rect.fromCircle(center: Offset(x, y), radius: r);
-      if (m.bright || tw > 0.8) {
-        bright.addOval(rect);
-      } else {
-        dim.addOval(rect);
-      }
+      final rise = reduce ? 0.0 : t * m.speed * 3.2 * u;
+      var y = m.v * H - rise;
+      y -= (y / H).floorToDouble() * H;
+      final drift = reduce ? 0.0 : math.sin(t * 0.21 * m.speed + m.phase) * m.wander * u + math.sin(t * 0.53 + m.phase * 3) * 2.5 * u;
+      final x = m.u * W + drift;
+      glassFieldAt(field, a.fieldW, a.fieldH, a.fieldScale, x, y, f);
+      final lum = 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2];
+      if (lum <= 0.003) continue;
+      final tw = reduce ? 0.55 : math.pow(0.5 + 0.5 * math.sin(t * (1.3 + m.speed * 2.2) + m.phase * 2), 3).toDouble();
+      final b = math.min(1.0, lum * 16) * (0.18 + 0.82 * tw) * light;
+      if (b <= 0.025) continue;
+      final mx = math.max(math.max(f[0], f[1]), math.max(f[2], 1e-5));
+      final r = m.size * (0.75 + 0.45 * tw);
+      paint.color = Color.from(
+        alpha: b,
+        red: (f[0] / mx + 1) * 0.5,
+        green: (f[1] / mx + 1) * 0.5,
+        blue: (f[2] / mx + 1) * 0.5,
+      );
+      canvas.drawOval(Rect.fromLTRB(x - r, y - r, x + r, y + r), paint);
     }
-    canvas.drawPath(dim, Paint()
-      ..blendMode = BlendMode.plus
-      ..color = fxAlpha(fxMix(pal.gold, pal.white, 0.5), 0.18 + 0.10 * energy));
-    canvas.drawPath(bright, Paint()
-      ..blendMode = BlendMode.plus
-      ..color = fxAlpha(pal.white, 0.42 + 0.15 * energy));
   }
 
   /// Brightness of each letter's glass: dark while it is built, a flare as light floods through,
@@ -1244,8 +1081,11 @@ class _GlassPainter extends CustomPainter {
       paintGlyphText(canvas, text, p.font, Offset(left, y), p.baseline, color: color, stroke: stroke, blend: blend);
 
   /// The words of a row as a mask: everything drawn inside [content] survives only on the glass.
-  void _masked(Canvas canvas, _GlassLine l, _GlassRow row, Rect bounds, void Function() content, {BlendMode blend = BlendMode.srcOver}) {
-    canvas.saveLayer(bounds, Paint()..blendMode = blend);
+  void _masked(Canvas canvas, _GlassLine l, _GlassRow row, Rect bounds, void Function() content,
+      {BlendMode blend = BlendMode.srcOver, double alpha = 1}) {
+    canvas.saveLayer(bounds, Paint()
+      ..blendMode = blend
+      ..color = Color.fromRGBO(0, 0, 0, alpha));
     content();
     canvas.saveLayer(bounds, Paint()..blendMode = BlendMode.dstIn);
     for (final wi in row.words) {
@@ -1257,33 +1097,6 @@ class _GlassPainter extends CustomPainter {
   }
 
   Rect _rowBounds(_GlassRow row) => Rect.fromLTRB(row.minX - fs, row.y - fs * 1.2, row.maxX + fs, row.y + fs * 1.2);
-
-  void _glaze(Canvas canvas, _GlassRow row, double alpha) {
-    final y = row.y;
-    canvas.drawRect(
-      _rowBounds(row),
-      Paint()
-        ..shader = ui.Gradient.linear(Offset(0, y - fs * 0.48), Offset(0, y + fs * 0.42), [
-          fxAlpha(pal.white, 0.13 * alpha),
-          fxAlpha(pal.white, 0.04 * alpha),
-          const Color(0x00000000),
-          Color.fromRGBO(0, 0, 0, 0.14 * alpha),
-        ], [
-          0,
-          0.30,
-          0.48,
-          1,
-        ]),
-    );
-    if (row.streakColors.isNotEmpty) {
-      canvas.drawRect(
-        _rowBounds(row),
-        Paint()
-          ..shader = ui.Gradient.linear(Offset(row.minX - fs * 0.3, row.y - fs * 0.5), Offset(row.maxX + fs * 0.3, row.y + fs * 0.5),
-              row.streakColors, row.streakStops),
-      );
-    }
-  }
 
   /// Where the ignition light is on a row (x) and how strong it is, while it crosses.
   (double, double)? _sweep(_GlassRow row) {
@@ -1318,9 +1131,27 @@ class _GlassPainter extends CustomPainter {
     }, blend: BlendMode.plus);
   }
 
-  /// Glass of one row: dark lead behind, each jewel's cells clipped over the letters, glaze,
-  /// streaks, lead around the letters and the light sweep. [landed] filters shards (building),
-  /// [inset] gives a shard's cell (narrower gaps while the lead is still being traced).
+  /// Gradient stops across a row: each letter's brightness held flat over the letter.
+  List<(double, double)> _rowStops(_GlassRow row, _GlassLine l, List<double> bright) {
+    final span = math.max(row.maxX - row.minX, 1.0);
+    final out = <(double, double)>[];
+    var prev = 0.0;
+    for (var i = row.first; i < row.last; i++) {
+      final lt = l.letters[i];
+      final a = math.max(prev, math.min(1.0, (lt.x0 - row.minX) / span + 0.002));
+      final z = math.max(a, math.min(1.0, (lt.x1 - row.minX) / span - 0.002));
+      out.add((a, bright[i]));
+      out.add((z, bright[i]));
+      prev = z;
+    }
+    return out;
+  }
+
+  /// Glass of one row, inside the letters: lead behind, each jewel's cells filled across the row
+  /// with every letter's brightness (StainedGlassStyle.fillRow), the glass darkening towards its
+  /// cames, the antique-glass texture, then the heavy came around every letter with its sheen and
+  /// the light sweep. [landed] filters shards (building), [inset] gives a shard's cell (narrower
+  /// gaps while the lead is still being traced), [trace] how far each letter's came is traced.
   void _drawRow(Canvas canvas, _GlassLine l, _GlassRow row, List<double> bright,
       {required double alpha, bool Function(_Shard s)? landed, Path Function(_Shard s)? inset, List<double>? trace}) {
     final shards = [
@@ -1328,54 +1159,89 @@ class _GlassPainter extends CustomPainter {
         if (s.letter >= row.first && s.letter < row.last && (landed == null || landed(s))) s,
     ];
     if (shards.isEmpty) return;
-    final all = Path();
-    for (final s in shards) {
-      all.addPath(s.path, Offset.zero);
-    }
-    final halfLead = math.max(0.9, fs * 0.038) / 2;
-    canvas.save();
-    if (landed != null) canvas.clipPath(all);
-    // Lead behind the glass, showing in the gaps between cells.
-    final drawn = <int>{};
-    for (final s in shards) {
-      if (drawn.add(s.letter)) {
-        final lt = l.letters[s.letter];
-        _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.lead, alpha), stroke: halfLead * 2);
-        _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.lead, alpha));
-      }
-    }
-    // Glass, one clip per jewel.
-    for (var j = 0; j < pal.jewels.length; j++) {
-      final clip = Path();
-      final letters = <int>{};
+    final lw = math.max(0.9, fs * 0.030);
+    final bounds = _rowBounds(row);
+    final stops = _rowStops(row, l, bright);
+    final from = Offset(row.minX, row.y), to = Offset(row.maxX, row.y);
+    final textures = p.assets.texture;
+    _masked(canvas, l, row, bounds, () {
+      // Lead behind the glass, showing in the gaps between cells.
+      final cells = Path();
       for (final s in shards) {
-        if (s.jewel != j) continue;
-        clip.addPath(inset == null ? s.inset : inset(s), Offset.zero);
-        letters.add(s.letter);
+        cells.addPath(s.path, Offset.zero);
       }
-      if (letters.isEmpty) continue;
-      canvas.save();
-      canvas.clipPath(clip);
-      for (final i in letters) {
-        final lt = l.letters[i];
-        _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.shade(j, bright[i]), alpha));
+      final lead = Paint()..color = pal.lead;
+      if (landed == null) {
+        canvas.drawRect(bounds, lead);
+      } else {
+        canvas.drawPath(cells, lead);
       }
-      canvas.restore();
-    }
-    // Glaze and hand-blown streaks.
-    _masked(canvas, l, row, _rowBounds(row), () => _glaze(canvas, row, alpha));
-    // Lead came around every letter (traced on while building).
+      // Glass, one fill per jewel.
+      for (var j = 0; j < pal.jewels.length; j++) {
+        final glass = Path();
+        var any = false;
+        for (final s in shards) {
+          if (s.jewel != j) continue;
+          glass.addPath(inset == null ? s.inset : inset(s), Offset.zero);
+          any = true;
+        }
+        if (!any) continue;
+        canvas.drawPath(
+          glass,
+          Paint()
+            ..shader = ui.Gradient.linear(from, to, [for (final st in stops) pal.shade(j, st.$2)], [for (final st in stops) st.$1]),
+        );
+      }
+      // Darker towards the cames: along the cuts and inside the letters' edges.
+      final edge = Color.fromRGBO(0, 0, 0, 0.10);
+      canvas.drawPath(
+        cells,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = lw * 2.6
+          ..strokeJoin = StrokeJoin.round
+          ..color = edge,
+      );
+      for (final wi in row.words) {
+        final w = l.words[wi];
+        _text(canvas, w.text, w.left, w.y, edge, stroke: lw * 2.6);
+      }
+      // Antique glass: streaks turned each group's way, seeds.
+      if (textures.length == 2) {
+        for (var g = 0; g < 2; g++) {
+          final glass = Path();
+          var any = false;
+          for (final s in shards) {
+            if (s.group != g) continue;
+            glass.addPath(s.path, Offset.zero);
+            any = true;
+          }
+          if (any) canvas.drawPath(glass, textures[g]);
+        }
+      }
+      // A dull sheen along the upper side of the cuts.
+      canvas.drawPath(
+        cells.shift(Offset(-fs * 0.004, -fs * 0.007)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(0.4, fs * 0.008)
+          ..strokeJoin = StrokeJoin.round
+          ..color = fxAlpha(pal.pewter, 0.15),
+      );
+    }, alpha: alpha);
+    // The heavy came around every letter (traced on while building).
+    final drawn = <int>{for (final s in shards) s.letter};
+    final outline = math.max(1.1, fs * 0.044);
     for (final i in drawn) {
       final lt = l.letters[i];
       final f = trace == null ? 1.0 : trace[i];
       if (f <= 0) continue;
       canvas.save();
       if (f < 1) canvas.clipPath(_sector(lt.box, f));
-      _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.lead, alpha), stroke: halfLead * 2);
-      _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.pewter, 0.20 * alpha), stroke: math.max(0.4, fs * 0.008));
+      _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.lead, alpha), stroke: outline);
+      _text(canvas, lt.text, lt.left - fs * 0.007, lt.y - fs * 0.013, fxAlpha(pal.pewter, 0.12 * alpha), stroke: math.max(0.4, fs * 0.009));
       canvas.restore();
     }
-    canvas.restore();
     _sweepThrough(canvas, l, row);
   }
 
@@ -1401,12 +1267,15 @@ class _GlassPainter extends CustomPainter {
     }
     final bright = _letterBrightness(l);
 
-    // Light spilling around the word being sung.
+    // Halation: light spilling around the word being sung, and a faint one around lit glass.
     for (final w in l.words) {
-      if (t < w.start - 0.05 || t >= w.end + 0.5) continue;
+      if (t < w.start - 0.05) continue;
       final active = fxSmoothstep(w.start - 0.05, w.start + 0.08, t) * (1 - fxSmoothstep(w.end, w.end + 0.5, t));
+      final lit = fxSmoothstep(w.start, w.end + 0.3, t);
+      final a = 0.16 * active + 0.05 * lit;
+      if (a <= 0.002) continue;
       fxEllipseGlow(canvas, Offset((w.x0 + w.x1) / 2, w.y), (w.x1 - w.x0) * 0.5 + fs * 0.9, fs * 0.95,
-          [fxAlpha(fxMix(pal.highlight, pal.gold, 0.4), 0.16 * active), const Color(0x00000000)], blend: BlendMode.plus);
+          [fxAlpha(fxMix(pal.highlight, pal.gold, 0.4), a), const Color(0x00000000)], blend: BlendMode.plus);
     }
     // Light crossing the freshly built line: a soft shaft behind the glass ...
     for (final row in l.rows) {
@@ -1426,7 +1295,7 @@ class _GlassPainter extends CustomPainter {
     }
 
     // Building: landed shards per row, flying shards one by one.
-    final halfLead = math.max(0.9, fs * 0.038) / 2;
+    final halfLead = math.max(0.9, fs * 0.030) / 2;
     final trace = List<double>.filled(l.letters.length, 0);
     for (var i = 0; i < l.letters.length; i++) {
       final land = l.letters[i].start + _shardJitter + _flight;
@@ -1570,6 +1439,9 @@ class _GlassPainter extends CustomPainter {
     if (alpha <= 0.003) return;
     final flash = fxSmoothstep(0.0, 0.05, tau) * (1 - fxSmoothstep(0.08, 0.36, tau));
     final b = (reduce ? 1.0 - 0.6 * fxSmoothstep(0.0, 0.6, tau) : 1.0 - 0.62 * fxSmoothstep(0.12, 0.62, tau)) + 0.35 * flash;
+    // Text painters are cached per colour: steps too fine to see keep them reused frame to frame.
+    final bq = (b * 40).roundToDouble() / 40, aq = (alpha * 48).roundToDouble() / 48;
+    final shades = [for (var j = 0; j < pal.jewels.length; j++) fxAlpha(pal.shade(j, bq), aq)];
     final g = 3000 * p.unit;
     final H = p.height;
     final leadW = math.max(0.8, fs * 0.034);
@@ -1600,13 +1472,13 @@ class _GlassPainter extends CustomPainter {
         glint = s.glints && ft > 0.08 && flip.abs() > 0.985;
       }
       canvas.clipPath(s.path);
-      _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.lead, alpha));
+      _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.lead, aq));
       canvas.save();
       canvas.clipPath(s.inset);
-      _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.shade(s.jewel, b), alpha));
+      _text(canvas, lt.text, lt.left, lt.y, shades[s.jewel]);
       canvas.restore();
-      _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.lead, alpha), stroke: leadW);
-      if (glint) _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.white, 0.75 * alpha), blend: BlendMode.plus);
+      _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.lead, aq), stroke: leadW);
+      if (glint) _text(canvas, lt.text, lt.left, lt.y, fxAlpha(pal.white, 0.75 * aq), blend: BlendMode.plus);
       canvas.restore();
     }
 
