@@ -2,21 +2,31 @@ import SwiftUI
 import AppKit
 import CoreText
 
-/// Individual toasted letters break the milk surface, float through the lyric,
-/// and sink back through a moving meniscus. All timing follows the song clock.
+/// Individual toasted letters push up through the milk and float through the lyric. Before a
+/// letter breaks through, the surface bulges over it and it shows as a shape under the milk; then
+/// it surges up out of a clinging collar of milk, the film on its top drains off in rivulets that
+/// drip from its edge into little rings, and it settles wet and glossy with a milk line along its
+/// lower edge. Each breach rings out across the milk, and the floating pieces ride the ripples.
+/// On release each letter is pulled under: the surface dimples round it, milk closes over it from
+/// the bottom up and throws up a small crown, and the rings close back. All timing follows the
+/// song clock.
 struct CerealStyle: LyricStyle {
     // MARK: - Model
 
-    /// One baked cereal letter: a toasted sprite, a frosted sprite and the shadow / milk collar it
-    /// leaves on the surface. Rects and the outline are centred on the glyph's box centre.
+    /// One baked cereal letter: a toasted sprite, a frosted sprite, the milk left along its lower
+    /// edges and the shadow / milk collar it leaves on the surface. Rects, the outline and the feet
+    /// (where milk drips off its near edge) are centred on the glyph's box centre.
     struct Sprite: @unchecked Sendable {
         let plain: CGImage?
         let frosted: CGImage?
+        let residue: CGImage?
+        let gloss: CGImage?
         let surface: CGImage?
         let rect: CGRect
         let surfaceRect: CGRect
         let path: Path
         let box: CGRect
+        let feet: [Double]
     }
 
     /// A baked floating piece (loop, flake or puff), centred on 0.
@@ -83,9 +93,11 @@ struct CerealStyle: LyricStyle {
             milkLight = RGBA(0.995, 0.99, 0.975)
             milkShade = RGBA(0.79, 0.82, 0.875)
             milkDeep = RGBA(0.48, 0.54, 0.67)
-            toastLight = RGBA(0.98, 0.76, 0.44)
-            toast = RGBA(0.87, 0.55, 0.21)
-            toastDeep = RGBA(0.66, 0.36, 0.10)
+            // The toast takes a touch of the album's light; the milk stays milk.
+            let tint = album.map { $0.light.alpha(1) } ?? RGBA(0.87, 0.55, 0.21)
+            toastLight = RGBA(0.98, 0.76, 0.44).mix(tint, 0.10)
+            toast = RGBA(0.87, 0.55, 0.21).mix(tint, 0.10)
+            toastDeep = RGBA(0.66, 0.36, 0.10).mix(tint, 0.08)
             crust = RGBA(0.44, 0.21, 0.06)
             ink = RGBA(0.27, 0.12, 0.03)
             glaze = candy
@@ -162,11 +174,12 @@ struct CerealStyle: LyricStyle {
         let bakeScale = min(2.0, 460.0 / max(fs * 1.5, 1))
         var sprites: [Sprite] = []
         var spriteKey: [String: Int] = [:]
-        func sprite(_ gid: CGGlyph, _ font: CTFont) -> Int? {
+        func sprite(_ gid: CGGlyph, _ font: CTFont, _ char: String) -> Int? {
             let key = "\(CTFontCopyPostScriptName(font))#\(gid)"
             if let i = spriteKey[key] { return i >= 0 ? i : nil }
             var flip = CGAffineTransform(scaleX: 1, y: -1)
-            guard let raw = CTFontCreatePathForGlyph(font, gid, nil), let g = raw.copy(using: &flip) else {
+            // Normalized, so overlapping contours cannot punch holes into the inner shadows.
+            guard let raw = CTFontCreatePathForGlyph(font, gid, nil), let g = raw.copy(using: &flip)?.normalized() else {
                 spriteKey[key] = -1
                 return nil
             }
@@ -176,7 +189,7 @@ struct CerealStyle: LyricStyle {
                 return nil
             }
             sprites.append(Self.bakeLetter(g, box: box, fs: fs, scale: bakeScale, pal: pal,
-                                           seed: env.seed &+ UInt64(gid)))
+                                           seed: env.seed &+ UInt64(gid), char: char))
             spriteKey[key] = sprites.count - 1
             return sprites.count - 1
         }
@@ -196,9 +209,13 @@ struct CerealStyle: LyricStyle {
                     var pos = [CGPoint](repeating: .zero, count: n)
                     CTRunGetGlyphs(run, CFRange(location: 0, length: n), &gids)
                     CTRunGetPositions(run, CFRange(location: 0, length: n), &pos)
+                    var idx = [CFIndex](repeating: 0, count: n)
+                    CTRunGetStringIndices(run, CFRange(location: 0, length: n), &idx)
+                    let utf16 = w.text as NSString
                     let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
                     for i in 0..<n {
-                        guard let si = sprite(gids[i], runFont) else { continue }
+                        let ch = idx[i] < utf16.length ? utf16.substring(with: NSRange(location: idx[i], length: 1)) : ""
+                        guard let si = sprite(gids[i], runFont, ch) else { continue }
                         let b = sprites[si].box
                         local.append((si, Double(pos[i].x + b.midX), baseline + Double(b.midY), Double(pos[i].x + b.minX)))
                     }
@@ -323,8 +340,16 @@ struct CerealStyle: LyricStyle {
     struct Ring { var c: CGPoint; var r: Double; var a: Double }
 
     struct Pose {
-        var x, y, rot, scale, alpha, frost, coat, lift: Double
+        var x, y, rot, scale, alpha, frost, lift: Double
+        /// Where the letter meets the surface, and its shadow's opacity there.
         var sx, sy, salpha: Double
+        /// Milk over the letter before its top breaks through (1 ... 0).
+        var veil: Double
+        /// Seconds since its top broke through the surface (< 0 before).
+        var out: Double
+        /// Wet gloss, the collar of milk dragged up with it, the milk line left on it and how far
+        /// it has been pulled under (0 ... 1).
+        var wet, skirt, residue, sink: Double
     }
 
     struct ImageCache {
@@ -337,6 +362,24 @@ struct CerealStyle: LyricStyle {
             items[i] = r
             return r
         }
+    }
+
+    /// Milk drips off a letter's near edge this long after a rivulet reaches it.
+    static let dropTime = 0.12
+    /// The film on a letter's top drains off over this long after it breaks through.
+    static let drainTime = 0.85
+
+    /// A letter's top breaks through the surface this long after it starts to rise.
+    static func breakthrough(_ g: Glyph, _ L: Line) -> Double {
+        0.45 * min(0.34, max(0.012, L.words[g.word].start - g.breach))
+    }
+
+    /// A rivulet of milk running down a letter to one of its feet: its column (relative to the box
+    /// centre), when it starts after the breakthrough and how long it takes to reach the edge.
+    static func rivulet(_ g: Glyph, _ sp: Sprite, _ k: Int, salt: Int) -> (x: Double, start: Double, dur: Double) {
+        let (h1, h2, h3) = hash3(salt, g.word &* 64 &+ g.order, k, 0x5791C)
+        let foot = sp.feet[(k + Int(h1 * 7)) % sp.feet.count]
+        return (foot + (h2 - 0.5) * 0.05 * Double(sp.box.width), 0.06 + 0.26 * h2 + 0.22 * Double(k), 0.42 + 0.34 * h3)
     }
 
     @MainActor
@@ -353,15 +396,15 @@ struct CerealStyle: LyricStyle {
             for j in max(0, current - 2)...current where t < p.lines[j].done { onStage.append(j) }
         }
 
+        var rings: [Ring] = []
         if !rm {
-            var rings: [Ring] = []
             ambientRings(p, t: t, into: &rings)
             for j in onStage { lineRings(p.lines[j], p: p, t: t, lowPower: env.lowPower, into: &rings) }
             drawRings(&ctx, rings, p: p)
         }
-        drawFloaters(&ctx, p, t: t, rm: rm)
+        drawFloaters(&ctx, p, t: t, rm: rm, rings: rings)
 
-        var images = ImageCache(count: p.sprites.count * 3)
+        var images = ImageCache(count: p.sprites.count * 5)
         for j in onStage { drawLine(&ctx, p.lines[j], p: p, t: t, env: env, images: &images) }
     }
 
@@ -400,8 +443,23 @@ struct CerealStyle: LyricStyle {
         return CGPoint(x: f.x + dx, y: f.y + dy)
     }
 
+    /// How high the passing ripples lift the surface at `c` (about -1 ... 1) and which way they tilt it.
+    static func swell(_ c: CGPoint, _ rings: [Ring], p: Prepared) -> (lift: Double, tilt: Double) {
+        var h = 0.0, tilt = 0.0
+        let band = 0.1 * p.fontSize, persp = p.geo.persp
+        for r in rings where r.a > 0.02 {
+            let dx = Double(c.x - r.c.x), dy = Double(c.y - r.c.y) / persp
+            let x = ((dx * dx + dy * dy).squareRoot() - r.r) / band
+            guard abs(x) < 3 else { continue }
+            let e = exp(-x * x) * r.a
+            h += e * cos(1.7 * x)
+            tilt += e * sin(1.7 * x) * (dx >= 0 ? 1 : -1)
+        }
+        return (h, tilt)
+    }
+
     @MainActor
-    private static func drawFloaters(_ ctx: inout GraphicsContext, _ p: Prepared, t: Double, rm: Bool) {
+    private static func drawFloaters(_ ctx: inout GraphicsContext, _ p: Prepared, t: Double, rm: Bool, rings: [Ring]) {
         var resolved = [GraphicsContext.ResolvedImage?](repeating: nil, count: p.arts.count)
         for f in p.floaters {
             let art = p.arts[f.art]
@@ -409,11 +467,13 @@ struct CerealStyle: LyricStyle {
             if resolved[f.art] == nil { resolved[f.art] = ctx.resolve(Image(decorative: cg, scale: 1)) }
             guard let img = resolved[f.art] else { continue }
             let c = floaterCenter(f, p, t: rm ? 0 : t)
+            // Pieces ride the ripples: lifted on a crest, tipped along its slope.
+            let ride = rings.isEmpty ? (lift: 0.0, tilt: 0.0) : swell(c, rings, p: p)
             var g = ctx
-            g.translateBy(x: c.x, y: c.y)
+            g.translateBy(x: c.x, y: c.y - ride.lift * 5 * p.unit)
             // Pieces rock rather than spin, so their baked shadows keep falling to the lower right.
-            g.rotate(by: .radians(rm ? 0 : sin(t * 0.37 * f.wobble + f.phase) * 0.32))
-            g.scaleBy(x: f.scale, y: f.scale)
+            g.rotate(by: .radians(rm ? 0 : sin(t * 0.37 * f.wobble + f.phase) * 0.32 + 0.12 * ride.tilt))
+            g.scaleBy(x: f.scale * (1 + 0.025 * ride.lift), y: f.scale * (1 + 0.025 * ride.lift))
             g.draw(img, in: art.rect)
         }
     }
@@ -442,48 +502,65 @@ struct CerealStyle: LyricStyle {
 
     private static func lineRings(_ L: Line, p: Prepared, t: Double, lowPower: Bool, into rings: inout [Ring]) {
         let fs = p.fontSize, geo = p.geo
+        let train = lowPower ? 2 : 3
+        let salt = Int(L.enter * 16)
         for g in L.glyphs {
-            let a = t - g.breach
-            guard a > 0 else { continue }
+            let out = t - g.breach - breakthrough(g, L)
             let base = CGPoint(x: geo.cx + g.cx, y: geo.cy + g.cy + g.height * 0.22)
-            if a < 1.0 {
-                let k = a / 1.0
-                rings.append(Ring(c: base, r: g.width * 0.45 + 0.9 * fs * Ease.outCubic(k), a: 0.5 * pow(1 - k, 1.4)))
+            // The breakthrough rings out in a train of waves, the first the strongest.
+            for k in 0..<train {
+                let a = out - 0.12 * Double(k)
+                guard a > 0, a < 1.2 else { continue }
+                let q = a / 1.2
+                rings.append(Ring(c: base, r: g.width * 0.45 + 1.0 * fs * Ease.outCubic(q),
+                                  a: [0.5, 0.3, 0.18][k] * pow(1 - q, 1.4)))
             }
             let h = t - g.lit - 0.30
             if h > 0, h < 0.85, t < g.sink {
                 let k = h / 0.85
                 rings.append(Ring(c: base, r: g.width * 0.40 + 0.5 * fs * Ease.outCubic(k), a: 0.55 * pow(1 - k, 1.6)))
             }
+            // Drips from its near edge land in little rings.
+            guard out > 0, t < g.sink + 0.6 else { continue }
+            let sp = p.sprites[g.sprite]
+            for k in 0..<(lowPower ? 1 : 2) {
+                let r = rivulet(g, sp, k, salt: salt)
+                let a = out - r.start - r.dur - dropTime
+                guard a > 0, a < 0.6 else { continue }
+                let q = a / 0.6
+                rings.append(Ring(c: CGPoint(x: geo.cx + g.cx + r.x, y: geo.cy + g.cy + g.height * 0.5 + 0.03 * fs),
+                                  r: 0.03 * fs + 0.32 * fs * Ease.outCubic(q), a: 0.5 * pow(1 - q, 1.5)))
+            }
         }
-        for (i,g) in L.glyphs.enumerated() where !lowPower || i.isMultiple(of: 2) {
-            let a = (t - g.sink - 0.15) / 0.8
-            guard a >= 0, a < 1 else { continue }
+        // The surface closes back over each letter that went under.
+        for (i, g) in L.glyphs.enumerated() where !lowPower || i.isMultiple(of: 2) {
             let c = CGPoint(x: geo.cx + g.cx, y: geo.cy + g.cy + 0.13 * fs)
-            rings.append(Ring(c: c, r: g.width * 0.38 + fs * 0.86 * Ease.outCubic(a),
-                              a: 0.70 * (1-a) * (1-a)))
+            for k in 0..<(i.isMultiple(of: 2) ? 2 : 1) {
+                let a = (t - g.sink - 0.15 - 0.12 * Double(k)) / 0.8
+                guard a >= 0, a < 1 else { continue }
+                rings.append(Ring(c: c, r: g.width * 0.38 + fs * 0.86 * Ease.outCubic(a),
+                                  a: [0.5, 0.22][k] * (1 - a) * (1 - a)))
+            }
         }
     }
 
     @MainActor
     private static func drawRings(_ ctx: inout GraphicsContext, _ rings: [Ring], p: Prepared) {
         guard !rings.isEmpty else { return }
-        // Fading rings share a stroke per alpha band: a lit crest and a shaded trough just inside it.
-        let n = 6
-        var crest = [Path](repeating: Path(), count: n)
-        var trough = [Path](repeating: Path(), count: n)
-        let persp = p.geo.persp
+        let persp = p.geo.persp, pal = p.palette
         let w = max(0.7, 2.0 * p.unit)
         for r in rings where r.a > 0.02 {
-            let b = min(n - 1, Int(r.a * Double(n)))
+            let a = min(1, r.a)
             let rect = CGRect(x: r.c.x - r.r, y: r.c.y - r.r * persp, width: 2 * r.r, height: 2 * r.r * persp)
-            crest[b].addEllipse(in: rect)
-            trough[b].addEllipse(in: rect.insetBy(dx: w * 1.2, dy: w * 1.2 * persp).offsetBy(dx: 0, dy: w * 0.7))
-        }
-        for b in 0..<n where !crest[b].isEmpty {
-            let a = (Double(b) + 0.5) / Double(n)
-            ctx.stroke(trough[b], with: .color(p.palette.milkDeep.alpha(0.36 * a).color), lineWidth: w * 0.8)
-            ctx.stroke(crest[b], with: .color(p.palette.milkLight.alpha(min(1, 1.2 * a)).color), lineWidth: w * 0.75)
+            let top = CGPoint(x: rect.midX, y: rect.minY), bottom = CGPoint(x: rect.midX, y: rect.maxY)
+            // A crest reflects the bright sky on its far side; the trough inside it is shaded toward us.
+            let trough = Path(ellipseIn: rect.insetBy(dx: w * 1.2, dy: w * 1.2 * persp).offsetBy(dx: 0, dy: w * 0.7))
+            ctx.stroke(trough, with: .linearGradient(Gradient(colors: [pal.milkDeep.alpha(0.10 * a).color,
+                                                                       pal.milkDeep.alpha(0.46 * a).color]),
+                                                     startPoint: top, endPoint: bottom), lineWidth: w * 0.9)
+            ctx.stroke(Path(ellipseIn: rect), with: .linearGradient(Gradient(colors: [pal.milkLight.alpha(min(1, 1.3 * a)).color,
+                                                                                     pal.milkLight.alpha(0.32 * a).color]),
+                                                                    startPoint: top, endPoint: bottom), lineWidth: w * 0.8)
         }
     }
 
@@ -494,56 +571,138 @@ struct CerealStyle: LyricStyle {
         let sink = smoothstep(g.sink, g.sink + L.sinkDuration, t)
         guard age >= 0, sink < 1 else { return nil }
         let fs = p.fontSize, w = L.words[g.word]
-        let rise = smoothstep(0, min(0.34, max(0.012, w.start - g.breach)), age)
+        let rd = min(0.34, max(0.012, w.start - g.breach))
+        let rise = smoothstep(0, rd, age)
         let depth = max(1 - rise, sink)
-        let wet = rm ? 0 : depth
-        let drift = rm ? 0 : (1-depth) * p.unit
+        let out = age - 0.45 * rd
+        let under = rm ? 0 : depth
+        let drift = rm ? 0 : (1 - depth) * p.unit
         let bob = sin(t * 1.6 + g.phase) * drift
         let glow = smoothstep(w.start - 0.05, w.start + 0.11, t) * (1 - smoothstep(w.end, w.end + 0.3, t))
-        let crest = sin(.pi * clamp01((age - 0.19) / 0.38))
         let pulse = sin(.pi * clamp01((t - g.lit) / 0.33))
-        let lift = rm ? 0 : fs * (0.046 * crest + 0.033 * glow + 0.042 * pulse) * (1 - depth)
+        // It surges up out of the milk, overshoots and settles floating a little proud of it.
+        let q = clamp01(out / 0.55)
+        let surge = sin(.pi * q) * (1 - 0.35 * q)
+        let float = smoothstep(-0.05, 0.12, out)
+        let lift = rm ? 0 : fs * ((0.016 + 0.05 * surge) * float + 0.033 * glow + 0.042 * pulse) * (1 - sink)
         let x = p.geo.cx + g.cx + 0.72 * drift * sin(t * 0.87 + g.phase)
-        let y = p.geo.cy + g.cy + fs * 0.25 * wet + bob - lift
-        let rot = rm ? 0 : 0.018 * sin(t + g.phase) + 0.085 * wet * sin(g.phase)
-        let edge = clamp01((t-w.start) / max(w.end-w.start,0.1)) * (w.width + fs*0.2) - fs*0.1
-        let frost = smoothstep(g.x0-fs*0.10,g.x0+fs*0.10,edge)
-        let a = rm ? 1-depth : 1-smoothstep(0.56,1,depth)
-        return Pose(x: x, y: y, rot: rot, scale: 1-0.105*wet, alpha: a, frost: frost, coat: wet, lift: lift,
-                    sx: x, sy: p.geo.cy + g.cy + bob, salpha: (1-depth)*(1-0.45*glow))
+        let contact = p.geo.cy + g.cy + fs * 0.2 * under + bob
+        let rot = rm ? 0 : 0.018 * sin(t + g.phase) + 0.085 * under * sin(g.phase)
+        let edge = clamp01((t - w.start) / max(w.end - w.start, 0.1)) * (w.width + fs * 0.2) - fs * 0.1
+        let frost = smoothstep(g.x0 - fs * 0.10, g.x0 + fs * 0.10, edge)
+        let a = rm ? 1 - depth : 1 - smoothstep(0.62, 1, depth)
+        return Pose(x: x, y: contact - lift, rot: rot, scale: 1 - 0.105 * under, alpha: a, frost: frost, lift: lift,
+                    sx: x, sy: contact, salpha: (1 - depth) * (1 - 0.45 * glow),
+                    veil: rm ? 0 : 1 - smoothstep(-0.45 * rd, 0.02, out),
+                    out: rm ? 9 : out,
+                    wet: rm ? 0 : (out <= 0 ? 1 : 0.22 + 0.78 * exp(-out / 1.2)),
+                    skirt: rm ? 0 : smoothstep(-0.02, 0.08, out) * (1 - smoothstep(0.16, 0.5, out)),
+                    residue: rm ? 0 : smoothstep(0.1, 0.6, out) * (0.3 + 0.45 * exp(-out / 1.8)),
+                    sink: rm ? 0 : sink)
     }
 
     @MainActor
-    private static func drawLetter(_ ctx: inout GraphicsContext, sprite si: Int, x: Double, y: Double, rot: Double,
-                                   scale: Double, alpha: Double, frost: Double, coat: Double,
-                                   p: Prepared, images: inout ImageCache) {
-        guard alpha > 0.003 else { return }
-        let sp = p.sprites[si]
+    private static func drawLetter(_ ctx: inout GraphicsContext, _ gl: Glyph, _ ps: Pose, p: Prepared,
+                                   rivulets: Int, salt: Int, images: inout ImageCache) {
+        guard ps.alpha > 0.003 else { return }
+        let si = gl.sprite, sp = p.sprites[si], fs = p.fontSize, pal = p.palette
         var g = ctx
-        g.translateBy(x: x, y: y)
-        if rot != 0 { g.rotate(by: .radians(rot)) }
-        g.scaleBy(x: scale, y: scale)
-        if frost < 0.995, let img = images.get(si * 3, sp.plain, in: ctx) {
-            g.opacity = alpha
+        g.translateBy(x: ps.x, y: ps.y)
+        if ps.rot != 0 { g.rotate(by: .radians(ps.rot)) }
+        g.scaleBy(x: ps.scale, y: ps.scale)
+        if ps.frost < 0.995, let img = images.get(si * 5, sp.plain, in: ctx) {
+            g.opacity = ps.alpha
             g.draw(img, in: sp.rect)
         }
-        if frost > 0.005, let img = images.get(si * 3 + 1, sp.frosted, in: ctx) {
-            g.opacity = alpha * frost
+        if ps.frost > 0.005, let img = images.get(si * 5 + 1, sp.frosted, in: ctx) {
+            g.opacity = ps.alpha * ps.frost
             g.draw(img, in: sp.rect)
         }
-        if coat > 0.001 {
-            // Each glyph is occluded bottom-up by milk, with a narrow light lip.
-            let h = sp.box.height / 2
-            let water = (1 - 2 * coat) * (h + 0.07 * p.fontSize)
-            let feather = p.fontSize * 0.065
-            let milk = p.palette.milk
-            g.opacity = alpha
-            g.fill(sp.path, with: .linearGradient(Gradient(stops: [
-                .init(color: milk.alpha(0).color, location: 0),
-                .init(color: p.palette.milkLight.color, location: 0.45),
-                .init(color: milk.color, location: 1)
-            ]),startPoint: CGPoint(x:0,y:water-feather),endPoint: CGPoint(x:0,y:water+feather)))
+        if ps.residue > 0.01, let img = images.get(si * 5 + 3, sp.residue, in: ctx) {
+            g.opacity = ps.alpha * ps.residue
+            g.draw(img, in: sp.rect)
         }
+        if ps.wet > 0.01, let img = images.get(si * 5 + 4, sp.gloss, in: ctx) {
+            g.opacity = ps.alpha * ps.wet
+            g.draw(img, in: sp.rect)
+        }
+        g.opacity = ps.alpha
+        let h = Double(sp.box.height) / 2
+        var c = g
+        c.clip(to: sp.path)
+        // Under the surface the letter is only a warm shape through the milk.
+        if ps.veil > 0.005 {
+            c.fill(sp.path, with: .color(pal.milk.alpha(0.9 * ps.veil + 0.04).color))
+        }
+        // The film on its top drains away: a front sweeps down it, thinning as it goes.
+        if ps.out >= 0, ps.out < drainTime {
+            let q = ps.out / drainTime
+            let front = -h - 0.04 * fs + (2 * h + 0.12 * fs) * Ease.inOutCubic(q)
+            let feather = 0.05 * fs
+            let thick = 0.96 * (1 - 0.35 * q)
+            c.fill(sp.path, with: .linearGradient(Gradient(stops: [
+                .init(color: pal.milk.alpha(0).color, location: 0),
+                .init(color: pal.milkLight.alpha(thick).color, location: 0.4),
+                .init(color: pal.milkShade.alpha(thick * 0.8).color, location: 0.62),
+                .init(color: pal.milk.alpha(thick * 0.92).color, location: 1)
+            ]), startPoint: CGPoint(x: 0, y: front - feather), endPoint: CGPoint(x: 0, y: front + feather)))
+        }
+        // Rivulets run down to its feet, each pushing a bead of milk.
+        if ps.out > 0, ps.sink == 0 {
+            var streaks = Path(), beads = Path()
+            for k in 0..<rivulets {
+                let r = rivulet(gl, sp, k, salt: salt)
+                let q = (ps.out - r.start) / r.dur
+                guard q > 0, q < 1 else { continue }
+                let head = -h - 0.02 * fs + (2 * h + 0.04 * fs) * pow(q, 1.5)
+                let tail = max(-h, head - (0.3 * h + 0.12 * fs) * min(1, q * 2.5))
+                streaks.move(to: CGPoint(x: r.x, y: tail))
+                streaks.addLine(to: CGPoint(x: r.x, y: head))
+                let br = 0.034 * fs
+                beads.addEllipse(in: CGRect(x: r.x - br, y: head - br * 1.2, width: 2 * br, height: 2.4 * br))
+            }
+            if !streaks.isEmpty {
+                c.stroke(streaks.offsetBy(dx: 0.004 * fs, dy: 0.008 * fs), with: .color(pal.milkShade.alpha(0.45).color),
+                         style: StrokeStyle(lineWidth: 0.032 * fs, lineCap: .round))
+                c.stroke(streaks, with: .color(pal.milkLight.alpha(0.88).color),
+                         style: StrokeStyle(lineWidth: 0.03 * fs, lineCap: .round))
+                c.fill(beads.offsetBy(dx: 0.005 * fs, dy: 0.012 * fs), with: .color(pal.milkShade.alpha(0.55).color))
+                c.fill(beads, with: .color(pal.milkLight.color))
+            }
+        }
+        // Pulled under: the milk climbs it from the bottom, a bright line at its edge.
+        if ps.sink > 0.001 {
+            let water = (1 - 2 * ps.sink) * (h + 0.07 * fs)
+            let feather = fs * 0.065
+            c.fill(sp.path, with: .linearGradient(Gradient(stops: [
+                .init(color: pal.milk.alpha(0).color, location: 0),
+                .init(color: pal.milkLight.color, location: 0.45),
+                .init(color: pal.milk.color, location: 1)
+            ]), startPoint: CGPoint(x: 0, y: water - feather), endPoint: CGPoint(x: 0, y: water + feather)))
+        }
+        // Drips falling from its near edge to the surface.
+        if ps.out > 0, ps.sink == 0 {
+            var drops = Path()
+            for k in 0..<rivulets {
+                let r = rivulet(gl, sp, k, salt: salt)
+                let a = ps.out - r.start - r.dur
+                guard a > 0, a < dropTime else { continue }
+                let q = a / dropTime
+                let y = h + (ps.lift / ps.scale + 0.03 * fs) * q * q
+                let br = 0.028 * fs * (1 - 0.3 * q)
+                drops.addEllipse(in: CGRect(x: r.x - br * 0.85, y: y - br * 1.2, width: 1.7 * br, height: 2.4 * br))
+            }
+            if !drops.isEmpty {
+                g.fill(drops.offsetBy(dx: 0.004 * fs, dy: 0.01 * fs), with: .color(pal.milkDeep.alpha(0.4).color))
+                g.fill(drops, with: .color(pal.milkLight.color))
+            }
+        }
+    }
+
+    /// The two splashes of a letter: (seconds since it broke through, size) and (seconds since the
+    /// milk closed over it, size).
+    static func splashes(_ g: Glyph, _ L: Line, t: Double) -> [(Double, Double)] {
+        [(t - g.breach - breakthrough(g, L), 0.7), (t - (g.sink + 0.6 * L.sinkDuration), 1.0)]
     }
 
     @MainActor
@@ -551,8 +710,9 @@ struct CerealStyle: LyricStyle {
                                  env: StyleEnvironment, images: inout ImageCache) {
         let rm = env.reduceMotion
         let pal = p.palette, fs = p.fontSize, u = p.unit, geo = p.geo
+        let salt = Int(L.enter * 16)
 
-        // 2. A glow of the highlight colour in the milk under the word being sung.
+        // 1. A glow of the highlight colour in the milk under the word being sung.
         for w in L.words {
             let glow = smoothstep(w.start - 0.08, w.start + 0.14, t) * (1 - smoothstep(w.end, w.end + 0.4, t))
             guard glow > 0.01 else { continue }
@@ -570,53 +730,122 @@ struct CerealStyle: LyricStyle {
         for (i, g) in L.glyphs.enumerated() {
             if let ps = pose(g, L, p: p, t: t, rm: rm), ps.alpha > 0.003 || ps.salpha > 0.003 { poses.append((i, ps)) }
         }
-        guard !poses.isEmpty else { return }
 
-        // 3. Shadows and milk collars on the surface.
+        // 2. The surface round each letter: a bulge over it before it breaks through, a dimple while
+        //    it is pulled under, then its shadow and milk collar.
+        if !rm {
+            for (i, ps) in poses {
+                let g = L.glyphs[i]
+                let rx = g.width / 2 + 0.16 * fs, ry = g.height / 2 + 0.1 * fs
+                let oval = CGRect(x: -rx, y: -ry, width: 2 * rx, height: 2 * ry)
+                let bulge = (1 - ps.veil) * (1 - smoothstep(0, 0.14, ps.out))
+                if bulge > 0.01 {
+                    var d = ctx
+                    d.translateBy(x: ps.sx, y: ps.sy)
+                    d.fill(Path(ellipseIn: oval.offsetBy(dx: 0.05 * rx, dy: 0.2 * ry)),
+                           with: .radialGradient(Gradient(stops: [.init(color: pal.milkDeep.alpha(0.05 * bulge).color, location: 0),
+                                                                  .init(color: pal.milkDeep.alpha(0.34 * bulge).color, location: 0.7),
+                                                                  .init(color: pal.milkDeep.alpha(0).color, location: 1)]),
+                                                 center: CGPoint(x: 0.05 * rx, y: 0.2 * ry), startRadius: 0, endRadius: max(rx, ry) * 1.05))
+                    d.fill(Path(ellipseIn: oval),
+                           with: .radialGradient(Gradient(colors: [pal.milkLight.alpha(0.95 * bulge).color,
+                                                                   pal.milkLight.alpha(0.35 * bulge).color,
+                                                                   pal.milkLight.alpha(0).color]),
+                                                 center: CGPoint(x: -0.22 * rx, y: -0.3 * ry), startRadius: 0, endRadius: max(rx, ry)))
+                }
+                if ps.sink > 0 {
+                    let k = sin(.pi * min(1, ps.sink * 1.15))
+                    var d = ctx
+                    d.translateBy(x: ps.sx, y: ps.sy)
+                    let wide = oval.insetBy(dx: -0.1 * rx, dy: -0.1 * ry)
+                    d.fill(Path(ellipseIn: wide),
+                           with: .radialGradient(Gradient(stops: [.init(color: pal.milkDeep.alpha(0.5 * k).color, location: 0),
+                                                                  .init(color: pal.milkDeep.alpha(0.24 * k).color, location: 0.55),
+                                                                  .init(color: pal.milkShade.alpha(0).color, location: 1)]),
+                                                 center: CGPoint(x: 0, y: 0.12 * ry), startRadius: 0, endRadius: max(rx, ry) * 1.1))
+                    d.stroke(Path(ellipseIn: wide.insetBy(dx: 0.06 * rx, dy: 0.06 * ry)).offsetBy(dx: 0, dy: -0.04 * ry),
+                             with: .linearGradient(Gradient(colors: [pal.milkLight.alpha(0.8 * k).color, pal.milkLight.alpha(0).color]),
+                                                   startPoint: CGPoint(x: 0, y: -ry), endPoint: CGPoint(x: 0, y: 0.2 * ry)),
+                             lineWidth: max(0.7, 1.6 * u))
+                }
+            }
+        }
         for (i, ps) in poses where ps.salpha > 0.01 {
             let si = L.glyphs[i].sprite
-            guard let img = images.get(si * 3 + 2, p.sprites[si].surface, in: ctx) else { continue }
+            guard let img = images.get(si * 5 + 2, p.sprites[si].surface, in: ctx) else { continue }
             var g = ctx
             g.translateBy(x: ps.sx, y: ps.sy)
             g.opacity = ps.salpha
             g.draw(img, in: p.sprites[si].surfaceRect)
         }
 
-        // 4. Letters and waterlines.
-        for (i, ps) in poses {
-            drawLetter(&ctx, sprite: L.glyphs[i].sprite, x: ps.x, y: ps.y, rot: ps.rot, scale: ps.scale,
-                       alpha: ps.alpha, frost: ps.frost, coat: ps.coat, p: p, images: &images)
+        // Crowns: a thin sheet of milk thrown up round a letter where it breaks through, and a bigger
+        // one where the milk closes over it, breaking into points.
+        if !rm {
+            for (i, g) in L.glyphs.enumerated() {
+                let baseX = geo.cx + g.cx, baseY = geo.cy + g.cy + g.height * 0.24
+                for (a, big) in splashes(g, L, t: t) where a > 0 && a < 0.2 {
+                    let k = a / 0.2
+                    let rx = g.width * 0.46 + 0.32 * fs * Ease.outCubic(k) * big
+                    let crown = Path(ellipseIn: CGRect(x: baseX - rx, y: baseY - rx * geo.persp - 0.07 * fs * k * big,
+                                                       width: 2 * rx, height: 2 * rx * geo.persp))
+                    let width = (0.034 * fs * (1 - k) + 0.008 * fs) * big
+                    let dash = StrokeStyle(lineWidth: width, lineCap: .round, dash: [0.025 * fs, 0.06 * fs],
+                                           dashPhase: Double(i) * 0.03 * fs)
+                    ctx.stroke(crown.offsetBy(dx: 0, dy: width * 0.6), with: .color(pal.milkDeep.alpha(0.20 * (1 - k)).color), style: dash)
+                    ctx.stroke(crown, with: .color(pal.milkLight.alpha(0.9 * (1 - k * k)).color), style: dash)
+                }
+            }
         }
 
-        // 5. Splash crowns: a ring of milk thrown up where each letter breaks the surface, then droplets.
+        // 3. The side of each letter standing out of the milk, and the milk it drags up with it.
+        for (i, ps) in poses where ps.alpha > 0.01 && ps.lift > 0.004 * fs {
+            let sp = p.sprites[L.glyphs[i].sprite]
+            var g = ctx
+            g.translateBy(x: ps.x, y: ps.y)
+            if ps.rot != 0 { g.rotate(by: .radians(ps.rot)) }
+            g.scaleBy(x: ps.scale, y: ps.scale)
+            g.opacity = ps.alpha
+            let reach = ps.lift / ps.scale
+            let side = pal.crust.mix(pal.toastDeep, 0.35).color
+            for k in 1...3 { g.fill(sp.path.offsetBy(dx: 0, dy: reach * Double(k) / 3), with: .color(side)) }
+            if ps.skirt > 0.01 {
+                // The collar of milk clinging to it, stretched up as it rises.
+                let high = reach * (0.35 + 0.5 * ps.skirt)
+                for k in 0...2 {
+                    g.fill(sp.path.offsetBy(dx: 0, dy: reach - high * Double(k) / 2),
+                           with: .color(pal.milk.alpha(0.95 * ps.skirt).color))
+                }
+                g.stroke(sp.path.offsetBy(dx: 0, dy: reach - high), with: .color(pal.milkShade.alpha(0.5 * ps.skirt).color),
+                         lineWidth: 0.02 * fs)
+                g.stroke(sp.path.offsetBy(dx: 0, dy: reach), with: .color(pal.milkLight.alpha(ps.skirt).color),
+                         lineWidth: 0.05 * fs)
+            }
+        }
+
+        // 4. Letters with their milk.
+        let rivulets = rm ? 0 : (env.lowPower ? 1 : 2)
+        for (i, ps) in poses {
+            drawLetter(&ctx, L.glyphs[i], ps, p: p, rivulets: rivulets, salt: salt, images: &images)
+        }
+
+        // 5. Droplets thrown up by the splashes.
         guard !rm else { return }
         var drops = Path()
         let perLetter = env.lowPower ? 2 : 4
-        for (i, _) in poses {
-            let g = L.glyphs[i]
-            let a = t - g.breach
-            guard a < 0.56 else { continue }
+        for (i, g) in L.glyphs.enumerated() {
             let baseX = geo.cx + g.cx, baseY = geo.cy + g.cy + g.height * 0.24
-            if a < 0.2 {
-                // The crown: a thin sheet of milk thrown up round the letter, breaking into points.
-                let k = a / 0.2
-                let rx = g.width * 0.46 + 0.32 * fs * Ease.outCubic(k)
-                let crown = Path(ellipseIn: CGRect(x: baseX - rx, y: baseY - rx * geo.persp - 0.07 * fs * k,
-                                                   width: 2 * rx, height: 2 * rx * geo.persp))
-                let width = 0.034 * fs * (1 - k) + 0.008 * fs
-                let dash = StrokeStyle(lineWidth: width, lineCap: .round, dash: [0.025 * fs, 0.06 * fs], dashPhase: Double(i) * 0.03 * fs)
-                ctx.stroke(crown.offsetBy(dx: 0, dy: width * 0.6), with: .color(pal.milkDeep.alpha(0.20 * (1 - k)).color), style: dash)
-                ctx.stroke(crown, with: .color(pal.milkLight.alpha(0.9 * (1 - k * k)).color), style: dash)
-            }
-            for k in 0..<perLetter {
-                let (h1, h2, h3) = hash3(i, k, Int(L.enter * 16), 0xC3EA1)
-                let th = (Double(k) + 0.6 * h1) / Double(perLetter) * 2 * .pi
-                let r = g.width * 0.42 + 0.06 * fs + (0.9 + 0.8 * h2) * fs * a
-                let z = (1.45 + 0.7 * h3) * fs * a - 5.6 * fs * a * a
-                guard z > -0.03 * fs else { continue }
-                let rad = (0.014 + 0.012 * h3) * fs * (1 - 0.55 * a / 0.56)
-                let dx = cos(th) * r, dy = sin(th) * r * geo.persp - max(z, 0)
-                drops.addEllipse(in: CGRect(x: baseX + dx - rad, y: baseY + dy - rad, width: 2 * rad, height: 2 * rad))
+            for (a, big) in splashes(g, L, t: t) where a > 0 && a < 0.56 {
+                for k in 0..<perLetter {
+                    let (h1, h2, h3) = hash3(i, k + (big < 1 ? 0 : 16), salt, 0xC3EA1)
+                    let th = (Double(k) + 0.6 * h1) / Double(perLetter) * 2 * .pi
+                    let r = g.width * 0.42 + 0.06 * fs + (0.9 + 0.8 * h2) * fs * a * big
+                    let z = (1.45 + 0.7 * h3) * fs * a * big - 5.6 * fs * a * a
+                    guard z > -0.03 * fs else { continue }
+                    let rad = (0.014 + 0.012 * h3) * fs * (1 - 0.55 * a / 0.56) * (0.6 + 0.4 * big)
+                    let dx = cos(th) * r, dy = sin(th) * r * geo.persp - max(z, 0)
+                    drops.addEllipse(in: CGRect(x: baseX + dx - rad, y: baseY + dy - rad, width: 2 * rad, height: 2 * rad))
+                }
             }
         }
         if !drops.isEmpty {
@@ -714,7 +943,25 @@ struct CerealStyle: LyricStyle {
         cg.restoreGState()
     }
 
-    private static func bakeLetter(_ g: CGPath, box: CGRect, fs: Double, scale s: Double, pal: Palette, seed: UInt64) -> Sprite {
+    /// Where a letter's ink reaches its near edge, as fractions of its width from its centre: the
+    /// columns its milk drips from. (A table rather than the outline, so the phone port, which
+    /// draws letters as text, drips from the same places.)
+    static func feet(of c: String) -> [Double] {
+        switch c {
+        case "m": return [-0.42, 0, 0.42]
+        case "M": return [-0.42, 0.42]
+        case "w", "W": return [-0.2, 0.2]
+        case "h", "n", "u", "H", "N", "A", "K", "R", "X", "x", "k", "L", "E", "Z", "z", "B", "D", "2", "Q":
+            return [-0.36, 0.36]
+        case "r", "p", "P", "F", "b", "Ü": return [-0.34]
+        case "d", "q", "a": return [0.36]
+        case "y", "j", "J", "f", "t": return [-0.12]
+        default: return [0]
+        }
+    }
+
+    private static func bakeLetter(_ g: CGPath, box: CGRect, fs: Double, scale s: Double, pal: Palette, seed: UInt64,
+                                   char: String) -> Sprite {
         let c = CGPoint(x: box.midX, y: box.midY)
         let rect = pixelRect(box.insetBy(dx: -0.10 * fs, dy: -0.10 * fs).offsetBy(dx: 0.01 * fs, dy: 0.035 * fs), scale: s)
         let srect = pixelRect(box.insetBy(dx: -0.24 * fs, dy: -0.24 * fs).offsetBy(dx: 0.04 * fs, dy: 0.06 * fs), scale: 1)
@@ -724,12 +971,39 @@ struct CerealStyle: LyricStyle {
         let frosted = bitmap(rect, scale: s) { cg in
             cereal(cg, g, box: box, fs: fs, s: s, pal: pal, glaze: pal.glaze, seed: seed)
         }
+        let residue = bitmap(rect, scale: s) { cg in
+            // Milk left in a line along the lower edges, and a wet edge all round.
+            innerShadow(cg, g, box: box, dx: 0, dy: -0.034 * fs, blur: 0.018 * fs, color: pal.milkLight, s: s)
+            cg.addPath(g)
+            cg.setStrokeColor(cgc(pal.milkLight.alpha(0.45)))
+            cg.setLineWidth(0.016 * fs)
+            cg.setLineJoin(.round)
+            cg.strokePath()
+        }
         let surface = bitmap(srect, scale: 1) { cg in
             surfaceMark(cg, g, size: fs, s: 1, pal: pal)
         }
-        return Sprite(plain: plain, frosted: frosted, surface: surface,
+        let gloss = bitmap(rect, scale: s) { cg in
+            // Wet gloss: a broad sheen and a crisp highlight just inside the lit edges.
+            cg.addPath(g)
+            cg.clip()
+            let w2 = Double(box.width) / 2, h2 = Double(box.height) / 2
+            if let sheen = gradient([RGBA(1, 1, 1, 0.32), RGBA(1, 1, 1, 0.06), RGBA(1, 1, 1, 0)]) {
+                let o = CGPoint(x: Double(c.x) - 0.3 * w2, y: Double(c.y) - 0.45 * h2)
+                cg.drawRadialGradient(sheen, startCenter: o, startRadius: 0, endCenter: o,
+                                      endRadius: 0.55 * max(w2, h2) + 0.05 * fs, options: [])
+            }
+            cg.translateBy(x: 0.014 * fs, y: 0.02 * fs)
+            cg.addPath(g)
+            cg.setStrokeColor(cgc(RGBA(1, 1, 1, 0.5)))
+            cg.setLineWidth(0.016 * fs)
+            cg.setLineJoin(.round)
+            cg.strokePath()
+        }
+        return Sprite(plain: plain, frosted: frosted, residue: residue, gloss: gloss, surface: surface,
                       rect: rect.offsetBy(dx: -c.x, dy: -c.y), surfaceRect: srect.offsetBy(dx: -c.x, dy: -c.y),
-                      path: Path(g).offsetBy(dx: -c.x, dy: -c.y), box: box)
+                      path: Path(g).offsetBy(dx: -c.x, dy: -c.y), box: box,
+                      feet: feet(of: char).map { $0 * Double(box.width) })
     }
 
     /// A puffy toasted piece of cereal in the shape of `g`: a toasted side wall, a golden body that is
