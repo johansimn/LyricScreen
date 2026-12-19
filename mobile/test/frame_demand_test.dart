@@ -29,6 +29,7 @@ import 'package:lyricscreen_mobile/ui/styles/ink_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/liquid_glass_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/mac_kit.dart';
 import 'package:lyricscreen_mobile/ui/styles/map_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/matrix_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/messages_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/money_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/mosaic_style.dart';
@@ -272,6 +273,7 @@ void main() {
     // sleeps until half a second before the first line and from half a second after the last.
     'Cereal': (env) => _stage(debugCerealFrames, env,
         (f, shown, t) => _outsideSong(f.demand, shown) ? 'the milk and the loops drift with no line up' : null),
+    'Departures': (env) => _stage(debugMatrixFrames, env),
     'Mosaic': (env) => _stage(debugMosaicFrames, env),
     // CablesStyle: every cable's idle vibration and sag sway with t (a quarter as much under
     // Reduce Motion), while the demand sleeps before the first line and after the last.
