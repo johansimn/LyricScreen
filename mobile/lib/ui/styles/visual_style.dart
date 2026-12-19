@@ -20,6 +20,7 @@ class VisualStyle extends MacStyle<VisualPrepared> {
 
   static const bottom = 0.95, middle = 1.95, top = 0.8, gone = 0.6;
   static const lead = 0.05;
+  static const busy = 1.0; // a word's springs (stack, icon) settle within this
 
   @override
   VisualPrepared prepare(MacTimeline tl, MacEnv env) {
@@ -32,6 +33,7 @@ class VisualStyle extends MacStyle<VisualPrepared> {
     const matcher = SymbolMatcher();
     final lines = <VisualLine>[];
     final dots = <(double, double)>[];
+    final events = <double>[];
     final all = tl.lines.where((l) => l.words.isNotEmpty).toList();
     if (all.isNotEmpty && all.first.words.first.start >= 2.5) dots.add((0, all.first.words.first.start - lead));
     const deg = math.pi / 180;
@@ -50,6 +52,7 @@ class VisualStyle extends MacStyle<VisualPrepared> {
         final sweep = rng.unit() < 0.5 ? -1.0 : 1.0;
         words.add(VisualWord(w.text, w.start, w.end, MacText.measure(w.text, font).width, materialForSymbol(symbols[wi]), iconSide, tilt,
             skew, slabTilt, sweep));
+        events.add(w.start - lead);
       }
       final lastEnd = line.words.last.end;
       final enter = line.words.first.start - lead;
@@ -75,7 +78,9 @@ class VisualStyle extends MacStyle<VisualPrepared> {
       }
       exitAt = math.max(exitAt, enter + 0.05);
       lines.add(VisualLine(words, enter, exitAt, exitDur));
+      events.add(exitAt);
     }
+    events.addAll([for (final d in dots) d.$1]);
     final m = MacText.measure('H', font);
     return VisualPrepared(
       lines: lines,
@@ -86,9 +91,20 @@ class VisualStyle extends MacStyle<VisualPrepared> {
       capHeight: fontSize * 0.705,
       descent: m.descent,
       dots: dots,
+      events: events..sort(),
       maxWidth: W * 0.9,
       reduceMotion: env.reduceMotion,
     );
+  }
+
+  @override
+  FrameDemand demand(VisualPrepared p, double t, MacEnv env) {
+    if (p.lines.isEmpty || t >= p.lines.last.exitAt + p.lines.last.exitDur) return const FrameIdle(null);
+    final i = lowerBound(p.events, t - busy);
+    if (i < p.events.length && p.events[i] <= t) return const FrameAnimating(120);
+    if (p.dots.any((d) => t >= d.$1 && t < d.$2)) return FrameAnimating(env.reduceMotion ? 10 : 30);
+    final next = lowerBound(p.events, t + 1e-6);
+    return FrameIdle(next < p.events.length ? p.events[next] : null);
   }
 
   @override
@@ -340,6 +356,7 @@ class VisualPrepared {
     required this.capHeight,
     required this.descent,
     required this.dots,
+    required this.events,
     required this.maxWidth,
     required this.reduceMotion,
   });
@@ -347,7 +364,8 @@ class VisualPrepared {
   final List<double> enters;
   final MacFont font;
   final double fontSize, unit, capHeight, descent;
-  final List<(double, double)> dots;
+  final List<(double, double)> dots; // calm windows (intro, long gaps)
+  final List<double> events; // sorted: everything that starts motion
   final double maxWidth;
   final bool reduceMotion;
 }

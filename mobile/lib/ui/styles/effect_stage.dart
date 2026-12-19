@@ -20,6 +20,7 @@ class EffectStageArgs {
     required this.preview,
     this.fullScreen = false,
     this.duration,
+    this.topInset = 0,
   });
 
   final Lyrics lyrics;
@@ -39,5 +40,24 @@ class EffectStageArgs {
   /// The song's length (the demo loops at 32 s), when known.
   final double? duration;
 
+  /// Full Screen: the safe area's top inset in canvas points (a notch or status bar), the Mac's
+  /// `StyleEnvironment.topInset`. Zero elsewhere.
+  final double topInset;
+
   LyricLine get line => lyrics.lines[lineIndex];
+
+  /// The same stage at song time t (tests walk a song with it).
+  EffectStageArgs atTime(double t) => EffectStageArgs(
+        lyrics: lyrics,
+        lineIndex: lineIndex,
+        time: t,
+        colors: colors,
+        albumBackground: albumBackground,
+        canvas: canvas,
+        settings: settings,
+        preview: preview,
+        fullScreen: fullScreen,
+        duration: duration,
+        topInset: topInset,
+      );
 }

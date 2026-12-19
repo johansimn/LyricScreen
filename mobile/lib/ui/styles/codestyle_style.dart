@@ -319,12 +319,51 @@ class CodestyleStyle extends MacStyle<CodePrepared> {
       }
       prevCaret = now;
     }
+    // Demand bookkeeping.
+    final fade = motion ? charFadeT : 0.0;
     final events = <double>[];
+    final fast = <(double, double)>[];
+    final windows = <(double, double)>[];
+    final calm = <(double, double)>[];
     for (final line in lines) {
-      if (line.newline > -1e5) events.add(line.newline);
+      if (line.newline > -1e5) {
+        events.add(line.newline);
+        fast.add((line.newline, line.newline + dur));
+        windows.add((line.newline, line.newline + math.max(math.max(dur, dimTime), motion ? numFade : 0.0)));
+      }
       events.addAll(line.reveals);
+      for (final r in line.rows.skip(1)) {
+        fast.add((r.event, r.event + dur));
+      }
+      if (motion) {
+        for (final r in line.reveals) {
+          windows.add((r, r + fade));
+        }
+      }
+      for (var k = 0; k < line.words.length; k++) {
+        final w = line.words[k];
+        final a = w.end + holdLit, b = math.min(a + glowTail, line.wordCut[k]);
+        if (b > a) calm.add((a, b)); // colour fade: 30 fps is plenty
+        // The highlight hands over to the next word with a short fade.
+        if (motion && line.wordCut[k].isFinite && litBase(w, line.wordCut[k]) > 0.02) {
+          windows.add((line.wordCut[k], line.wordCut[k] + cutFade));
+        }
+      }
+      if (motion) {
+        for (final c in line.chips) {
+          final r = line.glyphs[c.glyph].reveal;
+          windows.add((r, r + popTime));
+        }
+      }
+      if (line.ghostTo > line.ghostFrom) calm.add((line.ghostFrom, line.ghostTo));
+    }
+    for (var k = 0; k < cT.length; k++) {
+      if (cD[k] > 0.001) windows.add((cT[k], cT[k] + cD[k]));
     }
     events.sort();
+    final fastMerged = mergeWindows(fast);
+    final merged = mergeWindows(windows);
+    final calmMerged = mergeWindows(calm);
     final codeX = padH + gutter;
     final panelW = math.min(panelMax, codeX + widest + padH + adv * 1.2);
     return CodePrepared(
@@ -347,6 +386,12 @@ class CodestyleStyle extends MacStyle<CodePrepared> {
       caretTop: -(box.ascent + box.descent) * 0.5,
       caretH: box.ascent + box.descent,
       events: events,
+      animStart: [for (final w in merged) w.$1],
+      animEnd: [for (final w in merged) w.$2],
+      calmStart: [for (final w in calmMerged) w.$1],
+      calmEnd: [for (final w in calmMerged) w.$2],
+      fastStart: [for (final w in fastMerged) w.$1],
+      fastEnd: [for (final w in fastMerged) w.$2],
       blinkStop: math.max(tl.duration, endNewline) + 2,
       symbols: symbols,
       caretT: cT,
@@ -455,6 +500,63 @@ class CodestyleStyle extends MacStyle<CodePrepared> {
     if (t < cut) return base;
     return base * (1 - smoothstep(cut, cut + cutFade, t));
   }
+
+  /// The word's highlight just before its cut (to know whether the hand-over fade is visible).
+  static double litBase(MacWord w, double cut) => cut < w.start ? 0 : 1 - smoothstep(w.end + holdLit, w.end + holdLit + glowTail, cut);
+
+  static List<(double, double)> mergeWindows(List<(double, double)> w) {
+    final out = <(double, double)>[];
+    for (final x in [...w]..sort((a, b) => a.$1.compareTo(b.$1))) {
+      if (out.isNotEmpty && x.$1 <= out.last.$2) {
+        out[out.length - 1] = (out.last.$1, math.max(out.last.$2, x.$2));
+      } else {
+        out.add(x);
+      }
+    }
+    return out;
+  }
+
+  /// Last discrete change at or before t (typing, newline), for the cursor's blink phase.
+  static double lastEvent(CodePrepared p, double t) {
+    final n = countUpTo(p.events, t, 0, p.events.length);
+    return n > 0 ? p.events[n - 1] : -1e6;
+  }
+
+  @override
+  FrameDemand demand(CodePrepared p, double t, MacEnv env) {
+    final f = countUpTo(p.fastStart, t, 0, p.fastStart.length) - 1;
+    if (f >= 0 && t < p.fastEnd[f]) return const FrameAnimating(120);
+    final a = countUpTo(p.animStart, t, 0, p.animStart.length) - 1;
+    if (a >= 0 && t < p.animEnd[a]) return const FrameAnimating(60);
+    // Something starts within a 30 fps frame: wake at its rate now, so it is not shown late.
+    if (f + 1 < p.fastStart.length && p.fastStart[f + 1] - t < 1.0 / 30) return const FrameAnimating(120);
+    if (a + 1 < p.animStart.length && p.animStart[a + 1] - t < 1.0 / 30) return const FrameAnimating(60);
+    final c = countUpTo(p.calmStart, t, 0, p.calmStart.length) - 1;
+    if (c >= 0 && t < p.calmEnd[c] && !env.reduceMotion) return const FrameAnimating(30);
+    var next = double.infinity;
+    final e = countUpTo(p.events, t, 0, p.events.length);
+    if (e < p.events.length) next = math.min(next, p.events[e]);
+    if (f + 1 < p.fastStart.length) next = math.min(next, p.fastStart[f + 1]);
+    if (a + 1 < p.animStart.length) next = math.min(next, p.animStart[a + 1]);
+    if (c + 1 < p.calmStart.length) next = math.min(next, p.calmStart[c + 1]);
+    if (!env.reduceMotion && t < p.blinkStop + endFade) {
+      final last = lastEvent(p, t);
+      // Inside a blink fade, the wake-up fade or the final settle: the caret is fading.
+      if (t - last < wakeFade || t >= p.blinkStop) return const FrameAnimating(60);
+      final idle = t - last - 0.5;
+      if (idle >= 0 && _truncatingRemainder(idle, 0.5) < blinkFade) return const FrameAnimating(60);
+    }
+    if (!env.reduceMotion && t <= p.blinkStop) {
+      final last = lastEvent(p, t);
+      final idle = t - last - 0.5;
+      final toggle = idle < 0 ? last + 0.5 : last + 0.5 + ((idle / 0.5).floorToDouble() + 1) * 0.5;
+      next = math.min(next, math.min(toggle, p.blinkStop + 0.001));
+    }
+    return FrameIdle(next.isFinite ? next : null);
+  }
+
+  /// Swift's `truncatingRemainder(dividingBy:)` (the sign follows the dividend).
+  static double _truncatingRemainder(double x, double y) => x.remainder(y);
 
   static double blink(double since) {
     final idle = since - 0.5;
@@ -731,6 +833,12 @@ class CodePrepared {
     required this.caretTop,
     required this.caretH,
     required this.events,
+    required this.animStart,
+    required this.animEnd,
+    required this.calmStart,
+    required this.calmEnd,
+    required this.fastStart,
+    required this.fastEnd,
     required this.blinkStop,
     required this.symbols,
     required this.caretT,
@@ -751,7 +859,10 @@ class CodePrepared {
   final List<double> newlines;
   final MacFont font, numFont;
   final double fontSize, advance, lineH, padH, padV, numRight, codeX, panelW, caretTop, caretH;
-  final List<double> events;
+  final List<double> events; // discrete changes: reveals, newlines (sorted)
+  final List<double> animStart, animEnd; // merged windows of continuous motion
+  final List<double> calmStart, calmEnd; // ghost dots, colour fades (30 fps)
+  final List<double> fastStart, fastEnd; // big moves (scroll, caret sweep): 120 fps
   final double blinkStop;
   final bool symbols;
   final List<double> caretT, caretDX, caretD, caretX;

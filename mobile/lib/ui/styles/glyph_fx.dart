@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/album_colors.dart';
 import '../../core/models.dart';
+import 'mac_kit.dart' show FrameAnimating, FrameDemand, FrameIdle;
 
 /// Shared building blocks for the showpiece styles that the macOS app draws from glyph outlines
 /// (Slime, Stained Glass, Cereal). Flutter has no public glyph-outline API, so letters are drawn
@@ -726,5 +727,13 @@ class MaterialScore {
     final i = fxLastIndex(starts, t);
     if (i < 0) return const [];
     return lines.sublist(math.max(i - 1, 0), i + 1);
+  }
+
+  /// Swift `MaterialLyrics.demand`: animating from a line's enter until it is gone, asleep until
+  /// the next line's enter otherwise.
+  FrameDemand demand(double t, {required bool reduceMotion, required bool lowPower}) {
+    final i = fxLastIndex(starts, t);
+    if (i >= 0 && t < lines[i].gone) return FrameAnimating(reduceMotion ? 30 : (lowPower ? 60 : 120));
+    return FrameIdle(i + 1 < lines.length ? starts[i + 1] : null);
   }
 }

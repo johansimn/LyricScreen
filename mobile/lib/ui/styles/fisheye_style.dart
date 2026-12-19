@@ -60,7 +60,7 @@ class FisheyeStyle extends MacStyle<FisheyePrepared> {
         final squeeze = width > maxFlat ? maxFlat / width : 1.0;
         final until = wi + 1 < line.words.length ? line.words[wi + 1].start : (nextLineStart ?? w.end + 2.5);
         rows.add(FisheyeRow(_Kind.word, y, w.start, w.end, until, li, width * squeeze, squeeze, glyphs, materialForSymbol(symbols[wi]),
-            rng.unit() < 0.5 ? -1 : 1));
+            rng.unit() < 0.5 ? -1 : 1, symbol: symbols[wi]));
       }
       final lastEnd = line.words.last.end;
       if (nextLineStart != null && nextLineStart - lastEnd >= 3.5) {
@@ -93,6 +93,7 @@ class FisheyeStyle extends MacStyle<FisheyePrepared> {
       rows: rows,
       rowY: [for (final r in rows) r.y],
       focus: focus,
+      rollTimes: rollTimes,
       recede: recede,
       unit: unit,
       rowH: rowH,
@@ -103,6 +104,36 @@ class FisheyeStyle extends MacStyle<FisheyePrepared> {
       endDur: endDur,
       showIcons: showIcons,
     );
+  }
+
+  @override
+  FrameDemand demand(FisheyePrepared p, double t, MacEnv env) {
+    if (t >= p.endFade + p.endDur) return const FrameIdle(null);
+    if (t >= p.endFade || t < fadeIn) return const FrameAnimating(60);
+    // Rolling: from a roll start until the spring has settled (exactly, at rollDur).
+    final i = lowerBound(p.rollTimes, t - rollDur);
+    if (i < p.rollTimes.length && p.rollTimes[i] <= t) return const FrameAnimating(120);
+    final focus = p.focus.valueAt(t);
+    final k = math.max(lowerBound(p.rowY, focus - 0.5 * p.rowH), 0);
+    // Breathing dots anywhere in the lens.
+    final reach = p.rowH * 2.8;
+    var j = lowerBound(p.rowY, focus - reach);
+    while (j < p.rows.length && p.rowY[j] <= focus + reach) {
+      if (p.rows[j].kind == _Kind.dots) return const FrameAnimating(30);
+      j++;
+    }
+    // The current word's wipe, its glow easing down after it, and its icon springing up.
+    if (k < p.rows.length &&
+        p.rows[k].kind == _Kind.word &&
+        t >= p.rows[k].start - 0.02 &&
+        t < math.max(p.rows[k].end + glowOut, p.showIcons && p.rows[k].symbol != null ? p.rows[k].start + iconSettle : 0)) {
+      return const FrameAnimating(60);
+    }
+    final next = lowerBound(p.rollTimes, t + 1e-6);
+    var wake = next < p.rollTimes.length ? p.rollTimes[next] : p.endFade;
+    // A word whose wipe starts later than its roll settles (none today, but keep it honest).
+    if (k < p.rows.length && p.rows[k].kind == _Kind.word && t < p.rows[k].start) wake = math.min(wake, p.rows[k].start);
+    return FrameIdle(math.min(wake, p.endFade));
   }
 
   /// Letters of a word with the centre of each one's advance, from the word's centre.
@@ -286,7 +317,7 @@ class _Letter {
 
 class FisheyeRow {
   FisheyeRow(this.kind, this.y, this.start, this.end, this.until, this.line, this.width, this.squeeze, this.glyphs, this.icon,
-      this.iconSide);
+      this.iconSide, {this.symbol});
   final _Kind kind;
   final double y, start, end;
   double until;
@@ -295,6 +326,9 @@ class FisheyeRow {
   final List<_Letter> glyphs;
   final IconData? icon;
   final double iconSide;
+
+  /// The SF Symbol name the Mac draws (Fisheye Visual), even where no Material icon stands in.
+  final String? symbol;
 }
 
 class _Lens {
@@ -333,6 +367,7 @@ class FisheyePrepared {
     required this.rows,
     required this.rowY,
     required this.focus,
+    required this.rollTimes,
     required this.recede,
     required this.unit,
     required this.rowH,
@@ -346,6 +381,9 @@ class FisheyePrepared {
   final List<FisheyeRow> rows;
   final List<double> rowY;
   final SettledSteps focus;
+
+  /// Sorted roll starts.
+  final List<double> rollTimes;
   final List<double> recede;
   final double unit, rowH;
   final MacFont font;

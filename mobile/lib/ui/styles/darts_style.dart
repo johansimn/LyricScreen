@@ -4,18 +4,39 @@ import 'package:material_ui/material_ui.dart';
 
 import '../color_utils.dart';
 import 'effect_stage.dart';
+import 'mac_kit.dart' show FrameDemand, MacShownFrame, macDemandDue;
+import 'phone_kit.dart' show PhoneSchedule;
 import 'style_paint_utils.dart';
 
 /// Darts ("og og" oblique board): each sung word throws a steel-tip dart that lands on the
 /// angled pub dartboard right on word onset — with the last word of every line landing dead on
 /// the bullseye — while the cumulative caption grows cleanly below.
-class DartsStage extends StatelessWidget {
+class DartsStage extends StatefulWidget {
   const DartsStage({super.key, required this.args});
 
   final EffectStageArgs args;
 
   @override
+  State<DartsStage> createState() => _DartsStageState();
+}
+
+/// The stage's picture and frame demand at song time t, for tests.
+@visibleForTesting
+({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugDartsFrames(EffectStageArgs args) {
+  final layout = _dartsLayoutFor(args);
+  return (
+    paint: (canvas, size, t) =>
+        _DartsPainter(args: args.atTime(t), layout: layout, shown: MacShownFrame()).paint(canvas, size),
+    demand: layout.schedule(args.settings.reduceMotion).demand,
+  );
+}
+
+class _DartsStageState extends State<DartsStage> {
+  final _shown = MacShownFrame();
+
+  @override
   Widget build(BuildContext context) {
+    final args = widget.args;
     final layout = _dartsLayoutFor(args);
     return Semantics(
       label: args.line.displayText,
@@ -25,7 +46,7 @@ class DartsStage extends StatelessWidget {
         child: RepaintBoundary(
           child: CustomPaint(
             size: args.canvas,
-            painter: _DartsPainter(args: args, layout: layout),
+            painter: _DartsPainter(args: args, layout: layout, shown: _shown),
           ),
         ),
       ),
@@ -65,6 +86,8 @@ class _DartsLayout {
     required this.barrelFontSize,
     required this.captionFontSize,
     required this.fontFamily,
+    required this.motionSchedule,
+    required this.reduceSchedule,
   });
 
   final Offset center;
@@ -74,6 +97,11 @@ class _DartsLayout {
   final double barrelFontSize;
   final double captionFontSize;
   final String? fontFamily;
+
+  /// DartsStyle's frame schedule, with and without Reduce Motion (its windows depend on it).
+  final PhoneSchedule motionSchedule, reduceSchedule;
+
+  PhoneSchedule schedule(bool reduceMotion) => reduceMotion ? reduceSchedule : motionSchedule;
 }
 
 final Map<String, _DartsLayout> _dartsCache = <String, _DartsLayout>{};
@@ -97,6 +125,10 @@ _DartsLayout _dartsLayoutFor(EffectStageArgs args) {
 
   const distances = [0.45, 0.67, 0.29, 0.51];
   final shots = <_Shot>[];
+  // DartsStyle.prepare's windows: each throw from its lead-in through the impact's wobble, and
+  // each line's fade. Reduce Motion has no flight and a shorter settle, at 30 fps.
+  final motion = <(double, double, double)>[], reduce = <(double, double, double)>[];
+  final fps = args.preview ? 60.0 : 120.0;
   final lines = args.lyrics.lines;
   for (var i = 0; i < lines.length; i++) {
     final line = lines[i];
@@ -123,7 +155,11 @@ _DartsLayout _dartsLayoutFor(EffectStageArgs args) {
         wordText: word.display,
         captionText: caption,
       ));
+      motion.add((word.start - _flightTime, word.start + 0.64, fps));
+      reduce.add((word.start, word.start + 0.22, 30));
     }
+    motion.add((fade, fade + 0.36, fps));
+    reduce.add((fade, fade + 0.36, 30));
   }
 
   final built = _DartsLayout(
@@ -134,6 +170,8 @@ _DartsLayout _dartsLayoutFor(EffectStageArgs args) {
     barrelFontSize: barrelFs,
     captionFontSize: captionFs,
     fontFamily: family,
+    motionSchedule: PhoneSchedule(motion),
+    reduceSchedule: PhoneSchedule(reduce),
   );
   if (_dartsCache.length >= 4) {
     _dartsCache.remove(_dartsCache.keys.first);
@@ -143,10 +181,11 @@ _DartsLayout _dartsLayoutFor(EffectStageArgs args) {
 }
 
 class _DartsPainter extends CustomPainter {
-  const _DartsPainter({required this.args, required this.layout});
+  const _DartsPainter({required this.args, required this.layout, required this.shown});
 
   final EffectStageArgs args;
   final _DartsLayout layout;
+  final MacShownFrame shown;
 
   int _lastAtOrBefore(List<double> list, double t) {
     var lo = 0;
@@ -166,6 +205,7 @@ class _DartsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    shown.t = args.time;
     final W = size.width;
     final H = size.height;
     final center = layout.center;
@@ -445,12 +485,18 @@ class _DartsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DartsPainter oldDelegate) =>
-      oldDelegate.args.time != args.time ||
-      oldDelegate.args.lineIndex != args.lineIndex ||
-      oldDelegate.args.colors != args.colors ||
-      oldDelegate.args.canvas != args.canvas ||
-      oldDelegate.args.preview != args.preview ||
-      oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion ||
-      oldDelegate.layout != layout;
+  bool shouldRepaint(covariant _DartsPainter oldDelegate) {
+    if (oldDelegate.args.lineIndex != args.lineIndex ||
+        oldDelegate.args.colors != args.colors ||
+        oldDelegate.args.canvas != args.canvas ||
+        oldDelegate.args.preview != args.preview ||
+        oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion ||
+        oldDelegate.layout != layout) {
+      return true;
+    }
+    // The Mac's frame driver: sleep while DartsStyle.demand says nothing moves.
+    final last = shown.t;
+    final rm = args.settings.reduceMotion;
+    return last == null || macDemandDue(layout.schedule(rm).demand, rm, last, args.time);
+  }
 }

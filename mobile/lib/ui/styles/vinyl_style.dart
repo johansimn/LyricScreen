@@ -18,6 +18,12 @@ class VinylStyle extends FxStyle {
   String get id => 'vinyl';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) => [for (final l in lines) EffectSpan(l.start - 4, l.end + 4, 120)];
+
+  @override
+  double? get ambient => 120;
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 44, wrap: 50);
 
   static double speed(ELine line, EffectLayout p) {

@@ -22,6 +22,10 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Flutter GPU: Japan Map draws its buildings against a depth buffer, as on the Mac. -->
+            <meta-data
+              android:name="io.flutter.embedding.android.EnableFlutterGPU"
+              android:value="true" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

@@ -20,6 +20,15 @@ class NeonStyle extends FxStyle {
   String get id => 'neon';
 
   @override
+  List<EffectSpan> spans(List<ELine> lines) => [
+        for (var j = 0; j < lines.length; j++) ...[
+          EffectSpan(glassIn(lines, j) - 0.02, glassIn(lines, j) + glassFade + 0.02, 60),
+          for (final w in lines[j].words) EffectSpan(w.start - 0.03, w.end + 0.26, 120),
+          EffectSpan(off(lines[j]) - 0.03, off(lines[j]) + 0.62, 120),
+        ],
+      ];
+
+  @override
   FxOptions get options => const FxOptions(baseSize: 64, wrap: 0.78, lineSpacing: 1.3, rounded: true);
 
   static const glassFade = 0.45;
