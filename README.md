@@ -143,7 +143,7 @@ https://github.com/user-attachments/assets/05fd45ef-dc87-4021-83ed-8e23e9e00688
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/media/real/styles/aurora.jpg" alt="Aurora style, captured from the LyricScreen app" width="100%"><br><strong>Aurora</strong><br><sub>Multi-colour northern lights that surge and ripple on every sung word.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/aurora.jpg" alt="Aurora style, captured from the LyricScreen app" width="100%"><br><strong>Aurora</strong><br><sub>Northern lights fold over a mountain lake, brighten above every sung word and surge with each new line.</sub></td>
 <td width="50%" valign="top"><img src="docs/media/real/styles/ink.jpg" alt="Ink style, captured from the LyricScreen app" width="100%"><br><strong>Ink</strong><br><sub>Each word blooms as a drop of ink that bleeds into the page.</sub></td>
 </tr>
 <tr>
@@ -181,22 +181,22 @@ https://github.com/user-attachments/assets/8228aefb-ab84-44c4-ad18-ce36be21a60c
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/real/styles/construction.jpg" alt="Construction style, captured from the LyricScreen app" width="100%"><br><strong>Construction</strong><br><sub>A neon-lit building site where towers rise and window lights draw each word.</sub></td>
-<td width="50%" valign="top"><img src="docs/media/real/styles/cables.jpg" alt="Cables style, captured from the LyricScreen app" width="100%"><br><strong>Cables</strong><br><sub>Dense stacked cables flex and part open to reveal each glowing word in the gap.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/cables.jpg" alt="Cables style, captured from the LyricScreen app" width="100%"><br><strong>Cables</strong><br><sub>Lyrics moulded in cable rubber sit in a wall of braided cables that part as each word arrives; sung words glow from inside.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/media/real/styles/hyperspace.jpg" alt="Hyperspace style, captured from the LyricScreen app" width="100%"><br><strong>Hyperspace</strong><br><sub>Turns through a wormhole bring every new word to the front.</sub></td>
-<td width="50%" valign="top"><img src="docs/media/real/styles/flame.jpg" alt="Flame style, captured from the LyricScreen app" width="100%"><br><strong>Flame</strong><br><sub>White-hot flame letters burn bright and surge with the beat.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/hyperspace.jpg" alt="Hyperspace style, captured from the LyricScreen app" width="100%"><br><strong>Hyperspace</strong><br><sub>Stars stretch into streaks as the ship surges on every word and jumps to hyperspace on each new line.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/flame.jpg" alt="Flame style, captured from the LyricScreen app" width="100%"><br><strong>Flame</strong><br><sub>A real fire burns beneath the words; each sung word glows white-hot and the flames flare up under it.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/real/styles/origami.jpg" alt="Origami style, captured from the LyricScreen app" width="100%"><br><strong>Origami</strong><br><sub>Folded paper facets unfold into sculptural words.</sub></td>
-<td width="50%" valign="top"><img src="docs/media/real/styles/mosaic.jpg" alt="Mosaic style, captured from the LyricScreen app" width="100%"><br><strong>Mosaic</strong><br><sub>Glass tiles fan out from the center and fit together into each word.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/mosaic.jpg" alt="Mosaic style, captured from the LyricScreen app" width="100%"><br><strong>Mosaic</strong><br><sub>Words are laid in hand-cut tesserae on a gold mosaic wall; the tiles drop into place, gleam as they're sung and fall loose at the end.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/real/styles/dj-booth.jpg" alt="DJ Booth style, captured from the LyricScreen app" width="100%"><br><strong>DJ Booth</strong><br><sub>A live DJ booth, club lights and a jumping crowd while the lyrics roll past.</sub></td>
 <td width="50%" valign="top"><img src="docs/media/real/styles/darts.jpg" alt="Darts style, captured from the LyricScreen app" width="100%"><br><strong>Darts</strong><br><sub>A dart lands on the angled board for each word.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/media/real/styles/slime.jpg" alt="Slime style, captured from the LyricScreen app" width="100%"><br><strong>Slime</strong><br><sub>A pool of liquid at the center flows into the lyrics and draws them back in.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/slime.jpg" alt="Slime style, captured from the LyricScreen app" width="100%"><br><strong>Slime</strong><br><sub>Words condense out of beads of slime, wobble into shape and run back down in drips.</sub></td>
 <td width="50%" valign="top"><img src="docs/media/real/styles/cereal.jpg" alt="Cereal style, captured from the LyricScreen app" width="100%"><br><strong>Cereal</strong><br><sub>Letters rise through the milk, float as they’re sung and sink beneath the surface.</sub></td>
 </tr>
 <tr>
