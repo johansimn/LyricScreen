@@ -1,6 +1,5 @@
 // ignore_for_file: library_private_types_in_public_api
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -11,10 +10,13 @@ import 'effect_stage.dart';
 import 'fx_kit.dart';
 import 'mac_kit.dart';
 
-/// Hyperspace, ported from HyperspaceStyle.swift: a warp jump through a dark, storming corridor.
-/// The camera races down a tunnel of streaking stars and jump gates while the lyric word rides a
-/// calm holo-plane in the centre: large, upright and white-hot, igniting with a shockwave,
-/// chromatic ghosts and a lens flare on the frame it is sung.
+/// Hyperspace, ported from HyperspaceStyle.swift: a jump through hyperspace. The camera flies down
+/// the axis of a deep 3D starfield whose stars smear into motion-blurred streaks (faint at the tail,
+/// brightest at the head, a hot core and a bloom), coloured by their temperature and Doppler-shifted
+/// at warp. The ship's speed is one curve of song time: it surges on every word and jumps on every
+/// line (a stretch, a flash, a shock ring), and every position comes from its integral. A vortex of
+/// gas forms at warp, nebulae and dust slide past with parallax, and the word flies in out of the
+/// tunnel's throat, lit by the scene.
 class HyperspaceStage extends StatelessWidget {
   const HyperspaceStage({super.key, required this.args});
   final EffectStageArgs args;
@@ -32,41 +34,167 @@ class _Word {
 }
 
 class _Star {
-  _Star(this.angle, this.radius, this.phase, this.speed, this.size, this.heat, this.brightness);
-  final double angle, radius, phase, speed, size, heat, brightness;
+  _Star(this.x, this.y, this.phase, this.kelvin, this.lum, this.size);
+  final double x, y, phase, kelvin, lum, size;
+}
+
+class _Filament {
+  _Filament(this.angle, this.radius, this.width, this.length, this.phases, this.tint);
+  final double angle, radius, width, length;
+  final List<double> phases;
+  final int tint;
+}
+
+class _Puff {
+  _Puff(this.dx, this.dy, this.dz, this.radius, this.alpha, this.tint, this.dark);
+  final double dx, dy, dz, radius, alpha;
+  final int tint;
+  final bool dark;
+}
+
+class _Cloud {
+  _Cloud(this.x, this.y, this.phase, this.puffs);
+  final double x, y, phase;
+  final List<_Puff> puffs;
+}
+
+class _Mote {
+  _Mote(this.x, this.y, this.phase, this.size);
+  final double x, y, phase, size;
+}
+
+class _FarStar {
+  _FarStar(this.x, this.y, this.size, this.alpha, this.kelvin);
+  final double x, y, size, alpha, kelvin;
+}
+
+/// `HyperspaceStyle.Flight`: the ship's speed and the distance flown, tabulated at [rate] Hz.
+class _Flight {
+  _Flight(this.t0, this.rate, this.cruise, this.peak, this.v, this.d);
+  final double t0, rate, cruise, peak;
+  final List<double> v, d;
+
+  double velocity(double t) {
+    final x = (t - t0) * rate;
+    if (x <= 0) return v.isEmpty ? cruise : v.first;
+    final i = x.floor();
+    if (i + 1 >= v.length) return v.isEmpty ? cruise : v.last;
+    final f = x - i;
+    return v[i] + (v[i + 1] - v[i]) * f;
+  }
+
+  double distance(double t) {
+    final x = (t - t0) * rate;
+    if (d.isEmpty) return t * cruise;
+    if (x <= 0) return d.first + (t - t0) * cruise;
+    final i = x.floor();
+    if (i + 1 >= d.length) return d.last + (t - t0 - (d.length - 1) / rate) * cruise;
+    final s = x - i, h = 1 / rate;
+    final s2 = s * s, s3 = s2 * s;
+    return (2 * s3 - 3 * s2 + 1) * d[i] + (s3 - 2 * s2 + s) * h * v[i] + (-2 * s3 + 3 * s2) * d[i + 1] + (s3 - s2) * h * v[i + 1];
+  }
+
+  double warp(double t) => clamp01((velocity(t) - cruise) / math.max(peak, 0.01));
 }
 
 class HyperspacePrepared {
-  HyperspacePrepared(this.words, this.stars, this.font, this.fontSize, this.unit, this.duration);
+  HyperspacePrepared(this.words, this.jumps, this.stars, this.filaments, this.clouds, this.motes, this.far, this.flight, this.font,
+      this.fontSize, this.unit, this.width, this.height, this.duration, this.seed);
   final List<_Word> words;
+  final List<double> jumps;
   final List<_Star> stars;
+  final List<_Filament> filaments;
+  final List<_Cloud> clouds;
+  final List<_Mote> motes;
+  final List<_FarStar> far;
+  final _Flight flight;
   final MacFont font;
-  final double fontSize, unit, duration;
+  final double fontSize, unit, width, height, duration;
+  final int seed;
 }
 
 class _Camera {
-  _Camera(this.cx, this.cy, this.focal, this.roll, this.yaw, this.pitch, this.stretchX);
-  final double cx, cy, focal, roll, yaw, pitch, stretchX;
+  _Camera(this.cx, this.cy, this.focal, double roll, double yaw, double pitch, this.stretchX)
+      : cr = math.cos(roll),
+        sr = math.sin(roll),
+        cyaw = math.cos(yaw),
+        syaw = math.sin(yaw),
+        cp = math.cos(pitch),
+        sp = math.sin(pitch);
+  final double cx, cy, focal, stretchX;
+  final double cr, sr, cyaw, syaw, cp, sp;
 
-  Offset? project(double x, double y, double z) {
-    final cr = math.cos(roll), sr = math.sin(roll);
+  /// Screen position and camera-space depth of a world point, or null behind the lens.
+  (double, double, double)? project(double x, double y, double z) {
     final xr = x * cr - y * sr, yr = x * sr + y * cr;
-    final cyaw = math.cos(yaw), syaw = math.sin(yaw);
     final x1 = xr * cyaw + z * syaw;
     final z1 = -xr * syaw + z * cyaw;
-    final cp = math.cos(pitch), sp = math.sin(pitch);
     final y2 = yr * cp - z1 * sp;
     final z2 = yr * sp + z1 * cp;
-    if (z2 <= 0.16) return null;
+    if (z2 <= 0.02) return null;
+    final s = focal / z2;
+    return (cx + x1 * s * stretchX, cy + y2 * s, z2);
+  }
+
+  /// Where the flight axis meets infinity.
+  Offset get vanishing {
+    const z = 1e4;
+    final x1 = z * syaw, z1 = z * cyaw;
+    final y2 = -z1 * sp, z2 = z1 * cp;
     final s = focal / z2;
     return Offset(cx + x1 * s * stretchX, cy + y2 * s);
   }
 }
 
+/// `HyperspaceStyle.Palette`: deep space, the tunnel's gas and the nebulae, folded toward the album.
+class _Palette {
+  _Palette._(this.deepA, this.deepB, this.deepC, this.gas, this.nebula, this.throat, this.flash, this.glow);
+  final RGBA deepA, deepB, deepC;
+  final List<RGBA> gas, nebula;
+  final RGBA throat, flash, glow;
+
+  factory _Palette(MacEnv env) {
+    final hot = env.colors.highlight.alpha(1);
+    final album = env.album;
+    const ice = RGBA(0.56, 0.78, 1.0);
+    final light = album?.light ?? ice;
+    final shadow = album?.shadow ?? const RGBA(0.012, 0.016, 0.040);
+    final surface = album?.surface ?? const RGBA(0.05, 0.07, 0.18);
+    final k = album == null ? 0.0 : 1.0;
+    final vivid = light.saturated(0.55, value: 1), vividHot = hot.saturated(0.55, value: 1);
+    return _Palette._(
+      const RGBA(0.006, 0.008, 0.022).mix(shadow, 0.22 * k),
+      const RGBA(0.020, 0.016, 0.055).mix(surface, 0.16 * k + 0.05),
+      const RGBA(0.004, 0.010, 0.026).mix(shadow, 0.20 * k),
+      [
+        const RGBA(0.46, 0.68, 1.00).mix(vivid, 0.82 * k),
+        const RGBA(0.36, 0.86, 1.00).mix(vivid, 0.55 * k),
+        const RGBA(0.54, 0.50, 1.00).mix(vividHot, 0.72 * k),
+      ],
+      [
+        const RGBA(0.95, 0.32, 0.55).mix(hot, 0.45 * k),
+        const RGBA(0.22, 0.72, 0.82).mix(light, 0.40 * k),
+        const RGBA(0.40, 0.42, 1.00).mix(surface.saturated(0.5, value: 0.9), 0.40 * k),
+      ],
+      const RGBA(0.70, 0.84, 1.00).mix(light, 0.25 * k),
+      const RGBA(0.86, 0.93, 1.00).mix(light, 0.12 * k),
+      hot.mix(ice, album == null ? 0.75 : 0.35).mix(const RGBA(1, 1, 1), 0.25),
+    );
+  }
+}
+
+/// Fully transparent black. Gradients fade to the stop colour at zero alpha instead, because
+/// SwiftUI interpolates them premultiplied (a fade to black-transparent would darken here).
 const _clear = Color(0x00000000);
+const _white = RGBA(1, 1, 1);
 
 class HyperspaceStyle extends MacStyle<HyperspacePrepared> {
   const HyperspaceStyle();
+
+  static const zNear = 0.06;
+  static const zFar = 26.0;
+  static const cloudDepth = 64.0;
+  static const moteDepth = 3.6;
 
   @override
   String get id => 'hyperspace';
@@ -78,18 +206,21 @@ class HyperspaceStyle extends MacStyle<HyperspacePrepared> {
     final fullBoost = env.fullScreen ? 1.22 : 1.0;
     final fontSize = math.max(18.0, math.min(math.min(W * 0.17, H * 0.22), 118 * unit * env.sizeScale * fullBoost));
     final font = MacFont.lyric(env.font, fontSize);
+    final reduce = env.reduceMotion;
 
-    final raw = <(String, double, double)>[];
+    final raw = <(String, double, double, bool)>[];
     for (final line in tl.lines) {
       if (line.words.isEmpty) {
         final text = line.text.trim();
         if (text.isEmpty) continue;
-        raw.add((text, line.start, math.max(line.end, line.start + 0.65)));
+        raw.add((text, line.start, math.max(line.end, line.start + 0.65), true));
       } else {
+        var first = true;
         for (final w in line.words) {
           final text = w.text.trim();
           if (text.isEmpty) continue;
-          raw.add((text, w.start, math.max(w.end, w.start + 0.20)));
+          raw.add((text, w.start, math.max(w.end, w.start + 0.20), first));
+          first = false;
         }
       }
     }
@@ -128,14 +259,113 @@ class HyperspaceStyle extends MacStyle<HyperspacePrepared> {
       final dir = (i.isEven ? 1.0 : -1.0) * (i % 4 < 2 ? 1.0 : 0.78);
       words.add(_Word(item.$1, item.$2, item.$3, enterStart, enterDur, outStarts[i], outDurs[i], dir, fit, width));
     }
-    final rng = SeededRandom(env.seed, 0x48595045);
-    final count = env.reduceMotion ? 72 : (env.fullScreen ? 230 : 155);
-    final stars = [
-      for (var i = 0; i < count; i++)
-        _Star(rng.range(0, 2 * math.pi), 0.20 + 1.58 * math.sqrt(rng.unit()), rng.unit(), rng.range(0.40, 1.0),
-            rng.range(0.45, 2.1), rng.unit(), rng.range(0.40, 1.0))
-    ];
-    return HyperspacePrepared(words, stars, font, fontSize, unit, math.max(tl.duration, 1));
+    final jumps = [for (final r in raw) if (r.$4) r.$2];
+
+    // The flight: cruise, a surge on every word, a jump on every line. Tabulated once.
+    final cruise = reduce ? 0.55 : 2.3;
+    final wordKick = reduce ? 0.0 : 5.2;
+    final jumpKick = reduce ? 1.0 : 40.0;
+    const rate = 120.0;
+    final t0 = math.min(0.0, (raw.isEmpty ? 0.0 : raw.first.$2) - 2) - 1;
+    final t1 = math.max(tl.duration, raw.isEmpty ? 0.0 : raw.last.$3) + 9;
+    final count = ((t1 - t0) * rate).ceil() + 2;
+    final vel = List<double>.filled(count, cruise);
+    void kick(double at, double a0, double a1, double Function(double) k) {
+      final i0 = math.max(0, ((at + a0 - t0) * rate).floor());
+      final i1 = math.min(count - 1, ((at + a1 - t0) * rate).ceil());
+      for (var i = i0; i <= i1; i++) {
+        vel[i] += k(t0 + i / rate - at);
+      }
+    }
+
+    if (wordKick > 0) {
+      for (final item in raw) {
+        if (!item.$4) kick(item.$2, 0, 3.4, (a) => wordKick * wordSurge(a));
+      }
+    }
+    for (final j in jumps) {
+      kick(j, -0.8, 8.5, (a) => jumpKick * jumpSurge(a));
+    }
+    final dist = List<double>.filled(count, 0);
+    for (var i = 1; i < count; i++) {
+      dist[i] = dist[i - 1] + (vel[i - 1] + vel[i]) * 0.5 / rate;
+    }
+    final flight = _Flight(t0, rate, cruise, jumpKick * 0.80, vel, dist);
+
+    final g = SeededRandom(env.seed, 0x48595045);
+    var starCount = math.min(980.0, math.max(240.0, W * H / 1250)).toInt();
+    if (env.lowPower) starCount = starCount * 11 ~/ 20;
+    if (reduce) starCount = starCount * 3 ~/ 5;
+    final stars = <_Star>[];
+    for (var i = 0; i < starCount; i++) {
+      final a = g.range(0, 2 * math.pi);
+      final r = 0.24 + 2.9 * math.sqrt(g.unit());
+      final kelvin = 2800 * math.pow(26000.0 / 2800, math.pow(g.unit(), 1.35)).toDouble();
+      final phase = g.unit();
+      final lum = 0.22 + 1.05 * math.pow(g.unit(), 2.6);
+      final size = g.range(0.55, 1.45);
+      stars.add(_Star(math.cos(a) * r, math.sin(a) * r, phase, kelvin, lum, size));
+    }
+
+    final filamentCount = reduce || env.lowPower ? 40 : 84;
+    final filaments = <_Filament>[];
+    for (var k = 0; k < filamentCount; k++) {
+      final angle = 2 * math.pi * k / math.max(filamentCount, 1) + g.range(-0.05, 0.05);
+      final radius = 0.85 + 1.9 * math.pow(g.unit(), 0.8);
+      final width = 0.010 + 0.034 * math.pow(g.unit(), 1.8);
+      final length = 2.5 + 7.0 * g.unit();
+      final phases = [g.unit(), g.unit(), g.unit()];
+      filaments.add(_Filament(angle, radius, width, length, phases, k % 3));
+    }
+
+    final cloudCount = env.lowPower || reduce ? 4 : 7;
+    final clouds = <_Cloud>[];
+    for (var k = 0; k < cloudCount; k++) {
+      final a = 2 * math.pi * (k + g.range(0.1, 0.9)) / cloudCount;
+      final r = g.range(3.4, 8.5);
+      final puffCount = 6 + (g.unit() * 3).floor();
+      final tintBase = k % 3;
+      final puffs = <_Puff>[];
+      for (var i = 0; i < puffCount; i++) {
+        final dark = i >= puffCount - 2 && g.unit() < 0.7;
+        final dx = g.range(-1.8, 1.8), dy = g.range(-1.4, 1.4), dz = g.range(-1.5, 1.5);
+        final radius = g.range(1.1, 2.8);
+        final alpha = dark ? g.range(0.22, 0.42) : g.range(0.05, 0.12);
+        final tint = (tintBase + (g.unit() < 0.3 ? 1 : 0)) % 3;
+        puffs.add(_Puff(dx, dy, dz, radius, alpha, tint, dark));
+      }
+      clouds.add(_Cloud(math.cos(a) * r, math.sin(a) * r * 0.8, g.unit(), puffs));
+    }
+
+    final moteCount = reduce ? 8 : (env.lowPower ? 12 : 26);
+    final motes = <_Mote>[];
+    for (var i = 0; i < moteCount; i++) {
+      final a = g.range(0, 2 * math.pi), r = 0.05 + 0.42 * math.sqrt(g.unit());
+      motes.add(_Mote(math.cos(a) * r, math.sin(a) * r, g.unit(), g.range(0.6, 1.4)));
+    }
+
+    final farCount = math.min(420.0, math.max(120.0, W * H / 3600)).toInt();
+    final far = <_FarStar>[];
+    for (var i = 0; i < farCount; i++) {
+      final x = g.range(-0.62, 0.62), y = g.range(-0.62, 0.62);
+      final size = 0.35 + 0.9 * math.pow(g.unit(), 3);
+      final alpha = 0.10 + 0.42 * math.pow(g.unit(), 2.2);
+      final kelvin = 3200 * math.pow(18000.0 / 3200, g.unit()).toDouble();
+      far.add(_FarStar(x, y, size, alpha, kelvin));
+    }
+
+    return HyperspacePrepared(words, jumps, stars, filaments, clouds, motes, far, flight, font, fontSize, unit, W, H,
+        math.max(tl.duration, 1), env.seed);
+  }
+
+  /// Speed added by a sung word, `a` seconds after it starts.
+  static double wordSurge(double a) => a <= 0 ? 0 : (1 - math.exp(-a / 0.045)) * math.exp(-a / 0.36);
+
+  /// Speed added by a jump (a new line): a half-second stretch, then a lunge that settles.
+  static double jumpSurge(double a) {
+    final pre = 0.30 * smoothstep(-0.65, 0, a) * (a > 0 ? math.exp(-a / 0.18) : 1);
+    if (a <= 0) return pre;
+    return pre + (1 - math.exp(-a / 0.05)) * math.exp(-a / 1.0);
   }
 
   static double _frac(double x) => x - x.floorToDouble();
@@ -170,21 +400,66 @@ class HyperspaceStyle extends MacStyle<HyperspacePrepared> {
     return (math.min(pulse, 1.8), turn.clamp(-1.0, 1.0));
   }
 
-  static _Camera _camera(double t, HyperspacePrepared p, MacEnv env, double pulse, double turn) {
+  /// The jump flash and the camera's shake envelope at t.
+  static (double, double) _jumpLight(double t, HyperspacePrepared p) {
+    var flash = 0.0, shake = 0.0;
+    for (final j in p.jumps) {
+      final a = t - j;
+      if (a <= 0 || a >= 2.5) continue;
+      flash += Attack.light(a, tau: 0.022) * math.exp(-a / 0.15);
+      shake += smoothstep(0, 0.03, a) * math.exp(-a / 0.32);
+    }
+    return (math.min(flash, 1.0), math.min(shake, 1.0));
+  }
+
+  static _Camera _camera(double t, HyperspacePrepared p, MacEnv env, double turn, double shake) {
     final motion = env.reduceMotion ? 0.22 : 1.0;
-    final W = env.W, H = env.H;
-    final roll = (math.sin(t * 0.23) * 0.040 + math.sin(t * 0.57 + 0.8) * 0.012 + turn * 0.060 + math.sin(t * 2.1) * 0.008 * math.min(pulse, 1)) * motion;
-    final yaw = (math.sin(t * 0.19 + 1.3) * 0.034 - turn * 0.026) * motion;
-    final pitch = (math.cos(t * 0.17 + 0.4) * 0.022) * motion;
-    final cx = W * 0.5 + math.sin(t * 0.16) * W * 0.008 * motion;
-    final cy = H * 0.50 + math.cos(t * 0.21) * H * 0.007 * motion;
+    final W = p.width, H = p.height;
+    final jolt = env.reduceMotion ? 0.0 : shake;
+    final nx = (valueNoise(t * 31, p.seed) - 0.5) * 2, ny = (valueNoise(t * 29 + 40, p.seed) - 0.5) * 2;
+    final roll = (math.sin(t * 0.23) * 0.034 + math.sin(t * 0.57 + 0.8) * 0.010 + turn * 0.045) * motion +
+        jolt * 0.010 * (valueNoise(t * 23 + 80, p.seed) - 0.5);
+    final yaw = (math.sin(t * 0.19 + 1.3) * 0.028 - turn * 0.020) * motion;
+    final pitch = math.cos(t * 0.17 + 0.4) * 0.018 * motion;
+    final top = env.topInset;
+    final u = p.unit;
+    final cx = W * 0.5 + math.sin(t * 0.16) * W * 0.006 * motion + nx * jolt * 4.5 * u;
+    final cy = top + (H - top) * 0.50 + math.cos(t * 0.21) * H * 0.006 * motion + ny * jolt * 3.5 * u;
     final focal = math.min(W, H) * (env.fullScreen ? 0.64 : 0.58);
     final stretchX = math.min(1.46, math.max(1.0, (W / math.max(H, 1)) / 2.2));
     return _Camera(cx, cy, focal, roll, yaw, pitch, stretchX);
   }
 
-  static Paint _line(Color c, double w, {StrokeCap cap = StrokeCap.round, StrokeJoin join = StrokeJoin.round}) =>
-      macStroke(c, w, cap: cap, join: join);
+  // MARK: - Light
+
+  static const _blackbody = <(double, RGBA)>[
+    (1500, RGBA(1.00, 0.43, 0.00)), (2000, RGBA(1.00, 0.54, 0.07)), (2500, RGBA(1.00, 0.62, 0.27)),
+    (3000, RGBA(1.00, 0.69, 0.43)), (3500, RGBA(1.00, 0.76, 0.55)), (4000, RGBA(1.00, 0.81, 0.65)),
+    (5000, RGBA(1.00, 0.89, 0.81)), (6000, RGBA(1.00, 0.96, 0.93)), (6600, RGBA(1.00, 1.00, 1.00)),
+    (8000, RGBA(0.89, 0.91, 1.00)), (10000, RGBA(0.80, 0.86, 1.00)), (15000, RGBA(0.70, 0.80, 1.00)),
+    (25000, RGBA(0.64, 0.76, 1.00)), (40000, RGBA(0.61, 0.74, 1.00)),
+  ];
+
+  /// sRGB colour of a black body at [kelvin] (interpolated in log T).
+  static RGBA blackbody(double kelvin) {
+    const table = _blackbody;
+    final k = kelvin.clamp(table.first.$1, table.last.$1);
+    var i = 0;
+    while (i + 2 < table.length && table[i + 1].$1 < k) {
+      i++;
+    }
+    final (k0, c0) = table[i];
+    final (k1, c1) = table[i + 1];
+    final f = clamp01(math.log(k / k0) / math.log(k1 / k0));
+    return c0.mix(c1, f);
+  }
+
+  static RGBA starColor(double kelvin, double shift) {
+    var c = blackbody(kelvin * shift);
+    if (shift > 1) c = c.mix(const RGBA(0.42, 0.60, 1.00), clamp01((shift - 1) * 0.75));
+    if (shift < 1) c = c.mix(const RGBA(1.00, 0.30, 0.16), clamp01((1 - shift) * 0.9));
+    return c;
+  }
 
   @override
   FrameDemand demand(HyperspacePrepared p, double t, MacEnv env) {
@@ -198,517 +473,512 @@ class HyperspaceStyle extends MacStyle<HyperspacePrepared> {
     return FrameAnimating(env.lowPower ? 60 : 120);
   }
 
+  static Paint _plus(Shader shader) => Paint()
+    ..blendMode = BlendMode.plus
+    ..shader = shader;
+
   @override
   void paint(Canvas canvas, Size size, HyperspacePrepared p, double t, MacEnv env) {
     final W = size.width, H = size.height;
     if (W <= 1 || H <= 1) return;
-    final u = p.unit, fs = p.fontSize;
     final rect = Offset.zero & size;
-    final center = Offset(W / 2, H * 0.50);
-    const white = RGBA(1, 1, 1);
-    const ice = RGBA(0.56, 0.82, 1.0);
-    const violet = RGBA(0.62, 0.48, 1.0);
-    final hot = env.colors.highlight;
-    final cool = env.colors.secondary;
     final reduce = env.reduceMotion;
-    final detail = reduce ? 0.55 : (env.lowPower ? 0.72 : 1.0);
+    final pal = _Palette(env);
+
     final (pulse, turn) = _state(t, p);
-    final cam = _camera(t, p, env, pulse, turn);
-    final rush = math.min(1.0, pulse * 0.9 + 0.22 + 0.18 * math.sin(t * 0.45 + 0.5));
+    final (flashRaw, shake) = _jumpLight(t, p);
+    final flash = reduce ? 0.0 : flashRaw;
+    final cam = _camera(t, p, env, turn, shake);
+    final vp = cam.vanishing;
+    final flightWarp = p.flight.warp(t);
+    final dist = p.flight.distance(t);
+    final speed = p.flight.velocity(t);
+    // Reduce Motion keeps the look of warp as a long exposure of a slow, steady flight.
+    final warp = reduce ? 0.26 + 0.20 * flightWarp : flightWarp;
+    final dz = reduce ? 1.3 + 0.9 * flightWarp : math.min(11.5, speed * (0.040 + 0.16 * math.pow(warp, 1.2)));
 
-    final deepA = const RGBA(0.006, 0.008, 0.026).mix(hot, 0.028);
-    final deepB = const RGBA(0.030, 0.020, 0.086).mix(violet, 0.050);
-    final deepC = const RGBA(0.006, 0.014, 0.030).mix(ice, 0.035);
-    canvas.drawRect(rect, Paint()..shader = ui.Gradient.linear(Offset(W * 0.15, 0), Offset(W * 0.85, H), [deepA.color, deepB.color, deepC.color], const [0, 0.5, 1]));
+    // 1. Deep space.
+    canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = ui.Gradient.linear(Offset(W * 0.1, 0), Offset(W * 0.9, H), [pal.deepA.color, pal.deepB.color, pal.deepC.color],
+              const [0, 0.5, 1]));
+    _drawSky(canvas, p, cam, t, pal, warp);
 
-    final veilCount = reduce ? 3 : 5;
-    for (var i = 0; i < veilCount; i++) {
-      final phase = i * 1.9 + t * (reduce ? 0.012 : 0.028);
-      final orbit = 0.24 + 0.055 * (i % 3);
-      final c = Offset(W * (0.5 + orbit * math.cos(phase) + 0.04 * math.sin(cam.yaw * 3)), H * (0.5 + orbit * 0.62 * math.sin(phase * 0.83 + 0.7)));
-      final radius = math.min(W, H) * (0.56 + 0.08 * i) * (1 + 0.035 * math.sin(t * 0.42 + i));
-      final tint = i.isEven ? hot.mix(violet, 0.34) : ice.mix(hot, 0.32);
-      canvas.drawCircle(c, radius, Paint()..shader = ui.Gradient.radial(c, radius, [tint.alpha(0.105 + 0.035 * pulse).color, cool.alpha(0.035).color, _clear], const [0, 0.5, 1]));
+    // 2. Nebula clouds sliding past.
+    _drawClouds(canvas, p, cam, pal, dist, warp);
+
+    // 3. The throat.
+    final minDim = math.min(W, H);
+    final throatR = minDim * (0.34 + 0.22 * warp) * 1.9;
+    canvas.drawCircle(
+        vp,
+        throatR,
+        _plus(ui.Gradient.radial(vp, throatR, [
+          pal.throat.alpha(0.05 + 0.20 * warp + 0.05 * math.min(pulse, 1)).color,
+          pal.throat.alpha(0.025 + 0.08 * warp).color,
+          pal.throat.alpha(0).color,
+        ], const [0, 0.35, 1])));
+
+    // 4. The tunnel of gas at warp.
+    if (warp > 0.02 && p.filaments.isNotEmpty) _drawTunnel(canvas, p, cam, t, env, pal, dist, warp, vp);
+
+    // 5. Stars.
+    _drawStars(canvas, p, cam, env, warp, dz, dist, vp);
+
+    // 6. The jump.
+    _drawJump(canvas, p, t, env, pal, vp, flash);
+
+    // 7. The word.
+    _drawWords(canvas, p, t, env, pal, Offset(W / 2, env.topInset + (H - env.topInset) * 0.5), pulse, flash, warp);
+
+    // 8. Dust right at the lens.
+    _drawMotes(canvas, p, cam, env, pal, dist, dz, warp);
+
+    // 9. Lens vignette.
+    final vr = math.sqrt(W * W + H * H) * 0.56;
+    canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = ui.Gradient.radial(Offset(W / 2, H / 2), vr,
+              const [_clear, _clear, Color.fromRGBO(0, 0, 0, 0.26), Color.fromRGBO(0, 0, 0, 0.62)], const [0, 0.42, 0.72, 1]));
+  }
+
+  // MARK: - Sky
+
+  void _drawSky(Canvas canvas, HyperspacePrepared p, _Camera cam, double t, _Palette pal, double warp) {
+    final W = p.width, H = p.height, u = p.unit;
+    final minDim = math.min(W, H);
+    for (var i = 0; i < 3; i++) {
+      final ph = i * 2.1 + t * 0.010;
+      final c = Offset(W * (0.5 + 0.30 * math.cos(ph + 0.4)) + cam.syaw * cam.focal * 2,
+          H * (0.5 + 0.26 * math.sin(ph * 0.9 + 1.1)) - cam.sp * cam.focal * 2);
+      final r = math.max(W, H) * (0.46 + 0.10 * i);
+      final tint = pal.nebula[(i + 1) % 3];
+      canvas.drawCircle(c, r, Paint()..shader = ui.Gradient.radial(c, r, [tint.alpha(0.050).color, tint.alpha(0.014).color, tint.alpha(0).color], const [0, 0.5, 1]));
+    }
+    final fade = 1 - 0.55 * warp;
+    if (fade <= 0.02) return;
+    final paths = List.generate(6, (_) => Path());
+    final cr = cam.cr, sr = cam.sr;
+    final ox = cam.cx + cam.syaw * cam.focal * cam.stretchX, oy = cam.cy - cam.sp * cam.focal;
+    for (final s in p.far) {
+      final x0 = s.x * minDim * 2.2, y0 = s.y * minDim * 2.2;
+      final x = ox + (x0 * cr - y0 * sr) * cam.stretchX, y = oy + x0 * sr + y0 * cr;
+      if (x <= -4 || x >= W + 4 || y <= -4 || y >= H + 4) continue;
+      final r = s.size * math.max(u, 0.55);
+      final bucket = (s.kelvin < 4500 ? 0 : (s.kelvin < 8000 ? 1 : 2)) + (s.alpha > 0.3 ? 3 : 0);
+      paths[bucket].addOval(Rect.fromCircle(center: Offset(x, y), radius: r));
+    }
+    final cols = [blackbody(3600), blackbody(6000), blackbody(12000)];
+    for (var b = 0; b < 6; b++) {
+      canvas.drawPath(paths[b], Paint()..color = cols[b % 3].alpha((b >= 3 ? 0.55 : 0.24) * fade).color);
+    }
+  }
+
+  // MARK: - Nebula clouds
+
+  void _drawClouds(Canvas canvas, HyperspacePrepared p, _Camera cam, _Palette pal, double dist, double warp) {
+    const L = cloudDepth;
+    final maxR = math.max(p.width, p.height) * 1.3;
+    for (final c in p.clouds) {
+      final zc = 1.0 + L * _frac(c.phase - dist / L);
+      for (var pass = 0; pass < 2; pass++) {
+        for (final puff in c.puffs) {
+          if (puff.dark != (pass == 1)) continue;
+          final z = zc + puff.dz;
+          if (z <= 0.5) continue;
+          final q = cam.project(c.x + puff.dx, c.y + puff.dy, z);
+          if (q == null) continue;
+          final r = math.min(maxR, puff.radius * cam.focal / q.$3);
+          final fade = smoothstep(L + 1, L * 0.62, z) * smoothstep(1.0, 5.5, z);
+          final a = puff.alpha * fade * (puff.dark ? 1 : 1 + 0.8 * warp);
+          if (a <= 0.004 || q.$1 + r * cam.stretchX <= 0 || q.$1 - r * cam.stretchX >= p.width || q.$2 + r <= 0 || q.$2 - r >= p.height) {
+            continue;
+          }
+          final col = puff.dark ? const RGBA(0.003, 0.004, 0.010) : pal.nebula[puff.tint];
+          canvas.save();
+          canvas.translate(q.$1, q.$2);
+          canvas.scale(cam.stretchX, 1);
+          final paint = Paint()
+            ..shader = ui.Gradient.radial(Offset.zero, r, [col.alpha(a).color, col.alpha(a * 0.45).color, col.alpha(0).color], const [0, 0.5, 1]);
+          if (!puff.dark) paint.blendMode = BlendMode.plus;
+          canvas.drawCircle(Offset.zero, r, paint);
+          canvas.restore();
+        }
+      }
+    }
+  }
+
+  // MARK: - Warp tunnel gas
+
+  void _drawTunnel(Canvas canvas, HyperspacePrepared p, _Camera cam, double t, MacEnv env, _Palette pal, double dist, double warp, Offset vp) {
+    final level = smoothstep(0.03, 0.55, warp) * (env.reduceMotion ? 0.55 : 1);
+    if (level <= 0.004) return;
+    final W = p.width, H = p.height;
+    final minDim = math.min(W, H), maxDim = math.max(W, H);
+    const zMin = 0.9;
+    final widths = env.lowPower ? const [1.0, 2.4] : const [1.0, 2.0, 3.6];
+    final weights = env.lowPower ? const [1.0, 0.30] : const [1.0, 0.34, 0.13];
+    final paths = List.generate(6, (_) => List.generate(widths.length, (_) => Path()));
+    final spin = t * 0.10;
+    const steps = 7;
+    final px = List<double>.filled(steps, 0), py = List<double>.filled(steps, 0), hw = List<double>.filled(steps, 0);
+    final nx = List<double>.filled(steps, 0), ny = List<double>.filled(steps, 0);
+    for (var fi = 0; fi < p.filaments.length; fi++) {
+      final f = p.filaments[fi];
+      final span = zFar - zMin + f.length;
+      for (var pi = 0; pi < f.phases.length; pi++) {
+        final group = f.tint * 2 + ((fi * 7 + pi * 5) % 3 == 0 ? 1 : 0);
+        final head = zMin - f.length + span * _frac(f.phases[pi] - dist / span);
+        final za = math.max(zMin, head), zb = math.min(zFar, head + f.length);
+        if (zb - za <= 0.08) continue;
+        var ok = true;
+        for (var k = 0; k < steps; k++) {
+          final s = k / (steps - 1);
+          final z = za * math.pow(zb / za, s);
+          final a = f.angle + 0.065 * z + spin;
+          final q = cam.project(math.cos(a) * f.radius, math.sin(a) * f.radius, z);
+          if (q == null) {
+            ok = false;
+            break;
+          }
+          px[k] = q.$1;
+          py[k] = q.$2;
+          final taper = math.pow(math.sin(math.pi * math.min(1.0, 0.10 + s * 0.90)), 0.8);
+          hw[k] = math.min(6.5, f.width * cam.focal / q.$3) * taper;
+        }
+        if (!ok) continue;
+        for (var k = 0; k < steps; k++) {
+          final a = math.max(0, k - 1), b = math.min(steps - 1, k + 1);
+          final dx = px[b] - px[a], dy = py[b] - py[a];
+          final len = math.max(math.sqrt(dx * dx + dy * dy), 0.001);
+          nx[k] = -dy / len;
+          ny[k] = dx / len;
+        }
+        for (var wi = 0; wi < widths.length; wi++) {
+          final wk = widths[wi];
+          final ribbon = paths[group][wi];
+          ribbon.moveTo(px[0] + nx[0] * hw[0] * wk, py[0] + ny[0] * hw[0] * wk);
+          for (var k = 1; k < steps; k++) {
+            ribbon.lineTo(px[k] + nx[k] * hw[k] * wk, py[k] + ny[k] * hw[k] * wk);
+          }
+          for (var k = steps - 1; k >= 0; k--) {
+            ribbon.lineTo(px[k] - nx[k] * hw[k] * wk, py[k] - ny[k] * hw[k] * wk);
+          }
+          ribbon.close();
+        }
+      }
+    }
+    final reach = maxDim * 0.72;
+    const blueShift = RGBA(0.62, 0.80, 1.00), redShift = RGBA(1.00, 0.36, 0.42);
+    Shader shading(RGBA c, double a) {
+      final inner = c.mix(blueShift, 0.55 * warp), outer = c.mix(redShift, 0.45 * warp);
+      return ui.Gradient.radial(vp, reach, [
+        inner.alpha(0).color,
+        inner.alpha(0).color,
+        inner.alpha(a * 0.85).color,
+        c.alpha(a).color,
+        outer.alpha(a * 0.60).color,
+        outer.alpha(0).color,
+      ], [0, minDim * 0.06 / reach, minDim * 0.26 / reach, minDim * 0.46 / reach, 0.68, 1]);
     }
 
-    final dustCount = reduce ? 34 : (env.fullScreen ? 110 : 72);
-    final dustIce = Path(), dustHot = Path();
-    for (var i = 0; i < dustCount; i++) {
-      final (a, b, c) = hash3(i, 77, 11, env.seed);
-      final r = (0.45 + 1.0 * c * c) * math.max(u, 0.7);
-      (c > 0.58 ? dustHot : dustIce).addOval(Rect.fromCircle(center: Offset(a * W, b * H), radius: r));
+    const strength = [0.34, 0.22, 0.20];
+    for (var g = 0; g < 6; g++) {
+      final i = g ~/ 2, boost = g.isOdd ? 1.7 : 0.75;
+      for (var wi = widths.length - 1; wi >= 0; wi--) {
+        final c = wi == 0 ? pal.gas[i].mix(_white, 0.35) : pal.gas[i];
+        canvas.drawPath(paths[g][wi], _plus(shading(c, math.min(0.8, strength[i] * weights[wi] * level * boost))));
+      }
     }
-    canvas.drawPath(dustIce, Paint()..color = ice.alpha(0.15).color);
-    canvas.drawPath(dustHot, Paint()..color = hot.mix(white, 0.35).alpha(0.16).color);
+    canvas.drawCircle(
+        vp,
+        reach,
+        _plus(ui.Gradient.radial(vp, reach, [pal.gas[0].alpha(0).color, pal.gas[0].alpha(0.09 * level).color, pal.gas[2].alpha(0.04 * level).color, pal.gas[2].alpha(0).color],
+            [0, minDim * 0.38 / reach, 0.7, 1])));
+  }
 
-    _drawGates(canvas, p, cam, t, env, rush, detail, ice, hot, white);
-    _drawStars(canvas, p, cam, t, env, W, H, rush, ice, hot, violet, white, detail);
-    _drawVortex(canvas, p, t, env, center, pulse, turn, rush, fs, W, H, ice, hot, violet, white, detail);
-    _drawLens(canvas, p, cam, t, center, pulse, ice, hot, violet, white, reduce);
+  // MARK: - Stars
 
-    final calmR = math.min(W * 0.40, math.max(H * 0.60, fs * 4.4));
-    canvas.drawRect(rect, Paint()..shader = ui.Gradient.radial(center, calmR, const [Color.fromRGBO(0, 0, 0, 0.42), Color.fromRGBO(0, 0, 0, 0.24), _clear], const [0, 0.5, 1]));
+  static Path _streak(double tx, double ty, double hx, double hy, double tailHalf, double headHalf, [Offset o = Offset.zero]) {
+    final dx = hx - tx, dy = hy - ty;
+    final len = math.max(math.sqrt(dx * dx + dy * dy), 0.001);
+    final ux = dx / len, uy = dy / len;
+    final nx = -uy, ny = ux;
+    tx += o.dx;
+    ty += o.dy;
+    hx += o.dx;
+    hy += o.dy;
+    return Path()
+      ..moveTo(tx + nx * tailHalf - ux * tailHalf, ty + ny * tailHalf - uy * tailHalf)
+      ..lineTo(hx + nx * headHalf, hy + ny * headHalf)
+      ..quadraticBezierTo(hx + (nx + ux) * headHalf, hy + (ny + uy) * headHalf, hx + ux * headHalf, hy + uy * headHalf)
+      ..quadraticBezierTo(hx + (ux - nx) * headHalf, hy + (uy - ny) * headHalf, hx - nx * headHalf, hy - ny * headHalf)
+      ..lineTo(tx - nx * tailHalf - ux * tailHalf, ty - ny * tailHalf - uy * tailHalf)
+      ..close();
+  }
 
-    // Shockwave and lens flare on every word onset.
-    for (final w in p.words) {
-      final age = t - w.start;
-      if (age <= -0.09 || age >= 0.72) continue;
-      final a = smoothstep(-0.09, 0.00, age) * (1 - smoothstep(0.02, 0.72, age));
+  void _drawStars(Canvas canvas, HyperspacePrepared p, _Camera cam, MacEnv env, double warp, double dz, double dist, Offset vp) {
+    final W = p.width, H = p.height;
+    final uu = math.max(p.unit, 0.5);
+    final reduce = env.reduceMotion;
+    const L = zFar - zNear;
+    final beta = reduce ? 0.0 : 0.85 * warp;
+    final maxDim = math.max(W, H);
+    final fringeOn = !env.lowPower && !reduce;
+    const margin = 60.0;
+    const buckets = 8;
+    final small = List.generate(buckets * 2, (_) => Path());
+    final smallCol = [for (var b = 0; b < buckets; b++) blackbody(2000 * math.pow(30000.0 / 2000, (b + 0.5) / buckets).toDouble())];
+
+    for (final s in p.stars) {
+      final z = zNear + L * _frac(s.phase - dist / L);
+      final head = cam.project(s.x, s.y, z);
+      if (head == null) continue;
+      final zt = math.min(zFar, z + dz);
+      final tail = cam.project(s.x, s.y, zt);
+      if (tail == null) continue;
+      final (hx, hy, _) = head;
+      final (tx, ty, _) = tail;
+      if ((hx < -margin && tx < -margin) || (hx > W + margin && tx > W + margin) || (hy < -margin && ty < -margin) || (hy > H + margin && ty > H + margin)) {
+        continue;
+      }
+      final fadeIn = smoothstep(zFar, zFar * 0.64, z);
+      final cosT = z / math.sqrt(s.x * s.x + s.y * s.y + z * z);
+      final shift = math.exp(beta * 4.0 * (cosT - 0.80));
+      final beam = math.pow(shift, 1.5);
+      final intensity = s.lum * math.min(3.4, math.pow(2.6 / z, 1.25)) * fadeIn * beam;
+      final a = math.min(1.0, intensity * 0.62);
+      if (a <= 0.012) continue;
+      final len = math.sqrt((hx - tx) * (hx - tx) + (hy - ty) * (hy - ty));
+      final hw = math.min(5.2 * uu, s.size * uu * (0.42 + 1.9 * math.min(1.0, 1.5 / z)) * (0.8 + 0.4 * a));
+
+      if (a < 0.30 && hw < 1.1 * uu) {
+        final kObs = s.kelvin * shift;
+        final b = math.min(buckets - 1, math.max(0, (math.log(kObs / 2000) / math.log(15.0) * buckets).floor()));
+        small[b + (a > 0.12 ? buckets : 0)]
+          ..moveTo(tx, ty)
+          ..lineTo(hx + (len < 0.8 ? 0.8 : 0), hy);
+        continue;
+      }
+
+      final col = starColor(s.kelvin, shift);
+      final dx = len > 0.01 ? (hx - tx) / len : 0.0, dy = len > 0.01 ? (hy - ty) / len : 0.0;
+      final tip = Offset(hx + dx * hw, hy + dy * hw);
+      final tailPt = Offset(tx, ty);
+      final body = _streak(tx, ty, hx, hy, hw * 0.16, hw);
+      canvas.drawPath(
+          body,
+          _plus(ui.Gradient.linear(tailPt, tip, [col.alpha(0).color, col.alpha(a * 0.16).color, col.alpha(a * 0.55).color, col.alpha(a).color],
+              const [0, 0.45, 0.82, 1])));
+
+      final rx = hx - vp.dx, ry = hy - vp.dy;
+      final rl = math.sqrt(rx * rx + ry * ry);
+      final rn = rl / (maxDim * 0.5);
+      if (fringeOn && a > 0.25 && rn > 0.38 && len > 3) {
+        final ca = (rn - 0.30) * 3.2 * uu;
+        final ox = rx / math.max(rl, 1) * ca, oy = ry / math.max(rl, 1) * ca;
+        for (final (sign, tint) in const [(1.0, RGBA(1.0, 0.22, 0.10)), (-1.0, RGBA(0.18, 0.36, 1.0))]) {
+          final o = Offset(ox * sign, oy * sign);
+          canvas.drawPath(_streak(tx, ty, hx, hy, hw * 0.16, hw, o),
+              _plus(ui.Gradient.linear(tailPt + o, tip + o, [tint.alpha(0).color, tint.alpha(0).color, tint.alpha(a * 0.34).color], const [0, 0.3, 1])));
+        }
+      }
+
+      if (a <= 0.18) continue;
+      final coreCol = col.mix(_white, 0.72);
+      canvas.drawPath(_streak(tx, ty, hx, hy, hw * 0.05, hw * 0.42),
+          _plus(ui.Gradient.linear(tailPt, tip, [coreCol.alpha(0).color, coreCol.alpha(0).color, coreCol.alpha(math.min(1.0, a * 1.15)).color], const [0, 0.25, 1])));
+
+      if (a > 0.40) {
+        final gr = hw * (3.2 + 4.0 * a);
+        final hp = Offset(hx, hy);
+        canvas.drawCircle(hp, gr, _plus(ui.Gradient.radial(hp, gr, [col.alpha(0.30 * a).color, col.alpha(0.08 * a).color, col.alpha(0).color], const [0, 0.5, 1])));
+      }
+    }
+    for (var b = 0; b < buckets * 2; b++) {
+      final hi = b >= buckets;
+      canvas.drawPath(
+          small[b],
+          macStroke(smallCol[b % buckets].alpha(hi ? 0.42 : 0.20).color, (hi ? 1.05 : 0.8) * uu, cap: StrokeCap.round)..blendMode = BlendMode.plus);
+    }
+  }
+
+  // MARK: - Dust at the lens
+
+  void _drawMotes(Canvas canvas, HyperspacePrepared p, _Camera cam, MacEnv env, _Palette pal, double dist, double streak, double warp) {
+    const L = moteDepth - zNear;
+    final uu = math.max(p.unit, 0.5);
+    final dz = math.min(1.6, streak);
+    final col = pal.throat.mix(const RGBA(1, 0.9, 0.8), 0.4);
+    for (final m in p.motes) {
+      final z = zNear + L * _frac(m.phase - dist / L);
+      final head = cam.project(m.x, m.y, z), tail = cam.project(m.x, m.y, math.min(moteDepth, z + dz));
+      if (head == null || tail == null) continue;
+      if (head.$1 <= -200 || head.$1 >= p.width + 200 || head.$2 <= -200 || head.$2 >= p.height + 200) continue;
+      final a = 0.10 * smoothstep(moteDepth, moteDepth * 0.6, z) * smoothstep(0.08, 0.35, z) * (0.7 + 0.6 * warp);
       if (a <= 0.004) continue;
-      final progress = clamp01((age + 0.09) / 0.81);
-      final rx = fs * 1.25 + w.width * 0.28 + progress * W * 0.32;
-      final ry = fs * 0.92 + progress * H * 0.30;
-      canvas.drawOval(Rect.fromCenter(center: center, width: rx * 2, height: ry * 2),
-          _line(hot.mix(white, 0.35).alpha(0.42 * a).color, math.max(0.8, (1.6 + 2.2 * (1 - progress)) * u)));
-      canvas.drawOval(Rect.fromCenter(center: center, width: rx * 2.36, height: ry * 2.36), _line(ice.alpha(0.18 * a).color, math.max(0.5, 1.05 * u)));
-      final half = fs * 2.2 + progress * W * 0.30;
-      final l = Offset(center.dx - half, center.dy), r = Offset(center.dx + half, center.dy);
-      canvas.drawLine(
-          l,
-          r,
-          _line(white.color, math.max(0.6, (1.0 + 1.4 * (1 - progress)) * u))
-            ..shader = ui.Gradient.linear(l, r, [_clear, ice.alpha(0.18 * a).color, white.alpha(0.44 * a).color, hot.alpha(0.24 * a).color, _clear], const [0, 0.25, 0.5, 0.75, 1]));
+      final hw = math.min(26.0, m.size * uu * 2.2 / math.max(z, 0.1));
+      canvas.drawPath(_streak(tail.$1, tail.$2, head.$1, head.$2, hw * 0.6, hw),
+          _plus(ui.Gradient.linear(Offset(tail.$1, tail.$2), Offset(head.$1, head.$2), [col.alpha(0).color, col.alpha(a).color])));
     }
+  }
 
-    // Visible words.
+  // MARK: - The jump
+
+  void _drawJump(Canvas canvas, HyperspacePrepared p, double t, MacEnv env, _Palette pal, Offset vp, double flash) {
+    if (env.reduceMotion) return;
+    final W = p.width, H = p.height, u = math.max(p.unit, 0.5);
+    final maxDim = math.max(W, H), minDim = math.min(W, H);
+    if (flash > 0.004) {
+      final r = maxDim * 0.85;
+      canvas.drawRect(
+          Rect.fromLTWH(0, 0, W, H),
+          _plus(ui.Gradient.radial(vp, r, [
+            pal.flash.alpha(0.60 * flash).color,
+            pal.flash.alpha(0.24 * flash).color,
+            pal.throat.alpha(0.07 * flash).color,
+            pal.throat.alpha(0).color,
+          ], const [0, 0.12, 0.38, 1])));
+      final half = maxDim * (0.20 + 0.32 * math.sqrt(flash));
+      final l = Offset(vp.dx - half, vp.dy), r2 = Offset(vp.dx + half, vp.dy);
+      for (final (width, alpha) in const [(9.0, 0.10), (2.6, 0.42), (1.0, 0.70)]) {
+        canvas.drawLine(
+            l,
+            r2,
+            macStroke(_clear, width * u, cap: StrokeCap.round)
+              ..blendMode = BlendMode.plus
+              ..shader = ui.Gradient.linear(l, r2, [
+                pal.throat.alpha(0).color,
+                pal.throat.alpha(alpha * flash * 0.6).color,
+                pal.flash.alpha(alpha * flash).color,
+                pal.throat.alpha(alpha * flash * 0.6).color,
+                pal.throat.alpha(0).color,
+              ], const [0, 0.25, 0.5, 0.75, 1]));
+      }
+    }
+    final stretch = math.min(1.46, math.max(1.0, (W / math.max(H, 1)) / 2.2));
+    for (final j in p.jumps) {
+      final a = t - j;
+      if (a <= 0 || a >= 1.25) continue;
+      final prog = _outCubic(a / 1.25);
+      final fade = smoothstep(0, 0.04, a) * (1 - smoothstep(0.10, 1.25, a));
+      if (fade <= 0.004) continue;
+      final r = minDim * 0.12 + prog * maxDim * 0.62;
+      final band = math.min(0.42, (0.04 + 0.12 * prog) * maxDim / r);
+      final edge = 1.6 * u / r;
+      final outer = 1 + 2.5 * edge;
+      const red = RGBA(1.0, 0.36, 0.24), blue = RGBA(0.30, 0.52, 1.0);
+      final raw = <(RGBA, double)>[
+        (pal.throat.alpha(0), 0),
+        (pal.throat.alpha(0), math.max(0.0, 1 - band)),
+        (pal.throat.alpha(0.026 * fade), 1 - band * 0.40),
+        (pal.throat.alpha(0.040 * fade), 1 - edge * 6),
+        (blue.alpha(0.18 * fade), 1 - edge * 2.0),
+        (pal.flash.alpha(0.34 * fade), 1 - edge * 0.5),
+        (red.alpha(0.18 * fade), 1 + edge * 1.0),
+        (red.alpha(0), outer),
+      ];
+      canvas.save();
+      canvas.translate(vp.dx, vp.dy);
+      canvas.scale(stretch, 1);
+      canvas.drawCircle(Offset.zero, r * outer,
+          _plus(ui.Gradient.radial(Offset.zero, r * outer, [for (final s in raw) s.$1.color], [for (final s in raw) math.min(s.$2 / outer, 1.0)])));
+      canvas.restore();
+    }
+  }
+
+  // MARK: - The word
+
+  /// Alpha in 1/64 steps, so cached text painters (whose paint is baked in) stay few.
+  static double _q(double a) => (a.clamp(0.0, 1.0) * 64).roundToDouble() / 64;
+
+  /// SwiftUI's `.blur(radius:)` as a Gaussian sigma.
+  static double _sigma(double radius) => radius;
+
+  void _blurredText(Canvas canvas, String text, MacFont font, RGBA c, double radius, {bool plus = false}) {
+    final a = _q(c.a);
+    if (a <= 0) return;
+    final col = RGBA(c.r, c.g, c.b, a).color;
+    final s = (_sigma(radius) * 2).roundToDouble() / 2;
+    final paint = Paint()
+      ..color = col
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, s);
+    if (plus) paint.blendMode = BlendMode.plus;
+    MacText.drawWith(canvas, text, font, paint, 'hsb|${col.toARGB32()}|$s|$plus', Offset.zero);
+  }
+
+  void _plainText(Canvas canvas, String text, MacFont font, RGBA c, {bool plus = false}) {
+    final a = _q(c.a);
+    if (a <= 0) return;
+    final col = RGBA(c.r, c.g, c.b, a).color;
+    if (!plus) {
+      MacText.draw(canvas, text, font, col, Offset.zero);
+      return;
+    }
+    MacText.drawWith(canvas, text, font, Paint()
+      ..color = col
+      ..blendMode = BlendMode.plus, 'hsp|${col.toARGB32()}', Offset.zero);
+  }
+
+  void _drawWords(Canvas canvas, HyperspacePrepared p, double t, MacEnv env, _Palette pal, Offset center, double pulse, double flash, double warp) {
+    final fs = p.fontSize;
+    final reduce = env.reduceMotion;
+    final motion = reduce ? 0.25 : 1.0;
     for (final w in p.words) {
       if (t < w.enterStart - 0.02 || t > w.exitStart + w.exitDur + 0.02) continue;
       final enter = clamp01((t - w.enterStart) / math.max(w.enterDur, 0.05));
       final exit = clamp01((t - w.exitStart) / math.max(w.exitDur, 0.05));
-      final alpha = (0.55 + 0.45 * smoothstep(0.0, 0.45, enter)) * (1 - smoothstep(0.18, 0.92, exit));
+      final alpha = (0.55 + 0.45 * smoothstep(0.0, 0.5, enter)) * (1 - smoothstep(0.10, 0.92, exit));
       if (alpha <= 0.004) continue;
-      final motion = reduce ? 0.25 : 1.0;
       final enterEase = _outCubic(enter), exitEase = _inOutCubic(exit);
       final lit = smoothstep(-0.05, 0.12, t - w.start);
-      final scale = w.fit * (0.70 + 0.30 * _outBack(enter) - 0.08 * exitEase);
-      final roll = w.turnDir * (0.085 * (1 - enterEase) - 0.050 * exitEase) * motion;
-      final shear = w.turnDir * (0.10 * (1 - enterEase) - 0.06 * exitEase) * motion;
-      final drop = (1 - enterEase) * fs * 0.10 + exitEase * fs * 0.06;
-      final wc = Offset(center.dx, center.dy + drop);
-
-      final plateW = w.width * scale * 0.5 + fs * 1.05, plateH = fs * 1.02;
-      final plateR = math.max(plateW, plateH);
-      canvas.drawOval(
-          Rect.fromCenter(center: wc, width: plateW * 2, height: plateH * 2),
-          Paint()
-            ..shader = ui.Gradient.radial(wc, plateR, [
-              RGBA(0.005, 0.006, 0.016, 0.80 * alpha).color,
-              RGBA(0.005, 0.006, 0.016, 0.80 * alpha).color,
-              RGBA(0.005, 0.006, 0.016, 0.62 * alpha).color,
-              const RGBA(0.005, 0.006, 0.016, 0).color,
-            ], [0, fs * 0.15 / plateR, (fs * 0.15 / plateR + 1) / 2, 1]));
+      final hold = clamp01((t - w.start) / math.max(w.exitStart - w.start, 0.2));
+      final scale = w.fit * ((0.56 + 0.44 * _outBack(enter)) * (1 + 0.018 * hold * motion) + (reduce ? 0.04 : 0.62) * exitEase * exitEase);
+      final roll = w.turnDir * (0.060 * (1 - enterEase) - 0.030 * exitEase) * motion;
+      final wc = Offset(center.dx, center.dy + (1 - enterEase) * fs * 0.05 * motion);
 
       canvas.save();
       canvas.translate(wc.dx, wc.dy);
       canvas.rotate(roll);
-      canvas.transform(Float64List.fromList([1, shear * 0.12, 0, 0, shear, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
       canvas.scale(scale);
+
+      // The word blocks the light behind it: a soft occlusion shadow, not a plate.
+      _blurredText(canvas, w.text, p.font, RGBA(0.0, 0.004, 0.012, 0.70 * alpha), fs * 0.12);
+
+      // Zoom smear while it rushes in or out.
       final dash = math.max(1 - enterEase, exitEase);
-      final chroma = dash * dash * fs * 0.075 * motion;
-      if (chroma > 0.35) {
-        final ghostA = alpha * (0.22 + 0.28 * dash);
-        MacText.draw(canvas, w.text, p.font, ice.alpha(ghostA).color, Offset(-chroma, 0));
-        MacText.draw(canvas, w.text, p.font, hot.mix(white, 0.2).alpha(ghostA * 0.92).color, Offset(chroma, -chroma * 0.22));
-      }
-      final unlit = cool.mix(ice, 0.34);
-      MacText.draw(canvas, w.text, p.font, unlit.alpha(alpha * (0.46 + 0.18 * lit)).color, Offset.zero);
-      final glowColor = hot.mix(ice, 0.22).mix(white, 0.35);
-      final faceA = alpha * (0.55 + 0.42 * lit);
-      final ga = _q(0.78 * (0.45 + 0.55 * lit) * faceA);
-      if (ga > 0) {
-        final gc = glowColor.alpha(ga).color;
-        MacText.drawWith(
-            canvas,
-            w.text,
-            p.font,
-            Paint()
-              ..color = gc
-              ..maskFilter = MaskFilter.blur(BlurStyle.normal, Shadow.convertRadiusToSigma(fs * (0.28 + 0.12 * lit))),
-            'hyg|${gc.toARGB32()}|${(lit * 16).round()}',
-            Offset.zero);
-      }
-      MacText.draw(canvas, w.text, p.font, env.colors.text.mix(white, 0.72).alpha(faceA).color, Offset.zero);
-      MacText.draw(canvas, w.text, p.font, white.mix(env.colors.text, 0.10).alpha(alpha * (0.64 + 0.34 * lit)).color, Offset.zero);
-
-      final halfLine = math.min(W * 0.36, math.max(w.width * 0.52, fs * 1.45));
-      final l = Offset(-halfLine, fs * 0.62), r = Offset(halfLine, fs * 0.62);
-      canvas.drawLine(
-          l,
-          r,
-          _line(white.color, math.max(0.7, 1.05 * u))
-            ..shader = ui.Gradient.linear(l, r, [_clear, ice.alpha(alpha * 0.30).color, white.alpha(alpha * (0.34 + 0.24 * lit)).color, hot.alpha(alpha * 0.28).color, _clear],
-                const [0, 0.25, 0.5, 0.75, 1]));
-      for (final side in const [-1.0, 1.0]) {
-        canvas.drawLine(Offset(side * halfLine, fs * 0.54), Offset(side * halfLine, fs * 0.70), _line(ice.alpha(alpha * 0.34).color, math.max(0.6, 0.9 * u)));
-      }
-      canvas.restore();
-    }
-
-    canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = ui.Gradient.radial(center, math.max(W, H) * 0.70, const [_clear, _clear, Color.fromRGBO(0, 0, 0, 0.30), Color.fromRGBO(0, 0, 0, 0.66)],
-              [0, (math.min(W, H) * 0.30) / (math.max(W, H) * 0.70), ((math.min(W, H) * 0.30) / (math.max(W, H) * 0.70) + 1) / 2, 1]));
-    _drawHUD(canvas, p, cam, t, env, W, H, center, pulse, ice, hot, white);
-  }
-
-  static double _q(double a) => (a.clamp(0.0, 1.0) * 64).roundToDouble() / 64;
-
-  void _drawStars(Canvas canvas, HyperspacePrepared p, _Camera cam, double t, MacEnv env, double W, double H, double rush, RGBA ice, RGBA hot,
-      RGBA violet, RGBA white, double detail) {
-    final u = p.unit;
-    const margin = 90.0;
-    final motion = env.reduceMotion ? 0.16 : 1.0;
-    for (final s in p.stars) {
-      final speedScale = (0.34 + 0.52 * s.speed) * (0.76 + 0.38 * rush) * motion;
-      final flow = _frac(s.phase + t * speedScale);
-      final zHead = 0.38 + 6.0 * (1 - flow);
-      final trail = math.min(0.20, (0.045 + 0.075 * s.speed) * (0.82 + 0.45 * rush));
-      final zTail = 0.38 + 6.0 * (1 - math.max(0.0, flow - trail));
-      final xw = math.cos(s.angle) * s.radius, yw = math.sin(s.angle) * s.radius;
-      final head = cam.project(xw, yw, zHead), tail = cam.project(xw, yw, zTail);
-      if (head == null || tail == null) continue;
-      if ((head.dx < -margin && tail.dx < -margin) || (head.dx > W + margin && tail.dx > W + margin) ||
-          (head.dy < -margin && tail.dy < -margin) || (head.dy > H + margin && tail.dy > H + margin)) {
-        continue;
-      }
-      final fadeIn = smoothstep(0.0, 0.07, flow);
-      final fadeOut = 1 - smoothstep(0.88, 0.995, flow);
-      final nearK = 1 - smoothstep(0.9, 6.2, zHead);
-      final alpha = fadeIn * fadeOut * s.brightness * (0.15 + 0.70 * nearK);
-      if (alpha <= 0.008) continue;
-      final tint = ice.mix(hot, s.heat * 0.56).mix(white, 0.10 + 0.12 * nearK);
-      final width = math.max(0.55, (0.42 + 1.10 * s.size) * math.max(u, 0.55) * (0.50 + 1.05 * nearK));
-      if (nearK > 0.36 && s.brightness > 0.54) {
-        canvas.drawLine(tail, head, _line(violet.mix(ice, 0.35).alpha(alpha * 0.16).color, width * 3.0));
-      }
-      canvas.drawLine(tail, head, _line(tint.alpha(alpha * 0.88).color, width));
-      if (nearK > 0.50 && s.brightness > 0.50) {
-        final coreR = width * (1.10 + 0.55 * nearK);
-        canvas.drawCircle(head, coreR, Paint()..color = white.mix(tint, 0.22).alpha(math.min(1, alpha * 1.25)).color);
-        if (nearK > 0.72 && s.brightness > 0.72 && detail > 0.6) {
-          final arm = width * 4.0;
-          final cross = Path()
-            ..moveTo(head.dx - arm, head.dy)
-            ..lineTo(head.dx + arm, head.dy)
-            ..moveTo(head.dx, head.dy - arm * 0.55)
-            ..lineTo(head.dx, head.dy + arm * 0.55);
-          canvas.drawPath(cross, _line(tint.alpha(alpha * 0.48).color, math.max(0.45, width * 0.42)));
+      if (!reduce && dash > 0.02) {
+        for (var k = 1; k <= 4; k++) {
+          final back = 1 - k * (exit > 0 ? 0.10 : 0.075) * dash;
+          canvas.save();
+          canvas.scale(back);
+          _plainText(canvas, w.text, p.font, pal.glow.alpha(alpha * 0.20 * dash * (1 - k / 5.5)), plus: true);
+          canvas.restore();
         }
       }
-    }
-  }
 
-  void _drawGates(Canvas canvas, HyperspacePrepared p, _Camera cam, double t, MacEnv env, double rush, double detail, RGBA ice, RGBA hot, RGBA white) {
-    final u = p.unit;
-    final count = env.reduceMotion ? 3 : (env.lowPower ? 4 : 5);
-    final flow = env.reduceMotion ? 0.025 : 0.052 + 0.020 * rush;
-    for (var i = 0; i < count; i++) {
-      final seed = i * 1.731;
-      final phase = _frac(i / count + t * flow + 0.06);
-      final z = 0.52 + 5.8 * (1 - phase);
-      final fade = smoothstep(0, 0.12, phase) * (1 - smoothstep(0.74, 1.0, phase));
-      if (fade <= 0.006) continue;
-      final nearK = smoothstep(0.35, 1.0, phase);
-      const sides = 12;
-      final baseRadius = 1.42 + 0.08 * math.sin(seed + t * 0.2);
-      final spin = seed * 0.45 + (i.isEven ? 1 : -1) * t * 0.055;
-      final tint = i.isEven ? ice.mix(white, 0.25) : hot.mix(white, 0.18);
-      final ring = _polygon(cam, baseRadius, z, sides, spin);
-      if (ring == null) continue;
-      final lineW = math.max(0.55, (0.70 + 2.05 * nearK) * math.max(u, 0.55));
-      if (nearK > 0.25) canvas.drawPath(ring.$2, _line(tint.alpha(0.11 * fade).color, lineW * 4.4, cap: StrokeCap.butt));
-      canvas.drawPath(ring.$2, _line(tint.alpha((0.23 + 0.28 * nearK) * fade).color, lineW, cap: StrokeCap.butt));
-      final inner = _polygon(cam, baseRadius * 0.83, z, 24, -spin * 0.6 + 0.12);
-      if (inner == null) continue;
-      final dashes = Path();
-      for (var k = 0; k < 24; k += 2) {
-        final a = inner.$1[k], b = inner.$1[(k + 1) % 24];
-        dashes
-          ..moveTo(a.dx, a.dy)
-          ..lineTo(b.dx, b.dy);
-      }
-      canvas.drawPath(dashes, _line(ice.mix(tint, 0.3).alpha(0.34 * fade * (0.6 + 0.4 * nearK)).color, math.max(0.5, lineW * 0.62)));
-      final nodeR = math.max(0.8, (1.05 + 1.75 * nearK) * math.max(u, 0.55));
-      final nodes = Path();
-      for (var k = 0; k < sides; k += 3) {
-        nodes.addOval(Rect.fromCircle(center: ring.$1[k], radius: nodeR));
-      }
-      canvas.drawPath(nodes, Paint()..color = white.mix(tint, 0.25).alpha((0.42 + 0.32 * nearK) * fade).color);
-      if (detail > 0.6) {
-        final chevron = _polygon(cam, baseRadius * 0.94, z, 48, spin * 1.6 + seed);
-        if (chevron != null) {
-          final start = (seed * 9).round() % 36;
-          final arc = Path();
-          for (var k = 0; k <= 5; k++) {
-            final q = chevron.$1[(start + k) % 48];
-            if (k == 0) {
-              arc.moveTo(q.dx, q.dy);
-            } else {
-              arc.lineTo(q.dx, q.dy);
-            }
-          }
-          canvas.drawPath(arc, _line(tint.alpha(0.42 * fade).color, math.max(0.7, lineW * 0.9)));
+      // Bloom: a wide faint halo from the throat's light and a tighter one from the letters.
+      final glowA = (0.42 + 0.30 * lit + 0.25 * math.min(pulse, 1) + 0.35 * flash) * alpha;
+      _blurredText(canvas, w.text, p.font, pal.throat.alpha(math.min(1.0, glowA * 0.30)), fs * 0.55);
+      _blurredText(canvas, w.text, p.font, pal.glow.alpha(math.min(1.0, glowA * 0.62)), fs * (0.13 + 0.05 * lit + 0.06 * flash));
+
+      final face = _white.mix(env.colors.text.alpha(1), 0.12).mix(pal.throat, 0.05 * (1 - lit) + 0.10 * warp);
+      final faceA = alpha * (0.86 + 0.14 * lit);
+      // At speed the lens splits the word into its colours (red image outward, blue inward).
+      final split = reduce ? 0.0 : dash * dash * 0.016 + 0.004 * flash;
+      if (split > 0.0015) {
+        for (final (k, ch) in [(1.0, RGBA(face.r, 0, 0)), (0.0, RGBA(0, face.g, 0)), (-1.0, RGBA(0, 0, face.b))]) {
+          canvas.save();
+          canvas.scale(1 + k * split);
+          _plainText(canvas, w.text, p.font, ch.alpha(faceA), plus: true);
+          canvas.restore();
         }
-      }
-    }
-  }
-
-  static (List<Offset>, Path)? _polygon(_Camera cam, double radius, double z, int sides, double rotation) {
-    final pts = <Offset>[];
-    for (var k = 0; k < sides; k++) {
-      final a = rotation + 2 * math.pi * k / sides;
-      final q = cam.project(math.cos(a) * radius, math.sin(a) * radius, z);
-      if (q == null) return null;
-      pts.add(q);
-    }
-    return (pts, Path()..addPolygon(pts, true));
-  }
-
-  static Path _ellipseArc(Offset c, double rx, double ry, double from, double to, double rotation, [int steps = 28]) {
-    final path = Path();
-    final cr = math.cos(rotation), sr = math.sin(rotation);
-    for (var i = 0; i <= steps; i++) {
-      final a = from + (to - from) * i / steps;
-      final x = math.cos(a) * rx, y = math.sin(a) * ry;
-      final px = c.dx + x * cr - y * sr, py = c.dy + x * sr + y * cr;
-      if (i == 0) {
-        path.moveTo(px, py);
       } else {
-        path.lineTo(px, py);
-      }
-    }
-    return path;
-  }
-
-  void _drawLens(Canvas canvas, HyperspacePrepared p, _Camera cam, double t, Offset center, double pulse, RGBA ice, RGBA hot, RGBA violet, RGBA white, bool reduce) {
-    final u = p.unit, fs = p.fontSize;
-    final rx = fs * 3.25 + pulse * fs * 0.16, ry = fs * 1.30 + pulse * fs * 0.07;
-    final baseRot = cam.roll * 0.35 + math.sin(t * 0.23) * 0.045;
-    final pm = math.min(pulse, 1.0);
-    for (var i = 0; i < 3; i++) {
-      final k = 1 - i * 0.17;
-      final rot = baseRot + i * 0.16;
-      canvas.drawPath(_ellipseArc(center, rx * k, ry * k, 0, 2 * math.pi, rot, 64),
-          _line(ice.alpha((0.09 + 0.04 * (2 - i)) * (0.8 + 0.4 * pm)).color, math.max(0.55, (0.7 + 0.35 * (2 - i)) * u), cap: StrokeCap.butt, join: StrokeJoin.miter));
-      if (reduce) continue;
-      final arcs = i == 0 ? 3 : 2;
-      for (var j = 0; j < arcs; j++) {
-        final speed = (i.isEven ? 1.0 : -0.78) * (0.22 + 0.12 * j);
-        final start = t * speed + j * (2 * math.pi / arcs) + i * 0.9;
-        final span = 0.52 + 0.18 * j;
-        final tint = i == 0 && j == 1 ? hot.mix(white, 0.35) : (j == 0 ? ice : violet.mix(white, 0.15));
-        canvas.drawPath(_ellipseArc(center, rx * k, ry * k, start, start + span, rot, 16),
-            _line(tint.alpha((0.34 - 0.07 * i) * (0.78 + 0.40 * pm)).color, math.max(0.9, (1.20 + 0.55 * (arcs - j)) * u)));
-      }
-    }
-    final ticks = Path();
-    final tickR = fs * 2.10;
-    for (final a in const [0.0, math.pi, math.pi / 2, -math.pi / 2]) {
-      final long = a == 0 || a == math.pi;
-      final outer = long ? tickR * 1.24 : tickR * 0.78;
-      final inner = long ? tickR * 1.08 : tickR * 0.69;
-      ticks
-        ..moveTo(center.dx + math.cos(a) * inner, center.dy + math.sin(a) * inner)
-        ..lineTo(center.dx + math.cos(a) * outer, center.dy + math.sin(a) * outer);
-    }
-    canvas.drawPath(ticks, _line(ice.alpha(0.22 + 0.10 * pm).color, math.max(0.55, 0.9 * u)));
-  }
-
-  void _drawVortex(Canvas canvas, HyperspacePrepared p, double t, MacEnv env, Offset center, double pulse, double turn, double rush, double fs, double W,
-      double H, RGBA ice, RGBA hot, RGBA violet, RGBA white, double detail) {
-    final u = p.unit;
-    final reduce = env.reduceMotion;
-    final motion = reduce ? 0.22 : 1.0;
-    final energy = math.min(1.8, 0.35 + pulse * 0.95 + turn.abs() * 0.35);
-    final minDim = math.min(W, H), maxDim = math.max(W, H);
-    final calm = math.max(minDim * 0.36, fs * 3.1);
-
-    // 1. Plasma ribbons.
-    final armCount = reduce ? 3 : 5;
-    canvas.saveLayer(null, Paint()
-      ..blendMode = BlendMode.plus
-      ..imageFilter = ui.ImageFilter.blur(sigmaX: 7 * math.max(u, 0.55), sigmaY: 7 * math.max(u, 0.55), tileMode: TileMode.decal));
-    for (var arm = 0; arm < armCount; arm++) {
-      final sgn = arm.isEven ? 1 : -1;
-      final base = arm * (2 * math.pi / armCount) + t * (0.34 + 0.10 * sgn) * motion;
-      final path = Path();
-      const steps = 34;
-      for (var k = 0; k <= steps; k++) {
-        final f = k / steps;
-        final radius = fs * 2.15 + math.pow(f, 1.28) * maxDim * 0.72;
-        final angle = base + f * 2.1 * sgn;
-        final x = center.dx + math.cos(angle) * radius * 1.20, y = center.dy + math.sin(angle) * radius * 0.62;
-        if (k == 0) {
-          path.moveTo(x, y);
-        } else {
-          path.lineTo(x, y);
-        }
-      }
-      final cols = switch (arm % 3) {
-        0 => [hot.alpha(0).color, hot.mix(white, 0.25).alpha(0.20 * energy).color, violet.alpha(0.04).color],
-        1 => [ice.alpha(0).color, ice.mix(white, 0.3).alpha(0.18 * energy).color, hot.alpha(0.04).color],
-        _ => [violet.alpha(0).color, violet.mix(hot, 0.35).alpha(0.20 * energy).color, ice.alpha(0.03).color],
-      };
-      canvas.drawPath(
-          path,
-          _line(white.color, (2.2 + 3.4 * (arm % 2)) * math.max(u, 0.6))
-            ..shader = ui.Gradient.linear(center, Offset(center.dx + math.cos(base) * maxDim, center.dy + math.sin(base) * maxDim * 0.6), cols, const [0, 0.5, 1]));
-    }
-    canvas.restore();
-
-    // 2. Speed lines.
-    final streakCount = reduce ? 20 : ((env.lowPower ? 44 : (env.fullScreen ? 92 : 68)) * detail).floor();
-    final streaks = Path(), streaksHot = Path();
-    for (var i = 0; i < streakCount; i++) {
-      final (a, b, c) = hash3(i, 13, 91, env.seed);
-      final ang = a * 2 * math.pi + t * (0.05 + 0.10 * b) * motion;
-      final flow = _frac(b + t * (0.16 + 0.22 * c) * (0.55 + rush * 0.75) * motion);
-      final rx = W * 0.5, ry = H * 0.52;
-      final r0 = 0.48 + 0.30 * flow;
-      final r1 = r0 + 0.035 + 0.09 * flow * (0.45 + rush * 0.75);
-      final c0 = Offset(center.dx + math.cos(ang) * rx * r0, center.dy + math.sin(ang) * ry * r0);
-      final c1 = Offset(center.dx + math.cos(ang) * rx * r1, center.dy + math.sin(ang) * ry * r1);
-      if (!((c0.dx - center.dx).abs() > fs * 2.8 || (c0.dy - center.dy).abs() > fs * 1.6)) continue;
-      (c > 0.55 ? streaksHot : streaks)
-        ..moveTo(c0.dx, c0.dy)
-        ..lineTo(c1.dx, c1.dy);
-    }
-    canvas.saveLayer(null, Paint()..blendMode = BlendMode.plus);
-    canvas.drawPath(streaks, _line(ice.alpha(0.20 + 0.26 * math.min(pulse, 1.4)).color, math.max(0.55, 1.0 * u)));
-    canvas.drawPath(streaksHot, _line(hot.mix(white, 0.35).alpha(0.22 + 0.34 * math.min(pulse, 1.4)).color, math.max(0.65, 1.25 * u)));
-    canvas.restore();
-
-    // 3. Crystalline debris.
-    final shardCount = reduce ? 6 : (env.lowPower ? 12 : 20);
-    for (var i = 0; i < shardCount; i++) {
-      final (a, b, c) = hash3(i, 29, 53, env.seed);
-      final cycle = _frac(b + t * (0.065 + 0.075 * a) * (0.55 + rush * 0.55) * motion);
-      final ang = a * 2 * math.pi + cycle * (0.55 + 0.35 * c) + t * 0.04 * motion;
-      final orbit = 0.48 + 0.56 * cycle;
-      final px = center.dx + math.cos(ang) * W * 0.52 * orbit;
-      final py = center.dy + math.sin(ang) * H * 0.50 * orbit;
-      if (px <= -40 || px >= W + 40 || py <= -40 || py >= H + 40) continue;
-      if ((Offset(px, py) - center).distance < calm * 0.92) continue;
-      final sz = (fs * 0.09 + fs * 0.22 * c) * (0.45 + 0.95 * cycle);
-      final rot = a * 6.283 + t * (0.55 + 0.8 * b) * motion;
-      final shard = Path()
-        ..moveTo(-sz * 1.15, 0)
-        ..lineTo(-sz * 0.15, -sz * 0.62)
-        ..lineTo(sz * 1.30, -sz * 0.08)
-        ..lineTo(sz * 0.20, sz * 0.68)
-        ..close();
-      // CGAffineTransform(rotationAngle:).translatedBy(x:y:) translates in the rotated frame.
-      final placed = shard.transform(Matrix4.rotationZ(rot).multiplied(Matrix4.translationValues(px, py, 0)).storage);
-      final tint = i % 3 == 0 ? hot.mix(white, 0.25) : (i % 3 == 1 ? ice : violet.mix(white, 0.15));
-      final alpha = clamp01(0.20 + 0.62 * cycle) * (0.55 + 0.45 * detail);
-      canvas.drawPath(placed, Paint()..color = tint.alpha(alpha * 0.70).color);
-      canvas.drawPath(placed, _line(white.mix(tint, 0.25).alpha(alpha * 0.85).color, math.max(0.5, 0.75 * u), cap: StrokeCap.butt));
-      canvas.drawLine(Offset(px, py), Offset(px - math.cos(ang) * sz * 3.2, py - math.sin(ang) * sz * 2.0), _line(tint.alpha(alpha * 0.30).color, math.max(0.5, 0.85 * u)));
-    }
-
-    // 4. Lightning arcs.
-    if (!reduce && pulse > 0.10) {
-      final bs = 3.2 * math.max(u, 0.6);
-      canvas.saveLayer(null, Paint()
-        ..blendMode = BlendMode.plus
-        ..imageFilter = ui.ImageFilter.blur(sigmaX: bs, sigmaY: bs, tileMode: TileMode.decal));
-      for (var arc = 0; arc < 4; arc++) {
-        final seed = arc * 97 + 11;
-        final (a, b, c) = hash3(seed, 7, 43, env.seed);
-        final topSide = arc.isEven;
-        final startX = W * (topSide ? (0.02 + 0.22 * a) : (0.76 + 0.22 * a));
-        final startY = topSide ? H * (0.08 + 0.20 * b) : H * (0.62 + 0.30 * b);
-        final dirX = topSide ? 1.0 : -1.0;
-        final bolt = Path()..moveTo(startX, startY);
-        for (var k = 1; k <= 6; k++) {
-          final f = k / 6;
-          final jitter = (hash3(seed + k, 3, 19, env.seed).$1 - 0.5) * minDim * 0.085;
-          bolt.lineTo(startX + dirX * minDim * 0.16 * f + jitter * 0.4, startY + (0.5 - c) * minDim * 0.18 * f + jitter);
-        }
-        canvas.drawPath(bolt, _line(ice.mix(white, 0.55).alpha(math.min(0.85, 0.42 * pulse)).color, (1.4 + 1.3 * b) * math.max(u, 0.6)));
-        canvas.drawPath(bolt, _line(violet.alpha(math.min(0.65, 0.30 * pulse)).color, (3.4 + 2.0 * b) * math.max(u, 0.6)));
+        _plainText(canvas, w.text, p.font, face.alpha(faceA));
       }
       canvas.restore();
     }
-
-    // 5. Chromatic fringes, flare beads and edge glitches.
-    if (pulse > 0.02) {
-      final rx = fs * 3.5 + pulse * fs * 0.34, ry = fs * 1.42 + pulse * fs * 0.16;
-      final rot = math.sin(t * 0.31) * 0.12;
-      final tints = [ice, hot, violet];
-      for (var k = 0; k < 3; k++) {
-        final off = (k - 1.0) * fs * 0.12 * math.min(pulse, 1.4);
-        canvas.drawPath(_ellipseArc(Offset(center.dx + off, center.dy), rx, ry, -math.pi, math.pi, rot, 58),
-            _line(tints[k].alpha((0.12 + 0.22 * math.min(pulse, 1.3)) * (0.7 + 0.15 * k)).color, math.max(0.55, 1.0 * u), join: StrokeJoin.miter));
-      }
-      final pm = math.min(pulse, 1.3);
-      for (var i = 0; i < 7; i++) {
-        final f = i / 6.0;
-        final side = i.isEven ? 1.0 : -1.0;
-        final dist = fs * (1.7 + 4.2 * f + 1.4 * pm);
-        final bx = center.dx + side * dist;
-        final r = fs * (0.045 + 0.075 * math.pow(f, 1.4)) * (0.65 + 0.55 * pm);
-        final tint = i % 3 == 0 ? hot : (i % 3 == 1 ? ice : violet);
-        final gcenter = Offset(bx, center.dy);
-        canvas.drawCircle(Offset(bx, center.dy + math.sin(t * 0.6 + i) * fs * 0.1), r * 2.1,
-            Paint()..shader = ui.Gradient.radial(gcenter, r * 2.1, [tint.alpha(0.34 * pm).color, _clear]));
-        canvas.drawCircle(gcenter, r * 0.5, Paint()..color = white.mix(tint, 0.3).alpha(0.55 * pm).color);
-      }
-      for (var g = 0; g < 6; g++) {
-        final (a, b, _) = hash3(g, 41, 63, env.seed);
-        final appear = _frac(a + t * (0.70 + 0.5 * b));
-        if (appear >= 0.30 * math.min(pulse, 1.4)) continue;
-        final wBar = W * (0.045 + 0.11 * b);
-        final yBar = H * (0.18 + 0.66 * hash3(g, 3, 17, env.seed).$1);
-        final xBar = g.isEven ? 0.0 : W - wBar;
-        final tint = g % 3 == 0 ? ice : (g % 3 == 1 ? hot : violet);
-        canvas.drawRect(Rect.fromLTWH(xBar, yBar, wBar, math.max(1.2, 2.2 * u)),
-            Paint()..shader = ui.Gradient.linear(Offset(xBar, yBar), Offset(xBar + wBar, yBar), [tint.alpha(0.34 * math.min(pulse, 1.4)).color, _clear]));
-      }
-    }
-  }
-
-  void _drawHUD(Canvas canvas, HyperspacePrepared p, _Camera cam, double t, MacEnv env, double W, double H, Offset center, double pulse, RGBA ice, RGBA hot,
-      RGBA white) {
-    final u = p.unit;
-    final inset = math.max(14 * u, 12.0);
-    final topY = inset + math.max(8 * u, 7.0);
-    final hud = ice.mix(white, 0.22);
-    final arm = math.max(12 * u, 10.0);
-    final brackets = Path();
-    for (final (sx, sy, x, y) in [(1.0, 1.0, inset, topY), (-1.0, 1.0, W - inset, topY), (1.0, -1.0, inset, H - inset), (-1.0, -1.0, W - inset, H - inset)]) {
-      brackets
-        ..moveTo(x + sx * arm, y)
-        ..lineTo(x, y)
-        ..lineTo(x, y + sy * arm * 0.72);
-    }
-    canvas.drawPath(brackets, _line(hud.alpha(0.30).color, math.max(0.7, 1.0 * u)));
-    final ticks = Path();
-    final tickGap = math.max(13 * u, 10.0);
-    for (var k = -3; k <= 3; k++) {
-      final len = (k == 0 ? 10.0 : 5.5) * math.max(u, 0.7);
-      final y = center.dy + k * tickGap;
-      ticks
-        ..moveTo(inset, y)
-        ..lineTo(inset + len, y)
-        ..moveTo(W - inset, y)
-        ..lineTo(W - inset - len, y);
-    }
-    canvas.drawPath(ticks, _line(hud.alpha(0.22).color, math.max(0.55, 0.8 * u)));
-    final font = MacFont.system(math.max(8, 10.5 * u), weight: FontWeight.w600, mono: true);
-    final progress = clamp01(t / math.max(p.duration, 1));
-    final warp = 0.62 + 0.31 * math.min(1.0, 0.4 + pulse * 0.5);
-    final jump = 'JUMP ${(progress * 100).floor().toString().padLeft(3, '0')}  //  WARP ${warp.toStringAsFixed(2)}c';
-    MacText.draw(canvas, jump, font, hud.alpha(0.42).color, Offset(inset + arm + 10 * u, topY + 2 * u), anchor: MacAnchor.topLeading);
-    final v = cam.roll;
-    final vector = 'VECTOR ${v >= 0 ? '+' : '-'}${v.abs().toStringAsFixed(2)}';
-    MacText.draw(canvas, vector, font, hud.alpha(0.32).color, Offset(W - inset - arm - 10 * u, topY + 2 * u), anchor: MacAnchor.topTrailing);
-    final railW = math.min(W * 0.24, math.max(180 * u, 140.0));
-    final railY = H - inset - 2 * u;
-    final x0 = center.dx - railW / 2;
-    canvas.drawLine(Offset(x0, railY), Offset(x0 + railW, railY), _line(hud.alpha(0.18).color, math.max(0.6, 0.9 * u)));
-    canvas.drawLine(Offset(x0, railY), Offset(x0 + railW * progress, railY), _line(hot.mix(white, 0.35).alpha(0.70).color, math.max(0.8, 1.35 * u)));
-    canvas.drawCircle(Offset(x0 + railW * progress, railY), 2.2 * u, Paint()..color = white.alpha(0.86).color);
   }
 }
