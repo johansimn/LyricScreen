@@ -270,7 +270,7 @@ void main() {
         (f, shown, t) => _outsideSong(f.demand, shown) ? 'the sky twinkles before and after the song' : null),
     'Darts': (env) => _stage(debugDartsFrames, env),
     'Slime': (env) => _stage(debugSlimeFrames, env),
-    'Stained Glass': (env) => _stage(debugStainedGlassFrames, env, (f, shown, t) => _stainedGlassQuirk(f, env, shown, t)),
+    'Stained Glass': (env) => _stage(debugStainedGlassFrames, env),
     // CerealStyle: the milk's sheen and the loops around the rim drift with t, while the demand
     // sleeps until half a second before the first line and from half a second after the last.
     'Cereal': (env) => _stage(debugCerealFrames, env,
@@ -524,13 +524,3 @@ bool _outsideSong(FrameDemand Function(double t) demand, double shown) {
   return d is FrameIdle && (d.until == null || d.until == first);
 }
 
-/// StainedGlassStyle: the dust drifts and the god-ray sways with t, but the demand sleeps before
-/// the first line and after the last one is gone. With Reduce Motion the window light still
-/// follows the song energy, which decays for 2.5 s after each word starts, past the word's busy
-/// span (`end + 0.55`).
-String? _stainedGlassQuirk(_Frames f, MacEnv env, double shown, double t) {
-  if (!env.reduceMotion) return _outsideSong(f.demand, shown) ? 'the dust drifts with no line up' : null;
-  return _inAny([for (final w in _words) (w.start, w.start + 2.5)], t)
-      ? 'Reduce Motion: the window light fades with the song energy'
-      : null;
-}

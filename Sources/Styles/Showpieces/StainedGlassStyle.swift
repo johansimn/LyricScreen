@@ -24,10 +24,13 @@ struct StainedGlassStyle: LyricStyle {
         let vx: Double, vy: Double
         let spin: Double, flipRate: Double
         let glints: Bool
+        /// Which way its streaks run (0 or 1).
+        let group: Int
     }
 
     struct GlassLetter: Sendable {
         let lead: Path          // outlines of all its shards (the lead came)
+        let glyph: Path         // its outline (the heavier border came)
         let x0: Double, x1: Double
         let row: Int
         let word: Int
@@ -46,13 +49,13 @@ struct StainedGlassStyle: LyricStyle {
     struct GlassRow: Sendable {
         /// Settled glass batched per jewel colour, so a held row costs one fill per colour.
         let jewels: [Path]
+        /// Its glass split by streak direction.
+        let groups: [Path]
         let lead: Path
         let glyphs: Path
         let minX: Double, maxX: Double, y: Double
         let letters: Range<Int>
         var sweep0: Double = 0, sweep1: Double = 0
-        /// Hand-blown streaks: (location, strength) across the row, slanted.
-        var streaks: [Gradient.Stop] = []
     }
 
     struct Crack: Sendable {
@@ -75,10 +78,11 @@ struct StainedGlassStyle: LyricStyle {
         let impact: CGPoint
     }
 
+    /// A speck of dust drifting through the nave; it only shows where a shaft lights it.
     struct Mote: Sendable {
         let u: Double, v: Double
         let phase: Double, speed: Double, size: Double
-        let bright: Bool
+        let wander: Double
     }
 
     struct Span: Sendable {
@@ -87,64 +91,99 @@ struct StainedGlassStyle: LyricStyle {
     }
 
     struct Palette: Sendable {
-        /// Per jewel, the glass colour at each brightness knot (dark, unlit, dim, lit, blazing).
-        let knots: [[RGBA]]
+        /// The six glasses (primary, secondary, partner, gold, pale, accent) as they look lit.
         let jewels: [RGBA]
+        /// The same glasses as linear transmittance (r, g, b per jewel), for the light model.
+        let trans: [Double]
+        /// How often each glass is cut into the lyrics.
+        let weights: [Double]
+        /// The light behind the glass and the stone it falls on, linear.
+        let sun: [Double]
+        let stone: [Double]
         let gold, white, lead, pewter, highlight: RGBA
-        let stoneTop, stoneMid, stoneBottom, stoneLine: RGBA
-
-        static let knotB: [Double] = [0, 0.32, 0.56, 1.0, 1.4]
 
         init(_ env: StyleEnvironment) {
             let hi = env.colors.highlight.alpha(1)
-            let tint = hi.saturated(0.45, value: 1)
             let bg = env.albumBackground
-            let base: [RGBA] = [
-                RGBA(0.14, 0.34, 0.98),   // cobalt
-                RGBA(0.94, 0.13, 0.24),   // ruby
-                RGBA(1.00, 0.68, 0.16),   // amber
-                RGBA(0.12, 0.74, 0.44),   // emerald
-                RGBA(0.64, 0.30, 0.96),   // violet
-                RGBA(0.14, 0.74, 0.88),   // aqua
-            ]
-            var js = base.map { $0.mix(tint, 0.16) }
+            var js: [RGBA]
             if let bg {
-                let album = bg.light.alpha(1).saturated(0.45, value: 1)
-                js = js.map { $0.mix(album, 0.12) }
+                // Matched to the album: its hue leads, an analogue deepens it, a classic partner
+                // (cobalt for warm covers, ruby for cool ones), silver-stain gold, a pale glass tinted
+                // by the cover's light and one accent complete the window.
+                let album = bg.light.alpha(1).saturated(0.5, value: 1)
+                var ha = Self.hue(album)
+                let warm = ha < 0.17 || ha > 0.80
+                // Glass has its own gamut: greens fire towards emerald, yellows towards amber.
+                if ha > 0.17 && ha < 0.47 { ha += (0.37 - ha) * 0.45 }
+                if ha > 0.11 && ha <= 0.17 { ha += (0.10 - ha) * 0.5 }
+                let primary = RGBA.hsv(ha, 0.88, 0.88)
+                let secondary = RGBA.hsv(Self.wrap(ha + 0.06), 0.92, 0.74)
+                let partner = warm ? RGBA(0.12, 0.30, 0.95) : RGBA(0.90, 0.10, 0.20)
+                let gold = RGBA(1.0, 0.72, 0.18).mix(album, 0.18)
+                let pale = RGBA(0.95, 0.93, 0.86).mix(bg.light.alpha(1), 0.32)
+                let accent = RGBA.hsv(Self.wrap(ha + 0.36), 0.70, 0.78)
+                js = [primary, secondary, partner, gold, pale, accent]
+            } else {
+                // The classic window: cobalt and ruby, emerald, pot-metal yellow, white and violet,
+                // nudged towards the chosen highlight.
+                let tint = hi.saturated(0.45, value: 1)
+                js = [RGBA(0.12, 0.30, 0.98), RGBA(0.92, 0.10, 0.20), RGBA(0.10, 0.66, 0.38),
+                      RGBA(1.0, 0.70, 0.16), RGBA(0.94, 0.92, 0.84), RGBA(0.58, 0.28, 0.90)].map { $0.mix(tint, 0.16) }
             }
-            jewels = js
+            var tr: [Double] = []
+            for j in js { tr += [pow(j.r, 2.2), pow(j.g, 2.2), pow(j.b, 2.2)] }
+            trans = tr
+            weights = [0.30, 0.22, 0.13, 0.16, 0.07, 0.12]
+            var sunC = RGBA(1.0, 0.93, 0.80)
+            if let bg {
+                let l = bg.light.alpha(1)
+                let m = max(l.r, l.g, l.b, 0.01)
+                sunC = sunC.mix(RGBA(l.r / m, l.g / m, l.b / m), 0.25)
+            }
+            sun = [sunC.r, sunC.g, sunC.b]
+            var stoneC = RGBA(0.62, 0.58, 0.53)
+            if let bg {
+                let s = bg.surface.alpha(1)
+                let m = max(s.r, s.g, s.b, 0.01)
+                stoneC = stoneC.mix(RGBA(s.r / m * 0.62, s.g / m * 0.62, s.b / m * 0.62), 0.30)
+            }
+            stone = [pow(stoneC.r, 2.2), pow(stoneC.g, 2.2), pow(stoneC.b, 2.2)]
             let light = RGBA(1, 0.98, 0.93).mix(env.colors.text.alpha(1), 0.20)
             white = light
             highlight = hi
-            let g = RGBA(1.0, 0.82, 0.50).mix(hi, 0.30)
-            gold = g
-            let black = RGBA(0.018, 0.016, 0.032)
-            knots = js.map { j in
-                [j.mix(black, 0.86),
-                 j.mix(black, 0.58),
-                 j.mix(black, 0.26).mix(light, 0.05),
-                 j.mix(light, 0.17),
-                 j.mix(light, 0.42).mix(g, 0.10)]
-            }
-            lead = RGBA(0.028, 0.026, 0.040)
-            pewter = RGBA(0.74, 0.74, 0.82)
-            let shadow = (bg?.shadow ?? RGBA(0.040, 0.036, 0.075)).alpha(1)
-            let surface = (bg?.surface ?? RGBA(0.070, 0.062, 0.115)).alpha(1)
-            stoneTop = shadow.mix(RGBA(0.045, 0.042, 0.080), 0.55)
-            stoneMid = surface.mix(RGBA(0.050, 0.046, 0.085), 0.55).mix(shadow, 0.35)
-            stoneBottom = shadow.mix(RGBA(0.012, 0.011, 0.022), 0.62)
-            stoneLine = surface.mix(RGBA(0.30, 0.28, 0.36), 0.45)
+            gold = RGBA(1.0, 0.82, 0.50).mix(hi, 0.30)
+            lead = RGBA(0.028, 0.026, 0.034)
+            pewter = RGBA(0.70, 0.70, 0.74)
+            var lit: [RGBA] = []
+            for j in 0..<6 { lit.append(Self.light(tr, sun, j, 1.0)) }
+            jewels = lit
         }
 
-        @inline(__always) func shade(_ j: Int, _ b: Double) -> RGBA {
-            let k = knots[j]
-            let kb = Palette.knotB
-            if b <= 0 { return k[0] }
-            if b >= kb[4] { return k[4] }
-            var i = 0
-            while i < 3 && b > kb[i + 1] { i += 1 }
-            return k[i].mix(k[i + 1], (b - kb[i]) / (kb[i + 1] - kb[i]))
+        static func wrap(_ h: Double) -> Double { h - h.rounded(.down) }
+
+        static func hue(_ c: RGBA) -> Double {
+            let mx = max(c.r, c.g, c.b), mn = min(c.r, c.g, c.b), d = mx - mn
+            guard d > 0 else { return 0 }
+            var h: Double
+            if mx == c.r { h = (c.g - c.b) / d } else if mx == c.g { h = (c.b - c.r) / d + 2 } else { h = (c.r - c.g) / d + 4 }
+            h /= 6
+            return h < 0 ? h + 1 : h
         }
+
+        /// The film curve of the nave (GlassNave.lut) for one channel.
+        @inline(__always) static func film(_ x: Double) -> Double { pow(1 - exp(-max(x, 0) * 1.08), 1 / 2.2) }
+
+        /// Glass j lit from behind with brightness b: transmittance times light, tone-mapped, so a
+        /// blazing pane saturates towards white while deep glass keeps its colour.
+        @inline(__always) static func light(_ tr: [Double], _ sun: [Double], _ j: Int, _ b: Double) -> RGBA {
+            // Cast glass is thick: its colour runs deeper than the jewel's (tr^1.3, as in the nave).
+            let k = max(b, 0) * 2.5
+            return RGBA(film((pow(tr[j * 3], 1.3) * 0.94 + 0.018) * k * sun[0]),
+                        film((pow(tr[j * 3 + 1], 1.3) * 0.94 + 0.018) * k * sun[1]),
+                        film((pow(tr[j * 3 + 2], 1.3) * 0.94 + 0.018) * k * sun[2]))
+        }
+
+        @inline(__always) func shade(_ j: Int, _ b: Double) -> RGBA { Self.light(trans, sun, j, b) }
     }
 
     struct Prepared: Sendable {
@@ -152,8 +191,14 @@ struct StainedGlassStyle: LyricStyle {
         let enters: [Double]
         let busy: [Span]
         let plate: CGImage?
-        let rose: CGPoint
-        let roseR: Double
+        let shafts: CGImage?
+        /// The shafts' radiance (linear, 3 floats per cell) for the dust.
+        let field: [Float]
+        let fieldW: Int, fieldH: Int
+        let fieldScale: Double
+        /// Antique-glass texture tiles, one per streak direction.
+        let tex: [CGImage]
+        let texSize: Double
         let motes: [Mote]
         let palette: Palette
         let fontSize: Double
@@ -197,8 +242,7 @@ struct StainedGlassStyle: LyricStyle {
         var cutCache: [String: [[Path]]] = [:]
         var lines: [GlassLine] = []
         lines.reserveCapacity(layout.lines.count)
-        // Classic window palette: mostly cobalt and ruby with amber, emerald and violet accents.
-        let weights: [Double] = [0.27, 0.24, 0.17, 0.13, 0.11, 0.08]
+        let weights = pal.weights
 
         for (li, line) in layout.lines.enumerated() {
             var rng = SeededRandom(env.seed, UInt64(li &* 7919 &+ 0x57A1))
@@ -284,11 +328,12 @@ struct StainedGlassStyle: LyricStyle {
                                             swirl: rng.range(-1.3, 1.3),
                                             fallDelay: fallDelay, vx: vx, vy: vy,
                                             spin: rng.range(-4.5, 4.5), flipRate: flipRate,
-                                            glints: rng.unit() < 0.45))
+                                            glints: rng.unit() < 0.45, group: rng.unit() < 0.5 ? 0 : 1))
                     }
                     wx0 = min(wx0, o.x + letter.x0)
                     wx1 = max(wx1, o.x + letter.x1)
-                    letters.append(GlassLetter(lead: lead, x0: o.x + letter.x0, x1: o.x + letter.x1,
+                    letters.append(GlassLetter(lead: lead, glyph: letter.path.offsetBy(dx: o.x, dy: o.y),
+                                               x0: o.x + letter.x0, x1: o.x + letter.x1,
                                                row: w.row, word: words.count, start: lStart))
                     k += 1
                 }
@@ -306,10 +351,12 @@ struct StainedGlassStyle: LyricStyle {
                 var r1 = r0
                 while r1 < letters.count && letters[r1].row == row { r1 += 1 }
                 var jewels = [Path](repeating: Path(), count: pal.jewels.count)
+                var groups = [Path(), Path()]
                 var lead = Path()
                 var minX = Double.infinity, maxX = -Double.infinity
                 for s in shards where s.letter >= r0 && s.letter < r1 {
                     jewels[s.jewel].addPath(s.path)
+                    groups[s.group].addPath(s.path)
                 }
                 for i in r0..<r1 {
                     lead.addPath(letters[i].lead)
@@ -324,7 +371,7 @@ struct StainedGlassStyle: LyricStyle {
                     glyphs.addPath(words[letters[i].word].glyphs)
                     y = words[letters[i].word].y
                 }
-                rows.append(GlassRow(jewels: jewels, lead: lead, glyphs: glyphs,
+                rows.append(GlassRow(jewels: jewels, groups: groups, lead: lead, glyphs: glyphs,
                                      minX: minX, maxX: max(maxX, minX + 1), y: y, letters: r0..<r1))
                 r0 = r1
             }
@@ -384,15 +431,6 @@ struct StainedGlassStyle: LyricStyle {
                     letters[i].ignite = rows[ri].sweep0 + (rows[ri].sweep1 - rows[ri].sweep0) * f
                 }
             }
-            for ri in rows.indices {
-                let count = max(4, Int((rows[ri].maxX - rows[ri].minX) / (fs * 0.22)))
-                var stops: [Gradient.Stop] = []
-                for i in 0...count {
-                    let a = rng.unit() < 0.45 ? rng.range(0.03, 0.10) : 0
-                    stops.append(.init(color: pal.white.alpha(a).color, location: CGFloat(i) / CGFloat(count)))
-                }
-                rows[ri].streaks = stops
-            }
             let sweepEnd = sweepStart + Self.sweepTime
             lines.append(GlassLine(enter: enter, assembled: assembled, sweepEnd: sweepEnd,
                                    exit: exit, gone: exit + Self.fallLife + 0.1,
@@ -409,21 +447,23 @@ struct StainedGlassStyle: LyricStyle {
         }
         busy.sort { $0.from < $1.from }
 
-        // The nave: a rose window high in the middle, lancets on both sides, dust in the light.
-        let rose = CGPoint(x: W * 0.5, y: top + h * 0.12)
-        let roseR = min(W * 0.10, h * 0.16)
-        let plate = Self.makePlate(W: W, H: H, top: top, rose: rose, roseR: roseR, pal: pal, unit: unit, seed: env.seed)
+        // The nave, baked once per canvas and palette; dust that glints only in the shafts.
+        let baked = GlassNave.bake(GlassNave.Input(width: W, height: H, top: top, unit: unit, lowPower: env.lowPower,
+                                                   jewels: pal.trans, sun: pal.sun, stone: pal.stone, textY: cy))
+        let tex = Self.textures(lowPower: env.lowPower)
         var motes: [Mote] = []
         var mrng = SeededRandom(env.seed, 0xD057)
-        let moteCount = env.lowPower ? 12 : (env.surface == .preview ? 16 : (full ? 44 : 32))
-        for i in 0..<moteCount {
-            motes.append(Mote(u: mrng.range(-0.5, 0.5), v: mrng.range(0.05, 1.0),
-                              phase: mrng.range(0, 6.283), speed: mrng.range(0.10, 0.32),
-                              size: mrng.range(0.7, 1.9) * max(unit, 0.5), bright: i % 4 == 0))
+        let moteCount = env.lowPower ? 0 : (env.surface == .preview ? 60 : (full ? 260 : 190))
+        for _ in 0..<moteCount {
+            motes.append(Mote(u: mrng.unit(), v: mrng.unit(), phase: mrng.range(0, 6.283), speed: mrng.range(0.5, 1.6),
+                              size: mrng.range(0.55, 1.7) * max(unit, 0.5), wander: mrng.range(6, 22)))
         }
-
-        return Prepared(lines: lines, enters: lines.map(\.enter), busy: busy, plate: plate,
-                        rose: rose, roseR: roseR, motes: motes, palette: pal,
+        return Prepared(lines: lines, enters: lines.map(\.enter), busy: busy,
+                        plate: GlassNave.image(baked.plate, baked.plateW, baked.plateH),
+                        shafts: GlassNave.image(baked.shaft, baked.fieldW, baked.fieldH),
+                        field: baked.field, fieldW: baked.fieldW, fieldH: baked.fieldH, fieldScale: baked.fieldScale,
+                        tex: tex.compactMap { $0 }, texSize: fs * 1.15,
+                        motes: motes, palette: pal,
                         fontSize: fs, unit: unit, width: W, height: H, seed: env.seed)
     }
 
@@ -447,13 +487,45 @@ struct StainedGlassStyle: LyricStyle {
     // MARK: - Cutting glyphs into glass
 
     /// Splits a letter into a few convex cells with straight cuts and intersects each with the
-    /// letter's outline. Done once per distinct word.
+    /// letter's outline. Done once per distinct word. A cut that would leave a sliver too thin to
+    /// show glass between its cames is tried again (with fewer pieces if need be).
     private static func cut(_ letter: Path, fs: Double, lowPower: Bool, rng: inout SeededRandom) -> [Path] {
         let box = letter.boundingRect
         guard !box.isNull, box.width > 0.5, box.height > 0.5 else { return [letter] }
         let area = box.width * box.height
         let wanted = Int((area / (fs * fs * 0.085)).rounded())
-        let target = lowPower ? min(3, max(2, wanted)) : max(2, min(6, wanted))
+        var target = lowPower ? min(3, max(2, wanted)) : max(2, min(5, wanted))
+        let glyph = letter.cgPath
+        var best: [Path] = [letter]
+        var bestScore = -1.0
+        for attempt in 0..<8 {
+            if attempt == 4 || attempt == 6 { target = max(1, target - 1) }
+            let cells = Self.cells(box, target: target, rng: &rng)
+            var out: [Path] = []
+            var score = Double.infinity
+            for cell in cells {
+                let poly = CGMutablePath()
+                poly.addLines(between: cell)
+                poly.closeSubpath()
+                let piece = glyph.intersection(poly, using: .winding)
+                if piece.isEmpty { continue }
+                for comp in piece.componentsSeparated(using: .winding) {
+                    let b = comp.boundingBoxOfPath
+                    if b.isNull || b.width * b.height < 2 { continue }
+                    score = min(score, thickness(comp))
+                    out.append(Path(comp))
+                }
+            }
+            if out.isEmpty { continue }
+            if score >= fs * 0.12 { return out }
+            if score > bestScore { best = out; bestScore = score }
+        }
+        return best
+    }
+
+    /// Convex cells covering `box`: the biggest cell is split by a slanted line until there are
+    /// `target` of them.
+    private static func cells(_ box: CGRect, target: Int, rng: inout SeededRandom) -> [[CGPoint]] {
         let pad = 2.0
         var cells: [[CGPoint]] = [[
             CGPoint(x: box.minX - pad, y: box.minY - pad), CGPoint(x: box.maxX + pad, y: box.minY - pad),
@@ -479,21 +551,34 @@ struct StainedGlassStyle: LyricStyle {
             cells[idx] = l
             cells.append(r)
         }
-        let glyph = letter.cgPath
-        var out: [Path] = []
-        for cell in cells {
-            let poly = CGMutablePath()
-            poly.addLines(between: cell)
-            poly.closeSubpath()
-            let piece = glyph.intersection(poly, using: .winding)
-            if piece.isEmpty { continue }
-            for comp in piece.componentsSeparated(using: .winding) {
-                let b = comp.boundingBoxOfPath
-                if b.isNull || b.width * b.height < 2 { continue }
-                out.append(Path(comp))
+        return cells
+    }
+
+    /// How thick a piece is: twice its area over its perimeter (a strip's width), from its outline
+    /// flattened through the curves' control points.
+    private static func thickness(_ path: CGPath) -> Double {
+        var area = 0.0, perimeter = 0.0
+        var start = CGPoint.zero, prev = CGPoint.zero
+        func edge(_ q: CGPoint) {
+            area += prev.x * q.y - q.x * prev.y
+            perimeter += hypot(q.x - prev.x, q.y - prev.y)
+            prev = q
+        }
+        path.applyWithBlock { e in
+            let el = e.pointee
+            switch el.type {
+            case .moveToPoint:
+                edge(start)
+                start = el.points[0]; prev = start
+            case .addLineToPoint: edge(el.points[0])
+            case .addQuadCurveToPoint: edge(el.points[0]); edge(el.points[1])
+            case .addCurveToPoint: edge(el.points[0]); edge(el.points[1]); edge(el.points[2])
+            case .closeSubpath: edge(start)
+            @unknown default: break
             }
         }
-        return out.isEmpty ? [letter] : out
+        edge(start)
+        return perimeter > 0 ? abs(area) / perimeter : 0
     }
 
     private static func split(_ poly: [CGPoint], _ p: CGPoint, _ n: CGPoint) -> ([CGPoint], [CGPoint]) {
@@ -536,271 +621,67 @@ struct StainedGlassStyle: LyricStyle {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
-    // MARK: - The nave (baked once)
+    // MARK: - Antique glass texture
 
-    private static func makePlate(W: Double, H: Double, top: Double, rose: CGPoint, roseR: Double,
-                                  pal: Palette, unit: Double, seed: UInt64) -> CGImage? {
-        guard W > 1, H > 1, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        let scale = min(2.0, 2048.0 / max(W, H))
-        let pxW = max(1, Int((W * scale).rounded())), pxH = max(1, Int((H * scale).rounded()))
-        guard let cg = CGContext(data: nil, width: pxW, height: pxH, bitsPerComponent: 8, bytesPerRow: 0,
-                                 space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        cg.translateBy(x: 0, y: CGFloat(pxH))
-        cg.scaleBy(x: CGFloat(pxW) / W, y: -CGFloat(pxH) / H)
-
-        func col(_ c: RGBA) -> CGColor { CGColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: c.a) }
-        func grad(_ cs: [RGBA], _ locs: [CGFloat]) -> CGGradient? {
-            CGGradient(colorsSpace: space, colors: cs.map(col) as CFArray, locations: locs)
+    /// Tileable antique-glass texture (identical bytes in the Flutter port, stained_glass_nave.dart),
+    /// premultiplied: black where the glass is thicker (long streaks and mottling), white where thin
+    /// streaks and the rims of seed bubbles let more light through. `vertical` turns the streaks a
+    /// quarter turn.
+    static func textureBytes(_ n: Int, vertical: Bool) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: n * n * 4)
+        func pnoise(_ x: Double, _ y: Double, _ px: Int, _ py: Int, _ salt: Int) -> Double {
+            let fx = x.rounded(.down), fy = y.rounded(.down)
+            let ix = Int(fx), iy = Int(fy)
+            let u = x - fx, v = y - fy
+            let su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v)
+            func h(_ a: Int, _ b: Int) -> Double { GlassNave.hash(((a % px) + px) % px, ((b % py) + py) % py, salt) }
+            let a = h(ix, iy), b = h(ix + 1, iy), c = h(ix, iy + 1), d = h(ix + 1, iy + 1)
+            return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv
         }
-        let h = H - top
-        let u = max(unit, 0.3)
-        var rng = SeededRandom(seed, 0xCA7ED)
-
-        // Stone.
-        if let g = grad([pal.stoneTop, pal.stoneMid, pal.stoneBottom], [0, 0.55, 1]) {
-            cg.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: H),
-                                  options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-        }
-        // Faint ashlar courses.
-        cg.setStrokeColor(col(pal.stoneLine.alpha(0.05)))
-        cg.setLineWidth(max(0.6, 1.0 * u))
-        let course = max(16, 44 * u)
-        var yy = top + course * 0.5
-        var ci = 0
-        while yy < H {
-            cg.move(to: CGPoint(x: 0, y: yy)); cg.addLine(to: CGPoint(x: W, y: yy))
-            var xx = (ci % 2 == 0 ? 0.0 : course * 1.1)
-            while xx < W {
-                cg.move(to: CGPoint(x: xx, y: yy)); cg.addLine(to: CGPoint(x: xx, y: yy + course))
-                xx += course * 2.2
-            }
-            yy += course
-            ci += 1
-        }
-        cg.strokePath()
-
-        func archPath(_ x0: Double, _ x1: Double, _ yTop: Double, _ yBottom: Double) -> CGPath {
-            let w = x1 - x0, xm = (x0 + x1) / 2
-            let spring = yTop + w * 0.95
-            let p = CGMutablePath()
-            p.move(to: CGPoint(x: x0, y: yBottom))
-            p.addLine(to: CGPoint(x: x0, y: spring))
-            p.addCurve(to: CGPoint(x: xm, y: yTop), control1: CGPoint(x: x0, y: spring - w * 0.55),
-                       control2: CGPoint(x: xm - w * 0.20, y: yTop + w * 0.20))
-            p.addCurve(to: CGPoint(x: x1, y: spring), control1: CGPoint(x: xm + w * 0.20, y: yTop + w * 0.20),
-                       control2: CGPoint(x: x1, y: spring - w * 0.55))
-            p.addLine(to: CGPoint(x: x1, y: yBottom))
-            p.closeSubpath()
-            return p
-        }
-
-        // Lancet windows: quarry glazing with jewel medallions, dim, glowing faintly.
-        func lancet(_ xc: Double, _ w: Double, _ yTop: Double, _ yBottom: Double, _ dim: Double) {
-            let x0 = xc - w / 2, x1 = xc + w / 2
-            let arch = archPath(x0, x1, yTop, yBottom)
-            cg.saveGState()
-            cg.setShadow(offset: .zero, blur: w * 0.9, color: col(pal.gold.mix(pal.jewels[0], 0.55).alpha(0.26 * dim)))
-            cg.addPath(arch)
-            cg.setFillColor(col(pal.stoneTop))
-            cg.fillPath()
-            cg.restoreGState()
-
-            cg.saveGState()
-            cg.addPath(arch)
-            cg.clip()
-            if let g = grad([pal.shade(0, 0.62 * dim), pal.shade(0, 0.42 * dim), pal.shade(4, 0.30 * dim)], [0, 0.5, 1]) {
-                cg.drawLinearGradient(g, start: CGPoint(x: 0, y: yTop), end: CGPoint(x: 0, y: yBottom), options: [])
-            }
-            // Medallions down the middle.
-            let mr = w * 0.30
-            var my = yTop + w * 0.95
-            var mi = 0
-            while my < yBottom - mr {
-                let j = [1, 2, 3, 1, 4, 2][mi % 6]
-                let rect = CGRect(x: xc - mr, y: my - mr, width: mr * 2, height: mr * 2)
-                cg.setFillColor(col(pal.shade(j, (0.42 + 0.08 * rng.unit()) * dim)))
-                cg.fillEllipse(in: rect)
-                let inner = rect.insetBy(dx: mr * 0.42, dy: mr * 0.42)
-                cg.setFillColor(col(pal.shade(2, 0.46 * dim)))
-                cg.fillEllipse(in: inner)
-                my += mr * 2.9
-                mi += 1
-            }
-            // Diamond quarries.
-            cg.setStrokeColor(col(pal.lead.alpha(0.85)))
-            cg.setLineWidth(max(0.6, w * 0.016))
-            let step = w * 0.26
-            var d = -h
-            while d < h * 2 {
-                cg.move(to: CGPoint(x: x0, y: yTop + d)); cg.addLine(to: CGPoint(x: x1, y: yTop + d + w * 0.9))
-                cg.move(to: CGPoint(x: x1, y: yTop + d)); cg.addLine(to: CGPoint(x: x0, y: yTop + d + w * 0.9))
-                d += step
-            }
-            cg.strokePath()
-            // Medallion leads.
-            my = yTop + w * 0.95
-            cg.setLineWidth(max(0.8, w * 0.026))
-            while my < yBottom - mr {
-                let rect = CGRect(x: xc - mr, y: my - mr, width: mr * 2, height: mr * 2)
-                cg.strokeEllipse(in: rect)
-                cg.strokeEllipse(in: rect.insetBy(dx: mr * 0.42, dy: mr * 0.42))
-                my += mr * 2.9
-            }
-            // Iron saddle bars.
-            cg.setStrokeColor(col(pal.lead))
-            cg.setLineWidth(max(1, w * 0.035))
-            var by = yTop + w * 1.2
-            while by < yBottom {
-                cg.move(to: CGPoint(x: x0, y: by)); cg.addLine(to: CGPoint(x: x1, y: by))
-                by += w * 1.15
-            }
-            cg.strokePath()
-            // Daylight is brighter towards the top of the opening.
-            if let g = grad([pal.white.alpha(0.16 * dim), pal.white.alpha(0)], [0, 1]) {
-                cg.setBlendMode(.plusLighter)
-                cg.drawLinearGradient(g, start: CGPoint(x: 0, y: yTop), end: CGPoint(x: 0, y: yTop + (yBottom - yTop) * 0.6), options: [])
-                cg.setBlendMode(.normal)
-            }
-            cg.restoreGState()
-            // Stone frame and mullion.
-            cg.addPath(arch)
-            cg.setStrokeColor(col(pal.stoneMid.mix(pal.stoneLine, 0.25)))
-            cg.setLineWidth(max(2, w * 0.10))
-            cg.strokePath()
-            cg.addPath(arch)
-            cg.setStrokeColor(col(pal.stoneLine.alpha(0.22)))
-            cg.setLineWidth(max(0.6, w * 0.014))
-            cg.strokePath()
-        }
-
-        // Light falling from the side windows onto the floor.
-        cg.saveGState()
-        cg.setBlendMode(.plusLighter)
-        for side in [-1.0, 1.0] {
-            let xc = W * 0.5 + side * W * 0.43
-            let beam = CGMutablePath()
-            beam.move(to: CGPoint(x: xc - W * 0.035, y: top + h * 0.18))
-            beam.addLine(to: CGPoint(x: xc + W * 0.035, y: top + h * 0.26))
-            beam.addLine(to: CGPoint(x: xc - side * W * 0.22, y: H))
-            beam.addLine(to: CGPoint(x: xc - side * W * 0.36, y: H))
-            beam.closeSubpath()
-            cg.saveGState()
-            cg.addPath(beam)
-            cg.clip()
-            if let g = grad([pal.gold.mix(pal.jewels[0], 0.35).alpha(0.075), pal.gold.alpha(0.02), pal.gold.alpha(0)], [0, 0.6, 1]) {
-                cg.drawLinearGradient(g, start: CGPoint(x: xc, y: top + h * 0.2), end: CGPoint(x: xc - side * W * 0.3, y: H), options: [])
-            }
-            cg.restoreGState()
-        }
-        cg.restoreGState()
-
-        // Windows: tall outer lancets, smaller ones further back.
-        let outerW = min(W * 0.07, h * 0.16)
-        lancet(W * 0.068, outerW, top + h * 0.10, top + h * 0.82, 0.36)
-        lancet(W * 0.932, outerW, top + h * 0.10, top + h * 0.82, 0.36)
-        let innerW = outerW * 0.70
-        lancet(W * 0.185, innerW, top + h * 0.24, top + h * 0.74, 0.24)
-        lancet(W * 0.815, innerW, top + h * 0.24, top + h * 0.74, 0.24)
-
-        // Rose window.
-        let R = roseR
-        let c = rose
-        cg.saveGState()
-        cg.setShadow(offset: .zero, blur: R * 0.9, color: col(pal.gold.alpha(0.20)))
-        cg.setFillColor(col(pal.stoneTop))
-        cg.fillEllipse(in: CGRect(x: c.x - R * 1.04, y: c.y - R * 1.04, width: R * 2.08, height: R * 2.08))
-        cg.restoreGState()
-        cg.setFillColor(col(pal.shade(0, 0.18)))
-        cg.fillEllipse(in: CGRect(x: c.x - R * 0.97, y: c.y - R * 0.97, width: R * 1.94, height: R * 1.94))
-        let petals = 12
-        var petalPaths: [CGPath] = []
-        for i in 0..<petals {
-            let a = Double(i) / Double(petals) * 2 * .pi - .pi / 2
-            let dir = CGPoint(x: cos(a), y: sin(a)), perp = CGPoint(x: -sin(a), y: cos(a))
-            let r0 = R * 0.26, r1 = R * 0.74, hw = R * 0.115
-            let A = CGPoint(x: c.x + dir.x * r0, y: c.y + dir.y * r0)
-            let B = CGPoint(x: c.x + dir.x * r1, y: c.y + dir.y * r1)
-            let m = CGPoint(x: (A.x + B.x) / 2, y: (A.y + B.y) / 2)
-            let p = CGMutablePath()
-            p.move(to: A)
-            p.addQuadCurve(to: B, control: CGPoint(x: m.x + perp.x * hw * 2, y: m.y + perp.y * hw * 2))
-            p.addQuadCurve(to: A, control: CGPoint(x: m.x - perp.x * hw * 2, y: m.y - perp.y * hw * 2))
-            p.closeSubpath()
-            cg.addPath(p)
-            cg.setFillColor(col(pal.shade(i % 2 == 0 ? 1 : 0, 0.23)))
-            cg.fillPath()
-            petalPaths.append(p)
-            // Little roundels between the petals.
-            let b2 = a + .pi / Double(petals)
-            let rc = CGPoint(x: c.x + cos(b2) * R * 0.85, y: c.y + sin(b2) * R * 0.85)
-            let rr = R * 0.075
-            let rect = CGRect(x: rc.x - rr, y: rc.y - rr, width: rr * 2, height: rr * 2)
-            cg.setFillColor(col(pal.shade(i % 3 == 0 ? 3 : 4, 0.22)))
-            cg.fillEllipse(in: rect)
-            petalPaths.append(CGPath(ellipseIn: rect, transform: nil))
-        }
-        let hub = CGRect(x: c.x - R * 0.20, y: c.y - R * 0.20, width: R * 0.40, height: R * 0.40)
-        cg.setFillColor(col(pal.shade(2, 0.30)))
-        cg.fillEllipse(in: hub)
-        // Leads.
-        cg.setStrokeColor(col(pal.lead))
-        cg.setLineWidth(max(0.8, R * 0.018))
-        for p in petalPaths { cg.addPath(p) }
-        for i in 0..<petals {
-            let a = Double(i) / Double(petals) * 2 * .pi - .pi / 2 + .pi / Double(petals)
-            cg.move(to: CGPoint(x: c.x + cos(a) * R * 0.22, y: c.y + sin(a) * R * 0.22))
-            cg.addLine(to: CGPoint(x: c.x + cos(a) * R * 0.76, y: c.y + sin(a) * R * 0.76))
-        }
-        cg.strokePath()
-        // Stone tracery rings.
-        cg.setStrokeColor(col(pal.stoneMid.mix(pal.stoneLine, 0.25)))
-        for (r, wdt) in [(0.21, 0.035), (0.77, 0.04), (0.95, 0.05), (1.02, 0.07)] {
-            cg.setLineWidth(max(1, R * wdt))
-            cg.strokeEllipse(in: CGRect(x: c.x - R * r, y: c.y - R * r, width: R * r * 2, height: R * r * 2))
-        }
-        // Light through the rose, brightest at the hub.
-        cg.saveGState()
-        cg.addEllipse(in: CGRect(x: c.x - R, y: c.y - R, width: R * 2, height: R * 2))
-        cg.clip()
-        cg.setBlendMode(.plusLighter)
-        if let g = grad([pal.white.mix(pal.gold, 0.4).alpha(0.13), pal.gold.alpha(0.03), pal.gold.alpha(0)], [0, 0.55, 1]) {
-            cg.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: R, options: [])
-        }
-        cg.restoreGState()
-
-        // Floor: coloured light pools from the windows.
-        cg.saveGState()
-        cg.setBlendMode(.plusLighter)
-        for i in 0..<6 {
-            let side: Double = i % 2 == 0 ? -1 : 1
-            let px = W * 0.5 + side * W * (0.16 + 0.07 * Double(i / 2)) + rng.range(-0.02, 0.02) * W
-            let py = top + h * (0.93 + 0.03 * rng.unit())
-            let pr = W * 0.06
-            let j = [1, 0, 2, 3, 4, 1][i]
-            if let g = grad([pal.jewels[j].alpha(0.08), pal.jewels[j].alpha(0)], [0, 1]) {
-                cg.saveGState()
-                cg.translateBy(x: px, y: py)
-                cg.scaleBy(x: 1, y: 0.28)
-                cg.drawRadialGradient(g, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: pr, options: [])
-                cg.restoreGState()
+        let cell = 9.0
+        let cols = max(Int((Double(n) / cell).rounded(.down)), 1)
+        for j in 0..<n {
+            for i in 0..<n {
+                let a = Double(vertical ? j : i) / Double(n), b = Double(vertical ? i : j) / Double(n)
+                let streak = pnoise(a * 3, b * 22, 3, 22, 71)
+                let mottle = pnoise(a * 5, b * 5, 5, 5, 73)
+                let fine = pnoise(a * 13, b * 13, 13, 13, 75)
+                let t = 0.55 * streak + 0.30 * mottle + 0.15 * fine
+                let dark = max(0, min(0.24, (t - 0.46) * 0.8))
+                var l = max(0, min(0.20, (0.40 - t) * 0.75))
+                // Seed bubbles: a bright rim, a darker heart.
+                let gx = (Double(i) / cell).rounded(.down), gy = (Double(j) / cell).rounded(.down)
+                let hb = GlassNave.hash(Int(gx) % cols, Int(gy) % cols, 77)
+                if hb < 0.22 {
+                    let bx = (gx + 0.3 + 0.4 * GlassNave.hash(Int(gx), Int(gy), 78)) * cell
+                    let by = (gy + 0.3 + 0.4 * GlassNave.hash(Int(gx), Int(gy), 79)) * cell
+                    let r = 0.9 + 2.2 * hb / 0.22
+                    let dx = Double(i) + 0.5 - bx, dy = Double(j) + 0.5 - by
+                    let d = (dx * dx + dy * dy).squareRoot()
+                    if d < r + 0.8 { l += 0.55 * (1 - GlassNave.smooth(0, 0.9, abs(d - r * 0.8))) }
+                }
+                // Black at `dark` under white at `lite`, as one premultiplied pixel.
+                let lite = max(0, min(1, l * 0.85))
+                let alpha = 1 - (1 - dark) * (1 - lite)
+                let o = (j * n + i) * 4
+                let v = UInt8(lite * 255)
+                out[o] = v; out[o + 1] = v; out[o + 2] = v
+                out[o + 3] = UInt8(alpha * 255)
             }
         }
-        cg.restoreGState()
+        return out
+    }
 
-        // Vignette.
-        if let g = grad([RGBA(0, 0, 0, 0), RGBA(0, 0, 0, 0.18), RGBA(0, 0, 0, 0.55)], [0, 0.6, 1]) {
-            let vc = CGPoint(x: W * 0.5, y: top + h * 0.5)
-            cg.drawRadialGradient(g, startCenter: vc, startRadius: 0, endCenter: vc, endRadius: max(W, H) * 0.72,
-                                  options: [.drawsAfterEndLocation])
-        }
-        return cg.makeImage()
+    static func textures(lowPower: Bool) -> [CGImage?] {
+        let n = lowPower ? 64 : 128
+        return [false, true].map { GlassNave.alphaImage(textureBytes(n, vertical: $0), n, n) }
     }
 
     // MARK: - View & demand
 
     @MainActor
     func view(_ p: Prepared, at t: Double, env: StyleEnvironment) -> some View {
-        Canvas(colorMode: .extendedLinear) { ctx, _ in
+        Canvas { ctx, _ in
             Self.draw(&ctx, p: p, t: t, env: env)
         }
         .frame(width: env.canvas.width, height: env.canvas.height)
@@ -818,22 +699,38 @@ struct StainedGlassStyle: LyricStyle {
             if t < s.to { return .animating(fps: fast) }
         }
         if env.reduceMotion { return .idle(until: next.isFinite ? next : nil) }
-        // Dust and shimmer between words.
+        // Dust, drifting clouds and the shafts breathing between words.
         return .animating(fps: env.lowPower ? 20 : 30)
     }
 
     // MARK: - Frame
 
+    /// How strongly the sun shines through at t (0...1): clouds drift across it now and then.
+    static func sunlight(_ t: Double, reduce: Bool) -> Double {
+        guard !reduce else { return 0.55 }
+        let a = sin(t * 0.23 + 0.7) * cos(t * 0.071 + 0.3)
+        let b = sin(t * 0.137 + 2.1)
+        return 0.5 + 0.35 * a + 0.15 * b
+    }
+
+    /// The shafts' radiance at a point (bilinear), for the dust.
+    static func field(_ p: Prepared, _ x: Double, _ y: Double) -> (Double, Double, Double) {
+        guard p.fieldW > 1, p.fieldH > 1 else { return (0, 0, 0) }
+        return p.field.withUnsafeBufferPointer { b in
+            GlassNave.bilinear(b.baseAddress!, p.fieldW, p.fieldH, x * p.fieldScale, y * p.fieldScale)
+        }
+    }
+
     @MainActor
     private static func draw(_ ctx: inout GraphicsContext, p: Prepared, t: Double, env: StyleEnvironment) {
         let W = p.width, H = p.height
-        let pal = p.palette
         let reduce = env.reduceMotion
+        let full = CGRect(x: 0, y: 0, width: W, height: H)
 
         if let plate = p.plate {
-            ctx.draw(Image(decorative: plate, scale: 1), in: CGRect(x: 0, y: 0, width: W, height: H))
+            ctx.draw(Image(decorative: plate, scale: 1).interpolation(.high), in: full)
         } else {
-            ctx.fill(Path(CGRect(x: 0, y: 0, width: W, height: H)), with: .color(pal.stoneBottom.color))
+            ctx.fill(Path(full), with: .color(RGBA(0.02, 0.018, 0.024).color))
         }
 
         // Lines on stage, oldest first.
@@ -847,67 +744,59 @@ struct StainedGlassStyle: LyricStyle {
             }
         }
 
-        // Song energy from recent word onsets lifts the window light.
+        // Song energy from recent word onsets lifts the light a little (not with Reduce Motion,
+        // whose frames sleep between words).
         var energy = 0.0
-        for l in onStage {
-            for w in l.words where w.start <= t && t - w.start < 2.5 {
-                let age = t - w.start
-                energy += smoothstep(0, 0.06, age) * exp(-age / 0.55)
+        if !reduce {
+            for l in onStage {
+                for w in l.words where w.start <= t && t - w.start < 2.5 {
+                    let age = t - w.start
+                    energy += smoothstep(0, 0.06, age) * exp(-age / 0.55)
+                }
             }
+            if let dyn = env.dynamics { energy = max(energy, dyn.level * 0.9 + dyn.hit * 0.4) }
+            energy = min(energy, 1.2)
         }
-        if let dyn = env.dynamics { energy = max(energy, dyn.level * 0.9 + dyn.hit * 0.4) }
-        energy = min(energy, 1.2)
 
         var add = ctx
         add.blendMode = .plusLighter
-        drawLightAndDust(&add, p: p, t: t, energy: energy, reduce: reduce, lowPower: env.lowPower)
+        // The air only moves while the stage is awake (demand sleeps before and after the song).
+        let ta = min(max(t, (p.lines.first?.enter ?? 0) - 0.05), (p.lines.last?.gone ?? 0) + 0.1)
+        let light = sunlight(ta, reduce: reduce)
+        if let shafts = p.shafts {
+            var s = add
+            s.opacity = min(1, 0.70 + 0.30 * light + 0.10 * min(energy, 1))
+            s.draw(Image(decorative: shafts, scale: 1).interpolation(.high), in: full)
+        }
+        if !env.lowPower { drawDust(&add, p: p, t: ta, light: 0.6 + 0.4 * light, reduce: reduce) }
 
         for line in onStage {
             drawLine(line, p: p, t: t, env: env, ctx: &ctx, add: &add)
         }
     }
 
+    /// Dust rising slowly through the nave, invisible in the dark, glinting in the colour of the
+    /// shaft it drifts through as it tumbles.
     @MainActor
-    private static func drawLightAndDust(_ add: inout GraphicsContext, p: Prepared, t: Double, energy: Double,
-                                         reduce: Bool, lowPower: Bool) {
-        let W = p.width, H = p.height, pal = p.palette
-        let c = p.rose, R = p.roseR
-        // The rose breathes with the singing.
-        let glowR = R * 1.7
-        add.fill(Path(ellipseIn: CGRect(x: c.x - glowR, y: c.y - glowR, width: glowR * 2, height: glowR * 2)),
-                 with: .radialGradient(Gradient(colors: [pal.gold.mix(pal.white, 0.3).alpha(0.04 + 0.08 * energy).color,
-                                                         pal.gold.alpha(0.025 + 0.03 * energy).color, .clear]),
-                                       center: c, startRadius: R * 0.2, endRadius: glowR))
-        // A soft god-ray from the rose down through the lyrics.
-        let sway = reduce ? 0 : sin(t * 0.11) * W * 0.018
-        let pulse = reduce ? 0.0 : 0.012 * sin(t * 0.7)
-        var ray = Path()
-        ray.move(to: CGPoint(x: c.x - R * 0.55, y: c.y + R * 0.35))
-        ray.addLine(to: CGPoint(x: c.x + R * 0.55, y: c.y + R * 0.35))
-        ray.addLine(to: CGPoint(x: W * 0.5 + sway + W * 0.25, y: H))
-        ray.addLine(to: CGPoint(x: W * 0.5 + sway - W * 0.25, y: H))
-        ray.closeSubpath()
-        add.fill(ray, with: .linearGradient(Gradient(colors: [pal.gold.mix(pal.white, 0.3).alpha(0.075 + pulse + 0.03 * energy).color,
-                                                             pal.gold.alpha(0.03 + 0.012 * energy).color, .clear]),
-                                            startPoint: CGPoint(x: c.x, y: c.y + R * 0.35), endPoint: CGPoint(x: W * 0.5 + sway, y: H)))
-        guard !lowPower else { return }
-        // Dust drifting in the beam.
-        var dim = Path(), bright = Path()
-        let top = c.y + R * 0.6
+    private static func drawDust(_ add: inout GraphicsContext, p: Prepared, t: Double, light: Double, reduce: Bool) {
+        let W = p.width, H = p.height, u = p.unit
         for m in p.motes {
-            let fall = reduce ? 0 : t * m.speed * 0.04
-            var v = (m.v + fall).truncatingRemainder(dividingBy: 1.0)
-            if v < 0 { v += 1 }
-            let y = top + (H - top) * v
-            let spread = R * 0.55 + (W * 0.25 - R * 0.55) * v
-            let x = W * 0.5 + sway * v + m.u * spread * 1.7 + (reduce ? 0 : sin(t * m.speed * 2.1 + m.phase) * 14 * p.unit)
-            let tw = reduce ? 0.6 : 0.5 + 0.5 * sin(t * (0.9 + m.speed * 3) + m.phase * 2)
-            let r = m.size * (0.7 + 0.5 * tw)
-            let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-            if m.bright || tw > 0.8 { bright.addEllipse(in: rect) } else { dim.addEllipse(in: rect) }
+            let rise = reduce ? 0 : t * m.speed * 3.2 * u
+            var y = m.v * H - rise
+            y -= (y / H).rounded(.down) * H
+            let drift = reduce ? 0 : sin(t * 0.21 * m.speed + m.phase) * m.wander * u + sin(t * 0.53 + m.phase * 3) * 2.5 * u
+            let x = m.u * W + drift
+            let (fr, fg, fb) = field(p, x, y)
+            let lum = 0.2126 * fr + 0.7152 * fg + 0.0722 * fb
+            guard lum > 0.003 else { continue }
+            let tw = reduce ? 0.55 : pow(0.5 + 0.5 * sin(t * (1.3 + m.speed * 2.2) + m.phase * 2), 3)
+            let b = min(1, lum * 16) * (0.18 + 0.82 * tw) * light
+            guard b > 0.025 else { continue }
+            let mx = max(fr, fg, fb, 1e-5)
+            let c = RGBA(fr / mx, fg / mx, fb / mx).mix(RGBA(1, 1, 1), 0.5)
+            let r = m.size * (0.75 + 0.45 * tw)
+            add.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(c.alpha(b).color))
         }
-        add.fill(dim, with: .color(pal.gold.mix(pal.white, 0.5).alpha(0.18 + 0.10 * energy).color))
-        add.fill(bright, with: .color(pal.white.alpha(0.42 + 0.15 * energy).color))
     }
 
     /// Brightness of each letter's glass: dark while it is built, a flare as light floods through,
@@ -961,30 +850,39 @@ struct StainedGlassStyle: LyricStyle {
         }
     }
 
+    /// Antique glass over panes: thicker streaks darken it, thin streaks and the rims of seed
+    /// bubbles let more light through. Each group of pieces has its streaks turned its own way.
     @MainActor
-    private static func glaze(_ ctx: inout GraphicsContext, _ path: Path, y: Double, fs: Double, pal: Palette, alpha: Double) {
-        ctx.fill(path, with: .linearGradient(Gradient(stops: [
-            .init(color: pal.white.alpha(0.13 * alpha).color, location: 0),
-            .init(color: pal.white.alpha(0.04 * alpha).color, location: 0.30),
-            .init(color: .clear, location: 0.48),
-            .init(color: Color.black.opacity(0.14 * alpha), location: 1),
-        ]), startPoint: CGPoint(x: 0, y: y - fs * 0.48), endPoint: CGPoint(x: 0, y: y + fs * 0.42)))
+    private static func texture(_ ctx: inout GraphicsContext, groups: [Path], p: Prepared, alpha: Double) {
+        guard p.tex.count == 2 else { return }
+        let n = Double(p.tex[0].width)
+        let scale = p.texSize / n
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        for (g, path) in groups.enumerated() where !path.isEmpty {
+            let origin = CGPoint(x: g == 0 ? 0 : p.texSize * 0.37, y: g == 0 ? 0 : p.texSize * 0.61)
+            var c = ctx
+            c.opacity = alpha
+            c.fill(path, with: .tiledImage(Image(decorative: p.tex[g], scale: 1), origin: origin, sourceRect: unit, scale: scale))
+        }
     }
 
+    /// The glass darkens towards its cames; heavy cames border each letter, lighter ones run between
+    /// its pieces, and a dull sheen catches along their upper side.
     @MainActor
-    private static func streak(_ ctx: inout GraphicsContext, _ path: Path, row: GlassRow, fs: Double) {
-        guard !row.streaks.isEmpty, !path.isEmpty else { return }
-        ctx.fill(path, with: .linearGradient(Gradient(stops: row.streaks),
-                                             startPoint: CGPoint(x: row.minX - fs * 0.3, y: row.y - fs * 0.5),
-                                             endPoint: CGPoint(x: row.maxX + fs * 0.3, y: row.y + fs * 0.5)))
-    }
-
-    @MainActor
-    private static func strokeLead(_ ctx: inout GraphicsContext, _ path: Path, fs: Double, pal: Palette, alpha: Double) {
-        ctx.stroke(path, with: .color(pal.lead.alpha(alpha).color),
-                   style: StrokeStyle(lineWidth: max(0.9, fs * 0.038), lineCap: .round, lineJoin: .round))
-        ctx.stroke(path, with: .color(pal.pewter.alpha(0.20 * alpha).color),
-                   style: StrokeStyle(lineWidth: max(0.4, fs * 0.008), lineCap: .round, lineJoin: .round))
+    private static func leadGlass(_ ctx: inout GraphicsContext, glass: Path, cuts: Path, outline: Path, fs: Double,
+                                  pal: Palette, alpha: Double) {
+        let lw = max(0.9, fs * 0.030)
+        let round = { (w: Double) in StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round) }
+        var edge = ctx
+        edge.clip(to: glass)
+        edge.stroke(cuts, with: .color(Color.black.opacity(0.10 * alpha)), style: round(lw * 2.6))
+        ctx.stroke(outline, with: .color(pal.lead.alpha(alpha).color), style: round(max(1.1, fs * 0.044)))
+        ctx.stroke(cuts, with: .color(pal.lead.alpha(alpha).color), style: round(lw))
+        var sheen = ctx
+        sheen.translateBy(x: -fs * 0.004, y: -fs * 0.007)
+        sheen.stroke(cuts, with: .color(pal.pewter.alpha(0.15 * alpha).color), style: round(max(0.4, fs * 0.008)))
+        sheen.translateBy(x: -fs * 0.003, y: -fs * 0.006)
+        sheen.stroke(outline, with: .color(pal.pewter.alpha(0.12 * alpha).color), style: round(max(0.4, fs * 0.009)))
     }
 
     @MainActor
@@ -999,16 +897,19 @@ struct StainedGlassStyle: LyricStyle {
         }
         let bright = letterBrightness(L, t: t, fs: fs, reduce: reduce)
 
-        // Light spilling around the word being sung.
-        for w in L.words where t >= w.start - 0.05 && t < w.end + 0.5 {
+        // Halation: light spilling around the word being sung, and a faint one around lit glass.
+        for w in L.words where t >= w.start - 0.05 {
             let active = smoothstep(w.start - 0.05, w.start + 0.08, t) * (1 - smoothstep(w.end, w.end + 0.5, t))
+            let lit = smoothstep(w.start, w.end + 0.3, t)
+            let a = 0.16 * active + 0.05 * lit
+            guard a > 0.002 else { continue }
             let rx = (w.x1 - w.x0) * 0.5 + fs * 0.9, ry = fs * 0.95
             let c = CGPoint(x: (w.x0 + w.x1) / 2, y: w.y)
             var halo = add
             halo.translateBy(x: c.x, y: c.y)
             halo.scaleBy(x: rx, y: ry)
             halo.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
-                      with: .radialGradient(Gradient(colors: [pal.highlight.mix(pal.gold, 0.4).alpha(0.16 * active).color, .clear]),
+                      with: .radialGradient(Gradient(colors: [pal.highlight.mix(pal.gold, 0.4).alpha(a).color, .clear]),
                                             center: .zero, startRadius: 0, endRadius: 1))
         }
 
@@ -1028,9 +929,8 @@ struct StainedGlassStyle: LyricStyle {
             for row in L.rows {
                 let stops = rowStops(row, L, bright)
                 fillRow(&ctx, jewels: row.jewels, row: row, stops: stops, pal: pal, alpha: 1)
-                glaze(&ctx, row.glyphs, y: row.y, fs: fs, pal: pal, alpha: 1)
-                streak(&ctx, row.glyphs, row: row, fs: fs)
-                strokeLead(&ctx, row.lead, fs: fs, pal: pal, alpha: 1)
+                texture(&ctx, groups: row.groups, p: p, alpha: 1)
+                leadGlass(&ctx, glass: row.glyphs, cuts: row.lead, outline: row.glyphs, fs: fs, pal: pal, alpha: 1)
                 sweepThrough(row, row.glyphs, t: t, fs: fs, pal: pal, add: &add)
             }
             drawSung(L, p: p, t: t, reduce: reduce, add: &add)
@@ -1041,6 +941,7 @@ struct StainedGlassStyle: LyricStyle {
         let nJ = pal.jewels.count
         var landed = [[Path]](repeating: [Path](repeating: Path(), count: nJ), count: L.rows.count)
         var landedAll = [Path](repeating: Path(), count: L.rows.count)
+        var landedGroups = [[Path]](repeating: [Path(), Path()], count: L.rows.count)
         var flying = [Path](repeating: Path(), count: nJ)
         var rim = Path()
         var flash = Path()
@@ -1055,6 +956,7 @@ struct StainedGlassStyle: LyricStyle {
             if e >= 1 || reduce {
                 landed[ri][s.jewel].addPath(s.path)
                 landedAll[ri].addPath(s.path)
+                landedGroups[ri][s.group].addPath(s.path)
                 if !reduce && t - (t0 + flight) < 0.08 { flash.addPath(s.path) }
             } else {
                 let tf = flightTransform(s, e)
@@ -1064,6 +966,7 @@ struct StainedGlassStyle: LyricStyle {
         }
         // Lead traced around each landed letter, with a bright solder point at its tip.
         var leads = [Path](repeating: Path(), count: L.rows.count)
+        var outlines = [Path](repeating: Path(), count: L.rows.count)
         var sparks = Path()
         for (i, lt) in L.letters.enumerated() {
             let land = lt.start + shardJitter + flight
@@ -1071,9 +974,11 @@ struct StainedGlassStyle: LyricStyle {
             if f <= 0 { continue }
             if f >= 1 || reduce {
                 leads[rowOf[i]].addPath(lt.lead)
+                outlines[rowOf[i]].addPath(lt.glyph)
             } else {
                 let part = lt.lead.trimmedPath(from: 0, to: f)
                 leads[rowOf[i]].addPath(part)
+                outlines[rowOf[i]].addPath(lt.glyph.trimmedPath(from: 0, to: f))
                 if let tip = part.currentPoint {
                     sparks.addPath(star(tip, fs * 0.11))
                 }
@@ -1083,9 +988,8 @@ struct StainedGlassStyle: LyricStyle {
         for (ri, row) in L.rows.enumerated() {
             let stops = rowStops(row, L, bright)
             fillRow(&ctx, jewels: landed[ri], row: row, stops: stops, pal: pal, alpha: fade)
-            glaze(&ctx, landedAll[ri], y: row.y, fs: fs, pal: pal, alpha: fade)
-            streak(&ctx, landedAll[ri], row: row, fs: fs)
-            strokeLead(&ctx, leads[ri], fs: fs, pal: pal, alpha: fade)
+            texture(&ctx, groups: landedGroups[ri], p: p, alpha: fade)
+            leadGlass(&ctx, glass: landedAll[ri], cuts: leads[ri], outline: outlines[ri], fs: fs, pal: pal, alpha: fade)
             sweepThrough(row, landedAll[ri], t: t, fs: fs, pal: pal, add: &add)
         }
         for (j, path) in flying.enumerated() where !path.isEmpty {
