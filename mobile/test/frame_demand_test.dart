@@ -9,8 +9,13 @@ import 'package:lyricscreen_mobile/core/demo_content.dart';
 import 'package:lyricscreen_mobile/core/settings.dart';
 import 'package:lyricscreen_mobile/ui/styles/aurora_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/branches_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/cables_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/codestyle_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/constellation_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/construction_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/darts_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/dj_booth_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/effect_stage.dart';
 import 'package:lyricscreen_mobile/ui/styles/fisheye_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/flame_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/fx_kit.dart';
@@ -22,6 +27,7 @@ import 'package:lyricscreen_mobile/ui/styles/mac_kit.dart';
 import 'package:lyricscreen_mobile/ui/styles/map_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/messages_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/money_style.dart';
+import 'package:lyricscreen_mobile/ui/styles/mosaic_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/neon_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/notifications_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/orbit_style.dart';
@@ -76,6 +82,27 @@ _Probe _mac<P>(MacStyle<P> style, MacEnv env, [String? Function(P p, double show
     (t) => style.demand(p, t, env),
     quirk == null ? null : (shown, t) => quirk(p, shown, t),
   );
+}
+
+typedef _Frames = ({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand});
+
+/// A stage that is not a MacStyle, through its debug hook.
+_Probe _stage(_Frames Function(EffectStageArgs args) frames, MacEnv env,
+    [String? Function(_Frames f, double shown, double t)? quirk]) {
+  final settings = AppSettings.memory()..setReduceMotion(env.reduceMotion);
+  final f = frames(EffectStageArgs(
+    lyrics: StyleSample.lyrics,
+    lineIndex: 0,
+    time: 0,
+    colors: env.colors,
+    albumBackground: env.album,
+    canvas: env.canvas,
+    settings: settings,
+    preview: env.lowPower,
+    fullScreen: env.fullScreen,
+    duration: StyleSample.length,
+  ));
+  return _Probe(f.paint, f.demand, quirk == null ? null : (shown, t) => quirk(f, shown, t));
 }
 
 MacEnv _env({required bool reduceMotion, bool lowPower = false, bool fullScreen = false}) => MacEnv(
@@ -224,6 +251,15 @@ void main() {
     'Liquid Glass': (env) => _mac(const LiquidGlassStyle(), env),
     'Halo': (env) => _mac(const HaloStyle(), env, (p, shown, t) => _glowQuirk(p, t, env, 4)),
     'Spatial': (env) => _mac(const SpatialStyle(), env),
+    'Constellation': (env) => _stage(debugConstellationFrames, env,
+        (f, shown, t) => t < _step ? 'the sky twinkles before the song starts' : null),
+    // CablesStyle: every cable's idle vibration and sag sway with t (a quarter as much under
+    // Reduce Motion), while the demand sleeps before the first line and after the last.
+    'Darts': (env) => _stage(debugDartsFrames, env),
+    'Mosaic': (env) => _stage(debugMosaicFrames, env),
+    'Cables': (env) => _stage(debugCablesFrames, env,
+        (f, shown, t) => _outsideSong(f, shown) ? 'the cables sway with no line up' : null),
+    'Construction': (env) => _stage(debugConstructionFrames, env, (f, shown, t) => _constructionQuirk(f, env, shown)),
   };
 
   for (final MapEntry(key: name, value: probeFor) in styles.entries) {
@@ -349,4 +385,20 @@ String? _inkQuirk(EffectLayout p, double t) {
     ],
   ];
   return _inAny(drying, t) ? 'ink keeps drying past the creep span' : null;
+}
+
+/// ConstructionStyle: the skyline twinkles and the cranes sway at every t, but with motion on the
+/// demand only covers them while a line is up; and the crane hooks bob
+/// (`0.06 * sin(t * 0.5 + phase)`) even under Reduce Motion, which sleeps between events.
+/// Allowed only before the first line's first event and after the last one, where the Mac sleeps.
+String? _constructionQuirk(_Frames f, MacEnv env, double shown) {
+  if (!_outsideSong(f, shown)) return null;
+  return env.reduceMotion ? 'the crane hooks bob under Reduce Motion' : 'the site moves with no line up';
+}
+
+/// Whether the frame shown at `shown` sleeps before the song's first event or after its last.
+bool _outsideSong(_Frames f, double shown) {
+  final first = (f.demand(-1e9) as FrameIdle).until;
+  final d = f.demand(shown);
+  return d is FrameIdle && (d.until == null || d.until == first);
 }

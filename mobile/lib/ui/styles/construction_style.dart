@@ -4,18 +4,37 @@ import 'package:material_ui/material_ui.dart';
 
 import '../color_utils.dart';
 import 'effect_stage.dart';
+import 'mac_kit.dart' show FrameAnimating, FrameDemand, FrameIdle, MacShownFrame, lowerBound, macDemandDue;
 
 /// Construction: a twilight construction site where each lyric word is built from a cluster of
 /// rising towers. A 5x7 architectural window font lights facade windows in the exact shape of
 /// the letters as each word is sung. Blueprint lines, lattice cranes, scaffolding, dust and
 /// warning beacons give the scene depth without competing with the words.
-class ConstructionStage extends StatelessWidget {
+class ConstructionStage extends StatefulWidget {
   const ConstructionStage({super.key, required this.args});
 
   final EffectStageArgs args;
 
   @override
+  State<ConstructionStage> createState() => _ConstructionStageState();
+}
+
+/// The stage's picture and frame demand at song time t, for tests.
+@visibleForTesting
+({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugConstructionFrames(EffectStageArgs args) {
+  final scene = _sceneFor(args);
+  return (
+    paint: (canvas, size, t) => _ConstructionPainter(args.atTime(t), MacShownFrame()).paint(canvas, size),
+    demand: (t) => scene.demand(t, args.settings.reduceMotion),
+  );
+}
+
+class _ConstructionStageState extends State<ConstructionStage> {
+  final _shown = MacShownFrame();
+
+  @override
   Widget build(BuildContext context) {
+    final args = widget.args;
     if (args.line.words.isEmpty) {
       return Center(
         child: Text(
@@ -36,7 +55,7 @@ class ConstructionStage extends StatelessWidget {
         height: args.canvas.height,
         child: RepaintBoundary(
           child: CustomPaint(
-            painter: _ConstructionPainter(args),
+            painter: _ConstructionPainter(args, _shown),
             size: args.canvas,
           ),
         ),
@@ -62,14 +81,16 @@ _ConstructionScene _sceneFor(EffectStageArgs a) {
 }
 
 class _ConstructionPainter extends CustomPainter {
-  _ConstructionPainter(this.args) : _scene = _sceneFor(args);
+  _ConstructionPainter(this.args, this.shown) : _scene = _sceneFor(args);
 
   final EffectStageArgs args;
   final _ConstructionScene _scene;
+  final MacShownFrame shown;
 
   @override
   void paint(Canvas canvas, Size size) {
     final t = args.time;
+    shown.t = t;
     final unit = _scene.unit;
     final W = size.width;
     final H = size.height;
@@ -977,12 +998,18 @@ class _ConstructionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ConstructionPainter oldDelegate) {
-    return oldDelegate.args.time != args.time ||
+    if (!identical(oldDelegate._scene, _scene) ||
         oldDelegate.args.lineIndex != args.lineIndex ||
         oldDelegate.args.canvas != args.canvas ||
         oldDelegate.args.colors != args.colors ||
         oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion ||
-        oldDelegate.args.settings.textScale != args.settings.textScale;
+        oldDelegate.args.settings.textScale != args.settings.textScale) {
+      return true;
+    }
+    // The Mac's frame driver: sleep while ConstructionStyle.demand says nothing moves.
+    final last = shown.t;
+    final rm = args.settings.reduceMotion;
+    return last == null || macDemandDue((at) => _scene.demand(at, rm), rm, last, args.time);
   }
 }
 
@@ -1139,6 +1166,13 @@ class _ConstructionScene {
       );
     }
     lineStarts = lines.map((l) => l.enter).toList()..sort();
+    events = [
+      for (final l in lines) ...[
+        l.enter,
+        l.exit,
+        for (final w in l.words) ...[w.start - 0.1, w.end],
+      ],
+    ]..sort();
 
     // Protected lyric box: background site frames are kept outside it so they never cover words.
     var minX = double.infinity, maxX = -double.infinity;
@@ -1306,6 +1340,19 @@ class _ConstructionScene {
   late final Rect safeRect;
   final lines = <_LinePlan>[];
   late final List<double> lineStarts;
+
+  /// Every line's enter and exit and every word's start and end, sorted (for demand).
+  late final List<double> events;
+
+  /// ConstructionStyle.demand: 120 fps while towers rise, windows ignite or a line hands over;
+  /// 30 fps for crane and dust ambience; sleep between lines.
+  FrameDemand demand(double t, bool reduceMotion) {
+    final i = lowerBound(events, t - 1.05);
+    if (i < events.length && events[i] <= t + 0.55) return const FrameAnimating(120);
+    final visible = lines.any((l) => t >= l.enter && t < l.exit + exitTime);
+    if (visible && !reduceMotion) return const FrameAnimating(30);
+    return FrameIdle(i < events.length ? events[i] : null);
+  }
   final ambient = <_AmbientTower>[];
   final siteFrames = <_SiteFrame>[];
   final cranes = <_CraneSpec>[];

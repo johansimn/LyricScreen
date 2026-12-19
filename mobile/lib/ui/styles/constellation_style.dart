@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models.dart';
 import 'effect_stage.dart';
 import 'glyph_fx.dart';
+import 'mac_kit.dart';
+import 'phone_kit.dart';
 
 /// Constellation: every lyric line is traced across the sky as a constellation. Its stars show as
 /// faint points as the line approaches; each word ignites its star with a brief flare, its name
@@ -16,13 +18,21 @@ import 'glyph_fx.dart';
 ///
 /// Port of ConstellationStyle.swift (the words-on-stars version). Pure function of song time:
 /// layout happens once per song and canvas; flares, line draws and fades are closed-form in t.
-class ConstellationStage extends StatelessWidget {
+class ConstellationStage extends StatefulWidget {
   const ConstellationStage({super.key, required this.args});
 
   final EffectStageArgs args;
 
   @override
+  State<ConstellationStage> createState() => _ConstellationStageState();
+}
+
+class _ConstellationStageState extends State<ConstellationStage> {
+  final _shown = MacShownFrame();
+
+  @override
   Widget build(BuildContext context) {
+    final args = widget.args;
     final p = _constellationPrepared(args);
     return SizedBox(
       width: args.canvas.width,
@@ -30,11 +40,22 @@ class ConstellationStage extends StatelessWidget {
       child: RepaintBoundary(
         child: CustomPaint(
           size: args.canvas,
-          painter: _ConstellationPainter(p, args.time, args.settings.reduceMotion),
+          painter: _ConstellationPainter(p, args.time, args.settings.reduceMotion, _shown),
         ),
       ),
     );
   }
+}
+
+/// The stage's picture and frame demand at song time t, for tests.
+@visibleForTesting
+({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugConstellationFrames(EffectStageArgs args) {
+  final p = _constellationPrepared(args);
+  final rm = args.settings.reduceMotion;
+  return (
+    paint: (canvas, size, t) => _ConstellationPainter(p, t, rm, MacShownFrame()).paint(canvas, size),
+    demand: p.schedule.demand,
+  );
 }
 
 class _Word {
@@ -97,6 +118,7 @@ class _Prepared {
     required this.font,
     required this.unit,
     required this.starts,
+    required this.schedule,
     required this.rests,
     required this.immersive,
     required this.lowPower,
@@ -117,6 +139,9 @@ class _Prepared {
   final GlyphFont font;
   final double unit;
   final List<double> starts;
+
+  /// ConstellationStyle's demand(): its animation spans, flattened.
+  final PhoneSchedule schedule;
   final List<(double, double)> rests;
   final bool immersive, lowPower;
   final Size size;
@@ -315,16 +340,32 @@ _Prepared _prepare(EffectStageArgs args) {
     }
   }
 
-  // Quiet rests (intro, instrumental gaps) for the idle dots.
+  // Animation spans and quiet rests (intro, instrumental gaps), for demand() and the idle dots.
+  final spans = <(double, double, double)>[];
   final rests = <(double, double)>[];
   var previousEnd = 0.0;
   for (final f in figures) {
+    spans.add((f.start - _appearLead, f.start + 0.2, 60));
+    for (final st in f.stars) {
+      spans.add((st.word.start - _linkTime, st.word.start + _flare, lowPower || rm ? 60 : 120));
+      if (!rm) spans.add((st.word.start + _flare, st.word.start + 1.23, 60));
+    }
+    spans.add((f.end - 0.05, f.end + f.leave, 60));
     // The intro rest starts with the song (its dots fade in from there).
     final restFrom = previousEnd;
-    if (f.start - _appearLead - restFrom > 1.0) rests.add((restFrom, f.start - _appearLead));
+    if (f.start - _appearLead - restFrom > 1.0) {
+      rests.add((restFrom, f.start - _appearLead));
+      spans.add((restFrom, f.start - _appearLead, 30));
+    }
     previousEnd = f.end + f.leave;
   }
-  if (figures.isNotEmpty) rests.add((figures.last.end + figures.last.leave, double.infinity));
+  if (figures.isNotEmpty) {
+    final last = figures.last;
+    rests.add((last.end + last.leave, double.infinity));
+    spans.add((last.end + last.leave, math.max(last.end + last.leave + 1, duration + 2), 30));
+  }
+  spans.addAll([for (final m in meteors) (m.time, m.time + 1.18, 60)]);
+  if (!rm) spans.add((0, math.max(duration, 0.1), lowPower ? 24 : 30));
 
   final ice = fxRgb(0.64, 0.86, 1.0);
   final rose = fxMix(fxRgb(1.0, 0.58, 0.8), highlight, 0.22);
@@ -356,6 +397,7 @@ _Prepared _prepare(EffectStageArgs args) {
     font: font,
     unit: unit,
     starts: [for (final f in figures) f.start],
+    schedule: PhoneSchedule(spans),
     rests: rests,
     immersive: immersive,
     lowPower: lowPower,
@@ -529,11 +571,12 @@ TextPainter _label(String text, GlyphFont font, Color color, double shadowBlur) 
 // MARK: - Painter
 
 class _ConstellationPainter extends CustomPainter {
-  _ConstellationPainter(this.p, this.t, this.rm) : super(repaint: p.nebula);
+  _ConstellationPainter(this.p, this.t, this.rm, this.shown) : super(repaint: p.nebula);
 
   final _Prepared p;
   final double t;
   final bool rm;
+  final MacShownFrame shown;
 
   static final Color _ice = fxRgb(0.64, 0.86, 1.0);
   static final Color _white = fxRgb(0.91, 0.97, 1);
@@ -541,6 +584,7 @@ class _ConstellationPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    shown.t = t;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     final nebula = p.nebula.image;
@@ -888,5 +932,10 @@ class _ConstellationPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _ConstellationPainter old) => old.p != p || old.t != t || old.rm != rm;
+  bool shouldRepaint(covariant _ConstellationPainter old) {
+    if (old.p != p || old.rm != rm) return true;
+    // The Mac's frame driver: sleep while ConstellationStyle.demand says nothing moves.
+    final last = shown.t;
+    return last == null || macDemandDue(p.schedule.demand, rm, last, t);
+  }
 }

@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../color_utils.dart';
 import 'effect_stage.dart';
 import 'glyph_fx.dart';
+import 'mac_kit.dart' show FrameAnimating, FrameDemand, FrameIdle, MacShownFrame, macDemandDue;
 import 'style_paint_utils.dart';
 
 /// Cables: dozens of stacked industrial, braided, coaxial and fiber-optic cables blanket the
@@ -13,13 +14,32 @@ import 'style_paint_utils.dart';
 /// physically flex, bow and bunch above and below the word channels while dense foreground cables
 /// split open into glowing negative-space gaps forming the words themselves before snapping back
 /// over the rack.
-class CablesStage extends StatelessWidget {
+class CablesStage extends StatefulWidget {
   const CablesStage({super.key, required this.args});
 
   final EffectStageArgs args;
 
   @override
+  State<CablesStage> createState() => _CablesStageState();
+}
+
+/// The stage's picture and frame demand at song time t, for tests.
+@visibleForTesting
+({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand}) debugCablesFrames(EffectStageArgs args) {
+  final layout = _cablesLayoutFor(args);
+  return (
+    paint: (canvas, size, t) =>
+        _CablesPainter(args: args.atTime(t), layout: layout, shown: MacShownFrame()).paint(canvas, size),
+    demand: (t) => layout.demand(t, reduceMotion: args.settings.reduceMotion, lowPower: args.preview),
+  );
+}
+
+class _CablesStageState extends State<CablesStage> {
+  final _shown = MacShownFrame();
+
+  @override
   Widget build(BuildContext context) {
+    final args = widget.args;
     final layout = _cablesLayoutFor(args);
     return RepaintBoundary(
       child: SizedBox(
@@ -27,7 +47,7 @@ class CablesStage extends StatelessWidget {
         height: args.canvas.height,
         child: CustomPaint(
           size: args.canvas,
-          painter: _CablesPainter(args: args, layout: layout),
+          painter: _CablesPainter(args: args, layout: layout, shown: _shown),
         ),
       ),
     );
@@ -75,6 +95,8 @@ class _CablesLayout {
     required this.fontSize,
     required this.lineHeight,
     required this.fontFamily,
+    required this.firstEvent,
+    required this.lastEvent,
   });
 
   final List<WrappedLyricLine> lines;
@@ -87,6 +109,16 @@ class _CablesLayout {
   final double fontSize;
   final double lineHeight;
   final String? fontFamily;
+  final double firstEvent;
+  final double lastEvent;
+
+  /// CablesStyle.demand: asleep before the first line's lead-in and after the last one's tail.
+  FrameDemand demand(double t, {required bool reduceMotion, required bool lowPower}) {
+    if (lines.isEmpty) return const FrameIdle(null);
+    if (t < firstEvent) return FrameIdle(firstEvent);
+    if (t > lastEvent) return const FrameIdle(null);
+    return FrameAnimating(reduceMotion ? 30 : (lowPower ? 60 : 120));
+  }
 }
 
 final Map<String, _CablesLayout> _cablesLayoutCache = <String, _CablesLayout>{};
@@ -194,6 +226,8 @@ _CablesLayout _cablesLayoutFor(EffectStageArgs args) {
     fontSize: fs,
     lineHeight: lineHeight,
     fontFamily: family,
+    firstEvent: (wrapped.isEmpty ? 0.0 : wrapped.first.start) - _enterLead - 0.3,
+    lastEvent: (wrapped.isEmpty ? 0.0 : math.max(wrapped.last.end, wrapped.last.lastWordEnd)) + _exitTail + 0.4,
   );
   if (_cablesLayoutCache.length >= 4) {
     _cablesLayoutCache.remove(_cablesLayoutCache.keys.first);
@@ -302,13 +336,15 @@ class _GapAnchor {
 }
 
 class _CablesPainter extends CustomPainter {
-  const _CablesPainter({required this.args, required this.layout});
+  const _CablesPainter({required this.args, required this.layout, required this.shown});
 
   final EffectStageArgs args;
   final _CablesLayout layout;
+  final MacShownFrame shown;
 
   @override
   void paint(Canvas canvas, Size size) {
+    shown.t = args.time;
     final W = size.width;
     final H = size.height;
     if (W < 2 || H < 2) return;
@@ -815,9 +851,8 @@ class _CablesPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _CablesPainter oldDelegate) =>
-      oldDelegate.args.time != args.time ||
-      oldDelegate.args.lineIndex != args.lineIndex ||
+  bool shouldRepaint(covariant _CablesPainter oldDelegate) {
+    if (oldDelegate.args.lineIndex != args.lineIndex ||
       oldDelegate.args.colors != args.colors ||
       oldDelegate.args.albumBackground != args.albumBackground ||
       oldDelegate.args.canvas != args.canvas ||
@@ -825,5 +860,13 @@ class _CablesPainter extends CustomPainter {
       oldDelegate.args.settings.reduceMotion != args.settings.reduceMotion ||
       oldDelegate.args.settings.font != args.settings.font ||
       oldDelegate.args.settings.textScale != args.settings.textScale ||
-      oldDelegate.layout != layout;
+        oldDelegate.layout != layout) {
+      return true;
+    }
+    // The Mac's frame driver: sleep while CablesStyle.demand says nothing moves.
+    final last = shown.t;
+    final rm = args.settings.reduceMotion;
+    return last == null ||
+        macDemandDue((at) => layout.demand(at, reduceMotion: rm, lowPower: args.preview), rm, last, args.time);
+  }
 }
