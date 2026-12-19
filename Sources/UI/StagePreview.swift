@@ -46,6 +46,7 @@ extension StyleID {
         case .darts: return [c("#0B0A08"), c("#241A12"), c("#E04B3C")]
         case .slime: return [c("#06140D"), c("#123328"), c("#7CFF9B")]
         case .cereal: return [c("#2A1A10"), c("#F3E9D8"), c("#F2A33A")]
+        case .fireworks: return [c("#05060F"), c("#1B1440"), c("#FFC857")]
         case .stainedGlass: return [c("#0A0D1A"), c("#1C2448"), c("#FFB35C")]
         }
     }
