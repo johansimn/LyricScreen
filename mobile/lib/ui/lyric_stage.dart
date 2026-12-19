@@ -21,6 +21,7 @@ import 'styles/effect_stage.dart';
 import 'styles/mac_kit.dart';
 import 'styles/branches_style.dart';
 import 'styles/codestyle_style.dart';
+import 'styles/fireworks_style.dart';
 import 'styles/fisheye_style.dart';
 import 'styles/fx_kit.dart';
 import 'styles/neon_style.dart';
@@ -231,13 +232,15 @@ class LyricStage extends StatelessWidget {
       StyleID.slime => SlimeStage(args: effectArgs),
       StyleID.cereal => CerealStage(args: effectArgs),
       StyleID.stainedGlass => StainedGlassStage(args: effectArgs),
+      StyleID.fireworks => MacStyleStage<FireworksPrepared>(style: const FireworksStyle(), args: effectArgs),
     };
     final fullBleed = switch (style) {
       StyleID.web || StyleID.constellation || StyleID.aurora || StyleID.ink ||
       StyleID.matrix || StyleID.stardust || StyleID.orbit ||
       StyleID.construction || StyleID.cables || StyleID.hyperspace ||
       StyleID.flame || StyleID.origami || StyleID.mosaic ||
-      StyleID.djBooth || StyleID.darts || StyleID.slime || StyleID.cereal || StyleID.stainedGlass => true,
+      StyleID.djBooth || StyleID.darts || StyleID.slime || StyleID.cereal || StyleID.stainedGlass ||
+      StyleID.fireworks => true,
       _ => false,
     };
     if (fullBleed || body is MacStyleStage) return body;

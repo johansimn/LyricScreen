@@ -53,7 +53,8 @@ enum StyleID {
   darts('Darts', StyleFamily.showpieces, "A dart lands on the angled board for each word.", ['#0B0A08', '#241A12', '#E04B3C']),
   slime('Slime', StyleFamily.showpieces, "A pool of liquid at the center flows into the lyrics and draws them back in.", ['#06140D', '#123328', '#7CFF9B']),
   cereal('Cereal', StyleFamily.showpieces, "Letters rise through the milk, float as they’re sung and sink beneath the surface.", ['#2A1A10', '#F3E9D8', '#F2A33A']),
-  stainedGlass('Stained Glass', StyleFamily.showpieces, "Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters.", ['#0A0D1A', '#1C2448', '#FFB35C']);
+  stainedGlass('Stained Glass', StyleFamily.showpieces, "Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters.", ['#0A0D1A', '#1C2448', '#FFB35C']),
+  fireworks('Fireworks', StyleFamily.showpieces, "Comets climb over a harbour skyline and burst into each word; it burns like lancework as it's sung, then flares and burns out in embers.", ['#05060F', '#1B1440', '#FFC857']);
 
   const StyleID(this.title, this.family, this.blurb, this.backdropHex);
   final String title;
