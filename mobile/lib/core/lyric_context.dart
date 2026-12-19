@@ -69,6 +69,10 @@ class LyricContext {
     'Milo Grant',
     'Esme Quinn',
     'Tariq Bell',
+    'Johan Simon',
+    'Amrit Ilindra',
+    'Ethan Carrera',
+    'Habibi',
   ];
 
   /// LyricContext.hashPick: a 64-bit splitmix of the line index, song seed and salt, read as the

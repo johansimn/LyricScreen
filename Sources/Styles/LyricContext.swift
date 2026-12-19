@@ -35,7 +35,8 @@ enum LyricContext {
     private static let fallbackFriends = [
         "Maya Ortiz", "Jonah Reed", "Ines Park", "Theo Brandt", "Lena Vos", "Omar Haddad",
         "Priya Nair", "Sam Okafor", "Nora Lind", "Felix Moreau", "Ada Kim", "Luca Bianchi",
-        "Zoe Hart", "Kai Moreno", "Ruth Adler", "Milo Grant", "Esme Quinn", "Tariq Bell"
+        "Zoe Hart", "Kai Moreno", "Ruth Adler", "Milo Grant", "Esme Quinn", "Tariq Bell",
+        "Johan Simon", "Amrit Ilindra", "Ethan Carrera", "Habibi"
     ]
 
     private static func hashPick(_ index: Int, _ seed: UInt64, _ salt: UInt64) -> UInt64 {

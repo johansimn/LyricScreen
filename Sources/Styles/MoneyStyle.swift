@@ -53,7 +53,8 @@ struct MoneyStyle: LyricStyle {
                                             (0x7FE8C8, 0x41B8E2), (0xB6F08A, 0x3FCF8E), (0xE9F7A0, 0x9BDB4A)]
     static let names = ["Maya Ortiz", "Jonah Reed", "Ines Park", "Theo Brandt", "Lena Vos", "Omar Haddad",
                         "Priya Nair", "Sam Okafor", "Nora Lind", "Felix Moreau", "Ada Kim", "Luca Bianchi",
-                        "Zoe Hart", "Kai Moreno", "Ruth Adler", "Milo Grant", "Esme Quinn", "Tariq Bell"]
+                        "Zoe Hart", "Kai Moreno", "Ruth Adler", "Milo Grant", "Esme Quinn", "Tariq Bell",
+                        "Johan Simon", "Amrit Ilindra", "Ethan Carrera", "Habibi"]
 
     static let lead = 0.55             // a payment lands this long before its first word
     static let tickDelay = 0.42        // spinner time before the tick
