@@ -63,7 +63,8 @@ final class FullScreenController: NSObject, NSWindowDelegate {
 
     func toggle(style: StyleID? = nil) { isOpen ? close() : open(style: style) }
 
-    func open(style: StyleID? = nil) {
+    /// `target`: the display to open on; by default the one the pointer is on.
+    func open(style: StyleID? = nil, on target: NSScreen? = nil) {
         model.style = style ?? AppSettings.shared.style
         if let window {
             NSApp.activate()
@@ -73,15 +74,17 @@ final class FullScreenController: NSObject, NSWindowDelegate {
         }
         // The display the pointer is on, so it opens where you are looking.
         let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+        guard let screen = target ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
         openingScreenID = screen.displayUUID
 
         let hasCameraHousing = screen.auxiliaryTopLeftArea != nil || screen.auxiliaryTopRightArea != nil
+        // Capture mode records a plain borderless window that never takes focus or hides.
+        let capturing = CaptureMode.isOn
         let w: NSWindow
-        if hasCameraHousing {
+        if hasCameraHousing || capturing {
             w = EdgeToEdgeWindow(contentRect: screen.frame, styleMask: .borderless,
                                  backing: .buffered, defer: false, screen: screen)
-            w.hidesOnDeactivate = true
+            w.hidesOnDeactivate = !capturing
             w.collectionBehavior = [.fullScreenNone]
             updateControlInsets(for: screen)
         } else {
@@ -102,7 +105,9 @@ final class FullScreenController: NSObject, NSWindowDelegate {
         w.delegate = self
         w.setFrame(screen.frame, display: false)
 
-        let driver = FrameDriver(clock: NowPlaying.shared.clock, maximumRefresh: true)
+        // Capture mode never touches the players: its frames come from the recorder.
+        let driver = FrameDriver(clock: capturing ? LyricsClock() : NowPlaying.shared.clock, maximumRefresh: true)
+        driver.held = capturing
         let host = NSHostingView(rootView: FullScreenView(model: model, frame: driver.time, controller: self))
         host.sizingOptions = []
         let root = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
@@ -116,6 +121,10 @@ final class FullScreenController: NSObject, NSWindowDelegate {
         self.driver = driver
         lastCanvas = root.bounds.size
 
+        if capturing {
+            w.orderFrontRegardless()
+            return
+        }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         if hasCameraHousing {
@@ -287,7 +296,7 @@ struct FullScreenView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var hideDeadline = ContinuousClock.now
 
-    private var animation: Animation? { reduceMotion ? nil : InterfaceMotion.change }
+    private var animation: Animation? { reduceMotion || CaptureMode.isOn ? nil : InterfaceMotion.change }
     private var statusInk: Color { model.style == .typeset ? Color(white: 0.12) : .white }
     private var hasOverview: Bool {
         guard let style = model.scene?.id.style, style == model.style else { return false }
@@ -323,18 +332,20 @@ struct FullScreenView: View {
             .animation(animation, value: model.scene?.id)
             .animation(animation, value: model.content)
             .ignoresSafeArea()
-            controls
-                .padding(model.controlInsets)
-                .opacity(chrome ? 1 : 0)
-                .allowsHitTesting(chrome)
+            if !CaptureMode.isOn {
+                controls
+                    .padding(model.controlInsets)
+                    .opacity(chrome ? 1 : 0)
+                    .allowsHitTesting(chrome)
+            }
         }
         .preferredColorScheme(.dark)
         .contentShape(Rectangle())
         .onContinuousHover { phase in
-            if case .active = phase { poke() }
+            if case .active = phase, !CaptureMode.isOn { poke() }
         }
-        .onAppear { poke() }
-        .onChange(of: model.style) { poke() }
+        .onAppear { if !CaptureMode.isOn { poke() } }
+        .onChange(of: model.style) { if !CaptureMode.isOn { poke() } }
         .onDisappear { hideTask?.cancel(); hideTask = nil }
     }
 

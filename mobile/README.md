@@ -1,7 +1,7 @@
 # LyricScreen Mobile & Desktop
 
 LyricScreen for **Windows**, **iOS**, **Linux** and **Android**: it follows the song your music
-player reports and lights each word as it is sung, in all 40 LyricScreen styles, with LRCLIB timed
+player reports and lights each word as it is sung, in all 41 LyricScreen styles, with LRCLIB timed
 lyrics, album-cover colours, Full Screen Lyrics, frame-rate and resolution presets, a GitHub
 updater and a precise playback clock.
 
@@ -26,7 +26,7 @@ the player. "Follow what's playing" in Settings turns it off to use the demo and
 - **Word-by-word lyrics.** Each word lights as the song clock reaches it. Line-timed lyrics get
   local word timing from syllables, punctuation and local pace; plain lyrics distribute across the
   song so every effect still runs cleanly.
-- **All 40 styles** in the same order, families, titles, descriptions and signature backdrops as
+- **All 41 styles** in the same order, families, titles, descriptions and signature backdrops as
   the Mac version: Kinetic Type, Motion Scenes, Phone Screens, Visualizers and Showpieces, with a
   filterable gallery and live previews. The eleven Showpieces are Construction, Cables, Hyperspace,
   Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Cereal and Stained Glass; Constellation, Web,
@@ -76,7 +76,7 @@ closest installed face.
 ## Status
 
 - **Shared Dart code:** `flutter analyze` is clean and the full test suite passes (113 tests
-  including a chaos pass over all 40 styles plus the new Showpiece stages at preview and phone
+  including a chaos pass over all 41 styles plus the new Showpiece stages at preview and phone
   sizes and reduce motion).
 - **Android:** the v1.1.25 release APK is built from this tree and attached to the GitHub release.
   Run `flutter build apk --release` from this tree to build it again.
@@ -115,19 +115,19 @@ flutter build linux --release        # Linux (run on Linux with GTK 3 dev packag
 - `test/lrc_test.dart` — LRC, enhanced word tags, offsets and LRCLIB Lyricsfile parsing.
 - `test/lrclib_test.dart` — record matching, search, cache, retries and offline fallback.
 - `test/playback_clock_test.dart` — jitter, drift confirmation, slewing, seeks and frame guard.
-- `test/style_catalog_test.dart` — all 40 styles, five families, blurbs and backdrops.
+- `test/style_catalog_test.dart` — all 41 styles, five families, blurbs and backdrops.
 - `test/effects/` — dedicated widget tests for the effects: Construction, Cables, Hyperspace,
   Flame, Origami, Mosaic, DJ Booth, Darts, Slime, Cereal, Stained Glass, Constellation, Web,
   Departures, Stardust, Ink, Aurora and Orbit.
 - `test/widget_test.dart` — live stage, style gallery, settings, quality persistence, search flow,
-  error/retry, all 40 styles render, and settings persistence.
+  error/retry, all 41 styles render, and settings persistence.
 
 ## Structure
 
 ```
 lib/core/       models, LRC/LRCLIB parsing, word timing, playback clock, OKLab palettes, settings
 lib/state/      LyricController: demo player, search results, palette and clock
-lib/ui/         app shell, live stage, 40 style renderers, gallery, search, settings
+lib/ui/         app shell, live stage, 41 style renderers, gallery, search, settings
 test/           unit and widget tests
 android/ ios/ windows/ linux/   Flutter platform projects
 ```
