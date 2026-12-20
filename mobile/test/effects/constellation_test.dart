@@ -7,7 +7,7 @@ import 'package:lyricscreen_mobile/ui/styles/effect_stage.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('Constellation renders words on stars: approach, ignition, links, labels and exit frames', (tester) async {
+  testWidgets('Constellation renders its figures: approach, ignition, links, labels and exit frames', (tester) async {
     const lyrics = Lyrics(lines: [
       LyricLine(
         start: 0,
@@ -36,7 +36,7 @@ void main() {
     addTearDown(settings.dispose);
     final palette = AlbumColors.fallback().vibrant;
 
-    Future<void> frame(double time, int line, {bool reduced = false}) async {
+    Future<void> frame(double time, int line, {bool reduced = false, bool fullScreen = false}) async {
       settings.setReduceMotion(reduced);
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
@@ -54,6 +54,8 @@ void main() {
                   canvas: const Size(412, 760),
                   settings: settings,
                   preview: false,
+                  fullScreen: fullScreen,
+                  topInset: fullScreen ? 47 : 0,
                 ),
               ),
             ),
@@ -77,9 +79,13 @@ void main() {
     await frame(9.4, 1);
     await frame(1.5, 0, reduced: true);
     await frame(4.4, 1, reduced: true);
+    // Full Screen: the galaxy, meteors and the safe-area top.
+    for (final t in [0.25, 1.5, 3.2, 4.4, 5.6, 6.8]) {
+      await frame(t, t < 4 ? 0 : 1, fullScreen: true);
+    }
   });
 
-  test('Constellation puts every word on its own star, in order, inside the canvas', () {
+  test('Constellation traces each line as a real constellation, its newest word biggest', () {
     final words = [
       for (var i = 0; i < 14; i++) LyricWord(text: 'word$i ', start: 1.0 + i * 0.3, end: 1.25 + i * 0.3),
     ];
@@ -97,42 +103,91 @@ void main() {
     addTearDown(settings.dispose);
     final palette = AlbumColors.fallback().vibrant;
     const canvas = Size(412, 760);
-    final figures = debugConstellationFigures(EffectStageArgs(
-      lyrics: lyrics,
-      lineIndex: 0,
-      time: 0,
-      colors: palette.lyrics,
-      albumBackground: palette.background,
-      canvas: canvas,
-      settings: settings,
-      preview: false,
-    ));
+    List<FigureProbe> figuresWith({bool reduced = false}) {
+      settings.setReduceMotion(reduced);
+      return debugConstellationFigures(EffectStageArgs(
+        lyrics: lyrics,
+        lineIndex: 0,
+        time: 0,
+        colors: palette.lyrics,
+        albumBackground: palette.background,
+        canvas: canvas,
+        settings: settings,
+        preview: false,
+      ));
+    }
 
-    // A long line continues as further figures (at most ten stars each), with its own timestamps.
-    expect(figures.length, greaterThanOrEqualTo(3));
-    final allWords = [for (final f in figures) ...f.words];
-    expect(allWords, [for (var i = 0; i < 14; i++) 'word$i', 'Solo']);
+    final figures = figuresWith();
+    // ConstellationStyle.catalog: a line of up to 15 words is one figure with enough stars.
+    const names = [
+      'ARIES · THE RAM', 'CANCER · THE CRAB', 'LIBRA · THE SCALES', 'CASSIOPEIA · THE QUEEN', 'CYGNUS · THE SWAN',
+      'LYRA · THE LYRE', 'GEMINI · THE TWINS', 'PISCES · THE FISH', 'CAPRICORNUS · THE SEA GOAT', 'LEO · THE LION',
+      'VIRGO · THE MAIDEN', 'TAURUS · THE BULL', 'ORION · THE HUNTER', 'PEGASUS · THE WINGED HORSE',
+      'URSA MAJOR · THE GREAT BEAR', 'SAGITTARIUS · THE ARCHER', 'AQUARIUS · THE WATER BEARER', 'DRACO · THE DRAGON',
+      'SCORPIUS · THE SCORPION',
+    ];
+    expect(figures.length, 2);
+    expect([for (final f in figures) ...f.words], [for (var i = 0; i < 14; i++) 'word$i', 'Solo']);
+    expect(figures.first.caption, anyOf('DRACO · THE DRAGON', 'SCORPIUS · THE SCORPION'));
+    expect(figures.first.caption, isNot(figures.last.caption));
     for (var i = 0; i < figures.length; i++) {
       final f = figures[i];
-      expect(f.words.length, lessThanOrEqualTo(10));
+      expect(names, contains(f.caption));
       expect(f.stars.length, f.words.length);
+      expect(f.guideStars.length, greaterThanOrEqualTo(f.words.length));
+      // Every word ignites its own star of the figure's map, all inside the Mac's safe area.
+      expect(f.stars.toSet().length, f.stars.length);
       for (final s in f.stars) {
-        expect(s.dx, inInclusiveRange(0, canvas.width));
-        expect(s.dy, inInclusiveRange(0, canvas.height));
+        expect(f.guideStars, contains(s));
       }
-      // Stars read left to right, and alternate lanes from figure to figure.
-      for (var j = 1; j < f.stars.length; j++) {
-        expect(f.stars[j].dx, greaterThan(f.stars[j - 1].dx));
+      for (final g in f.guideStars) {
+        expect(g.dx, inInclusiveRange(canvas.width * 0.14 - 1e-9, canvas.width * 0.86 + 1e-9));
+        expect(g.dy, inInclusiveRange(canvas.height * 0.17 - 1e-9, canvas.height * 0.83 + 1e-9));
       }
-      if (i + 1 < figures.length) {
-        expect(f.end, lessThanOrEqualTo(figures[i + 1].start));
-        final mid = f.stars.map((s) => s.dy).reduce((a, b) => a + b) / f.stars.length;
-        final nextMid = figures[i + 1].stars.map((s) => s.dy).reduce((a, b) => a + b) / figures[i + 1].stars.length;
-        expect((mid < canvas.height / 2) != (nextMid < canvas.height / 2), isTrue);
+      for (final l in f.labels) {
+        expect(l.dx, inInclusiveRange(0, canvas.width));
+        expect(l.dy, inInclusiveRange(0, canvas.height));
       }
+      if (i + 1 < figures.length) expect(f.end, lessThanOrEqualTo(figures[i + 1].start));
     }
     expect(figures.first.start, 1.0);
     expect(figures.last.words, ['Solo']);
     expect(figures.last.start, 7.2);
+
+    // The word being sung is the big one (up to 1.46 times the type, less for a word too wide for
+    // that); the words before it have shrunk back.
+    final line = figures.first;
+    for (var k = 1; k < 14; k++) {
+      final scales = line.labelScales(1.0 + k * 0.3 + 0.15);
+      expect(scales[k], greaterThan(1.1), reason: 'word$k is sung');
+      for (var j = 0; j < k; j++) {
+        expect(scales[j], lessThan(0.8), reason: 'word$j while word$k is sung');
+        expect(scales[k], greaterThan(1.5 * scales[j]), reason: 'word$k against word$j');
+      }
+      for (var j = k + 1; j < 14; j++) {
+        expect(scales[j], 0, reason: 'word$j is not sung yet');
+      }
+    }
+    // Once the line is over every word is small.
+    for (final s in line.labelScales(line.end + 0.3)) {
+      expect(s, lessThanOrEqualTo(0.72 + 1e-9));
+    }
+    // The newest word springs up; with Reduce Motion it holds its size instead.
+    final sung = 1.0 + 3 * 0.3;
+    expect(line.labelScales(sung + 0.02)[3], lessThan(line.labelScales(sung + 0.2)[3]));
+    final still = figuresWith(reduced: true).first;
+    expect(still.labelScales(sung + 0.02)[3], closeTo(still.labelScales(sung + 0.2)[3], 1e-9));
   });
 }
+
+typedef FigureProbe = ({
+  String caption,
+  double start,
+  double end,
+  double leave,
+  List<String> words,
+  List<Offset> stars,
+  List<Offset> labels,
+  List<Offset> guideStars,
+  List<double> Function(double t) labelScales,
+});

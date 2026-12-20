@@ -5,19 +5,24 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/demo_content.dart';
 import '../../core/models.dart';
 import 'effect_stage.dart';
 import 'glyph_fx.dart';
 import 'mac_kit.dart';
 import 'phone_kit.dart';
 
-/// Constellation: every lyric line is traced across the sky as a constellation. Its stars show as
-/// faint points as the line approaches; each word ignites its star with a brief flare, its name
-/// appears beside it like a star-chart label, and a fine line links it to the previous star. When
-/// the line is over the figure dims and drifts away. A sparse, still starfield sits behind.
+/// Constellation: every lyric line is traced across the sky as a real constellation (Cancer,
+/// Orion, Ursa Major and the rest). As the line approaches its whole star map shows faintly, with
+/// its name ("CANCER · THE CRAB") at the foot of the sky. Each sung word ignites the next star along
+/// the figure's own edges with a nova, a fine line links it to the previous star, and the word
+/// appears beside it big and bright, shrinking back as the next star fires: the constellation grows
+/// word by word. When the line is over the figure dims and drifts away over the nebula, dust and
+/// (in Full Screen) galaxy sky.
 ///
-/// Port of ConstellationStyle.swift (the words-on-stars version). Pure function of song time:
-/// layout happens once per song and canvas; flares, line draws and fades are closed-form in t.
+/// Port of ConstellationStyle.swift (the real-constellation version). Pure function of song time:
+/// layout happens once per song and canvas; flares, line draws and fades are closed-form in t, and
+/// the painter repaints only when the Mac's demand() says something moves.
 class ConstellationStage extends StatefulWidget {
   const ConstellationStage({super.key, required this.args});
 
@@ -58,28 +63,209 @@ class _ConstellationStageState extends State<ConstellationStage> {
   );
 }
 
+/// The laid-out figures, for tests: the caption, timing, words, the stars they ignite, their label
+/// centres at rest, the whole star map, and each word's label scale at song time t (0 before it).
+@visibleForTesting
+List<
+        ({
+          String caption,
+          double start,
+          double end,
+          double leave,
+          List<String> words,
+          List<Offset> stars,
+          List<Offset> labels,
+          List<Offset> guideStars,
+          List<double> Function(double t) labelScales,
+        })>
+    debugConstellationFigures(EffectStageArgs args) {
+  final p = _constellationPrepared(args);
+  final rm = args.settings.reduceMotion;
+  return [
+    for (final f in p.figures)
+      (
+        caption: f.caption,
+        start: f.start,
+        end: f.end,
+        leave: f.leave,
+        words: [for (final s in f.stars) s.word.text],
+        stars: [for (final s in f.stars) s.p],
+        labels: [for (final s in f.stars) s.p + s.labelOffset],
+        guideStars: [for (final g in f.guideStars) g.p],
+        labelScales: (t) => [
+              for (var j = 0; j < f.stars.length; j++)
+                t < f.stars[j].word.start ? 0.0 : _labelPose(f, j, t, rm).scale,
+            ],
+      ),
+  ];
+}
+
 class _Word {
   const _Word(this.text, this.start, this.end);
   final String text;
   final double start, end;
 }
 
+/// `Constellation`: a real figure in normalized coordinates (y down), each star with its magnitude.
+class _Constellation {
+  const _Constellation(this.name, this.subtitle, this.hue, this.stars, this.edges);
+  final String name, subtitle;
+  final double hue;
+  final List<(double, double, double)> stars; // x, y, magnitude
+  final List<(int, int)> edges;
+}
+
+/// `ConstellationStyle.catalog`.
+const List<_Constellation> _catalog = [
+  _Constellation('ARIES', 'THE RAM', 0.58, [
+    (0.10, -0.04, 0.18), (-0.26, -0.28, 0.48), (-0.54, -0.44, 0.68),
+    (0.48, -0.36, 0.76), (0.88, 0.04, 0.80), (0.62, 0.42, 0.88),
+    (0.26, 0.24, 0.86),
+  ], [(0, 1), (1, 2), (1, 3), (3, 4), (4, 5), (5, 0), (0, 6)]),
+  _Constellation('CANCER', 'THE CRAB', 0.50, [
+    (-0.76, 0.36, 0.72), (0.14, 0.26, 0.52), (0.06, -0.14, 0.58),
+    (0.72, -0.52, 0.78), (-0.52, -0.56, 0.78), (0.86, 0.16, 0.88),
+    (-0.18, -0.82, 0.86), (0.44, 0.72, 0.84),
+  ], [(0, 1), (1, 2), (2, 4), (1, 5), (1, 3), (2, 6), (1, 7)]),
+  _Constellation('LIBRA', 'THE SCALES', 0.52, [
+    (-0.44, -0.72, 0.48), (-0.72, -0.24, 0.52), (0.64, 0.56, 0.62),
+    (0.14, 0.12, 0.68), (0.30, -0.16, 0.76), (0.44, 0.82, 0.78),
+    (-0.18, 0.64, 0.84), (0.86, 0.06, 0.84),
+  ], [(0, 1), (0, 4), (1, 3), (4, 3), (3, 2), (3, 5), (2, 5), (1, 6), (2, 7)]),
+  _Constellation('CASSIOPEIA', 'THE QUEEN', 0.78, [
+    (-0.78, -0.38, 0.48), (-0.36, 0.10, 0.24), (0.02, -0.38, 0.30),
+    (0.42, 0.18, 0.48), (0.82, -0.30, 0.54), (-0.10, 0.56, 0.82),
+    (0.52, 0.68, 0.82), (0.24, -0.08, 0.86),
+  ], [(0, 1), (1, 2), (2, 3), (3, 4), (1, 5), (3, 6), (2, 7)]),
+  _Constellation('CYGNUS', 'THE SWAN', 0.56, [
+    (-0.20, -0.86, 0.14), (0.02, 0.02, 0.38), (0.68, -0.10, 0.44),
+    (-0.62, -0.08, 0.54), (0.12, 0.88, 0.38), (-0.08, 0.52, 0.76),
+    (0.56, 0.24, 0.72), (0.50, 0.50, 0.82), (-0.34, 0.74, 0.80),
+  ], [(0, 1), (1, 4), (3, 1), (1, 2), (2, 6), (6, 7), (7, 4), (1, 5), (5, 8), (8, 4)]),
+  _Constellation('LYRA', 'THE LYRE', 0.62, [
+    (0.00, -0.78, 0.10), (-0.28, -0.28, 0.62), (-0.22, 0.02, 0.58),
+    (-0.05, 0.35, 0.62), (-0.35, 0.65, 0.52), (0.25, 0.55, 0.46),
+    (0.18, 0.18, 0.62), (0.22, -0.20, 0.58), (0.44, -0.44, 0.82),
+    (0.38, 0.74, 0.86),
+  ], [(0, 1), (1, 2), (2, 3), (2, 4), (4, 3), (3, 5), (5, 6), (6, 2), (1, 7), (7, 6), (7, 8), (5, 9)]),
+  _Constellation('GEMINI', 'THE TWINS', 0.54, [
+    (0.34, -0.86, 0.34), (0.04, -0.42, 0.24), (-0.16, 0.84, 0.44),
+    (-0.04, 0.22, 0.58), (0.38, 0.06, 0.64), (-0.44, 0.26, 0.68),
+    (-0.54, 0.56, 0.78), (0.60, 0.54, 0.78), (0.12, 0.56, 0.82),
+    (-0.64, -0.06, 0.82),
+  ], [(0, 1), (1, 3), (3, 2), (0, 4), (4, 3), (1, 5), (5, 6), (4, 7), (3, 8), (1, 9)]),
+  _Constellation('PISCES', 'THE FISH', 0.49, [
+    (0.05, 0.45, 0.42), (-0.66, -0.42, 0.44), (-0.78, -0.15, 0.62),
+    (-0.10, -0.68, 0.68), (-0.45, -0.72, 0.62), (0.28, 0.15, 0.68),
+    (0.60, 0.25, 0.72), (0.78, 0.55, 0.68), (0.55, 0.82, 0.78),
+    (0.15, 0.92, 0.68),
+  ], [(0, 1), (1, 2), (1, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (8, 9)]),
+  _Constellation('CAPRICORNUS', 'THE SEA GOAT', 0.56, [
+    (-0.72, -0.40, 0.52), (-0.54, -0.50, 0.64), (0.22, -0.32, 0.48),
+    (0.42, -0.18, 0.32), (-0.24, -0.04, 0.72), (-0.46, 0.10, 0.62),
+    (-0.04, 0.20, 0.52), (0.16, 0.42, 0.68), (0.46, 0.56, 0.72),
+    (-0.36, 0.52, 0.68), (0.30, 0.06, 0.84),
+  ], [(0, 1), (1, 4), (4, 5), (5, 6), (6, 8), (8, 2), (2, 3), (6, 7), (5, 9), (9, 7), (4, 10), (10, 6)]),
+  _Constellation('LEO', 'THE LION', 0.72, [
+    (-0.86, 0.48, 0.14), (-0.50, 0.22, 0.62), (-0.28, -0.04, 0.28),
+    (-0.04, -0.22, 0.62), (-0.18, -0.48, 0.68), (-0.42, -0.68, 0.54),
+    (0.22, -0.28, 0.44), (0.48, -0.12, 0.54), (0.92, -0.20, 0.24),
+    (0.66, 0.28, 0.82), (0.20, 0.50, 0.86),
+  ], [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (2, 6), (6, 7), (7, 8), (3, 6), (6, 9), (6, 10)]),
+  _Constellation('VIRGO', 'THE MAIDEN', 0.47, [
+    (0.34, 0.74, 0.14), (-0.04, 0.26, 0.34), (-0.10, 0.02, 0.66),
+    (-0.66, -0.40, 0.48), (-0.36, -0.24, 0.62), (0.44, 0.02, 0.68),
+    (0.84, -0.42, 0.54), (0.98, -0.68, 0.56), (-0.22, 0.32, 0.74),
+    (0.50, 0.46, 0.74), (0.06, 0.52, 0.82),
+  ], [(0, 1), (1, 2), (2, 4), (4, 3), (2, 8), (1, 9), (2, 5), (5, 6), (6, 7), (1, 10)]),
+  _Constellation('TAURUS', 'THE BULL', 0.70, [
+    (0.00, 0.08, 0.12), (0.40, -0.16, 0.58), (0.62, -0.30, 0.54),
+    (0.50, -0.50, 0.60), (-0.34, -0.22, 0.52), (-0.62, -0.36, 0.56),
+    (0.72, -0.92, 0.42), (-0.94, -0.82, 0.68), (0.24, 0.42, 0.86),
+    (-0.20, 0.54, 0.90), (0.48, 0.34, 0.88), (0.08, -0.52, 0.82),
+  ], [(0, 1), (1, 2), (2, 3), (0, 4), (4, 5), (3, 6), (5, 7), (0, 8), (0, 9), (1, 10), (4, 11)]),
+  _Constellation('ORION', 'THE HUNTER', 0.56, [
+    (-0.42, -0.62, 0.14), (0.42, -0.58, 0.34), (-0.18, 0.00, 0.44),
+    (0.00, 0.02, 0.34), (0.18, 0.04, 0.44), (-0.36, 0.68, 0.40),
+    (0.42, 0.72, 0.10), (0.02, -0.30, 0.58), (-0.30, 0.30, 0.52),
+    (0.02, -0.78, 0.66), (0.64, -0.20, 0.78), (-0.76, -0.06, 0.80),
+  ], [(0, 7), (7, 1), (0, 2), (1, 4), (2, 3), (3, 4), (2, 5), (4, 6), (5, 6), (3, 8), (2, 8), (1, 7), (7, 9), (0, 11), (1, 10)]),
+  _Constellation('PEGASUS', 'THE WINGED HORSE', 0.60, [
+    (-0.42, -0.34, 0.34), (0.24, -0.38, 0.28), (0.28, 0.22, 0.38),
+    (-0.38, 0.26, 0.40), (-0.78, -0.56, 0.46), (-0.92, -0.22, 0.62),
+    (-0.66, 0.58, 0.58), (0.56, -0.66, 0.44), (0.84, -0.44, 0.56),
+    (0.56, 0.48, 0.52), (0.88, 0.36, 0.66), (-0.10, -0.68, 0.70),
+  ], [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (4, 5), (3, 6), (1, 7), (7, 8), (2, 9), (9, 10), (0, 11)]),
+  _Constellation('URSA MAJOR', 'THE GREAT BEAR', 0.57, [
+    (-0.84, -0.42, 0.28), (-0.72, 0.10, 0.38), (-0.36, 0.20, 0.44),
+    (-0.22, -0.18, 0.54), (0.12, -0.25, 0.28), (0.42, -0.20, 0.34),
+    (0.80, -0.05, 0.34), (-0.96, 0.28, 0.74), (0.10, -0.62, 0.78),
+    (0.08, -0.12, 0.84), (0.66, 0.42, 0.86), (-0.50, 0.60, 0.84),
+    (0.36, -0.68, 0.72),
+  ], [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (1, 7), (4, 8), (5, 12), (6, 10), (1, 11), (2, 11), (4, 9)]),
+  _Constellation('SAGITTARIUS', 'THE ARCHER', 0.62, [
+    (-0.16, -0.46, 0.42), (-0.46, -0.10, 0.52), (-0.56, 0.34, 0.28),
+    (-0.10, 0.20, 0.42), (0.26, -0.18, 0.32), (0.42, -0.02, 0.58),
+    (0.18, -0.38, 0.56), (0.56, 0.30, 0.58), (0.12, 0.52, 0.62),
+    (0.56, -0.48, 0.52), (0.74, -0.20, 0.68), (0.68, -0.62, 0.62),
+    (0.90, -0.42, 0.80),
+  ], [(1, 2), (2, 3), (3, 1), (3, 8), (1, 0), (0, 6), (6, 4), (4, 5), (5, 7), (4, 7), (7, 8), (0, 1), (4, 9), (9, 11), (11, 10), (10, 12), (5, 10)]),
+  _Constellation('AQUARIUS', 'THE WATER BEARER', 0.51, [
+    (-0.76, -0.20, 0.38), (-0.36, -0.30, 0.42), (-0.60, 0.38, 0.72),
+    (-0.10, 0.68, 0.62), (-0.28, -0.56, 0.68), (-0.20, 0.02, 0.52),
+    (0.12, -0.32, 0.68), (0.30, -0.48, 0.72), (0.55, -0.38, 0.68),
+    (0.84, 0.04, 0.78), (0.56, 0.26, 0.72), (0.32, 0.52, 0.68),
+    (0.86, 0.46, 0.86),
+  ], [(0, 1), (1, 4), (1, 6), (6, 7), (7, 8), (8, 9), (1, 5), (5, 0), (5, 2), (2, 3), (5, 10), (9, 10), (10, 11), (3, 11), (9, 12)]),
+  _Constellation('DRACO', 'THE DRAGON', 0.59, [
+    (-0.84, 0.16, 0.34), (-0.72, -0.18, 0.38), (-0.56, -0.44, 0.42),
+    (-0.46, -0.14, 0.48), (-0.30, 0.22, 0.52), (-0.12, 0.46, 0.44),
+    (0.14, 0.34, 0.54), (0.34, 0.02, 0.40), (0.28, -0.34, 0.46),
+    (0.50, -0.54, 0.32), (0.76, -0.42, 0.48), (0.88, -0.68, 0.26),
+    (0.68, -0.78, 0.44), (-0.08, -0.02, 0.64),
+  ], [(0, 1), (1, 2), (2, 3), (3, 0), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (12, 9), (7, 13)]),
+  _Constellation('SCORPIUS', 'THE SCORPION', 0.86, [
+    (-0.04, 0.04, 0.12), (-0.26, -0.56, 0.42), (0.06, -0.46, 0.48),
+    (0.26, -0.22, 0.68), (-0.44, -0.70, 0.62), (0.06, -0.14, 0.74),
+    (0.24, 0.30, 0.58), (0.16, 0.56, 0.52), (0.06, 0.78, 0.58),
+    (0.36, 0.88, 0.52), (0.64, 0.82, 0.62), (0.84, 0.60, 0.42),
+    (0.86, 0.34, 0.62), (0.74, 0.04, 0.52), (0.60, -0.12, 0.28),
+    (0.52, -0.24, 0.58),
+  ], [(4, 1), (1, 2), (2, 3), (3, 0), (2, 5), (0, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (12, 13), (13, 14), (14, 15), (0, 5), (0, 3)]),
+];
+
+class _GuideStar {
+  const _GuideStar(this.p, this.size);
+  final Offset p;
+  final double size;
+}
+
 class _Star {
-  const _Star(this.word, this.p, this.labelAbove, this.labelScale, this.size);
+  const _Star(this.word, this.p, this.labelOffset, this.maxFitScale, this.size);
   final _Word word;
   final Offset p;
-  final bool labelAbove;
-  final double labelScale;
+
+  /// The label's centre relative to the star, at rest.
+  final Offset labelOffset;
+  final double maxFitScale;
   final double size;
 }
 
 class _Figure {
-  _Figure(this.start, this.end, this.leave, this.stars, this.drift);
-  final double start; // first word of the figure
+  _Figure(this.name, this.subtitle, this.start, this.end, this.leave, this.guideStars, this.guideEdges, this.stars,
+      this.drift, this.edgeDashes);
+  final String name, subtitle;
+  final double start; // line start
   double end;
   double leave;
+  final List<_GuideStar> guideStars;
+  final List<(int, int)> guideEdges;
   final List<_Star> stars;
   final Offset drift; // where it drifts while fading out
+
+  /// Each guide edge, dashed as the Mac strokes it ([1.8u, 5u]); the figure only moves as a whole.
+  final List<Path> edgeDashes;
+  late final String caption = '$name · $subtitle';
 }
 
 class _Speck {
@@ -116,6 +302,7 @@ class _Prepared {
     required this.meteors,
     required this.fontSize,
     required this.font,
+    required this.badgeFont,
     required this.unit,
     required this.starts,
     required this.schedule,
@@ -137,12 +324,17 @@ class _Prepared {
   final List<_Meteor> meteors;
   final double fontSize;
   final GlyphFont font;
+
+  /// The caption's `.system(size: max(9, fontSize * 0.34), weight: .semibold, design: .monospaced)`.
+  final MacFont badgeFont;
   final double unit;
   final List<double> starts;
 
   /// ConstellationStyle's demand(): its animation spans, flattened.
   final PhoneSchedule schedule;
   final List<(double, double)> rests;
+
+  /// The Mac's `env.surface == .fullScreen` (galaxy, meteors, more stars) and `env.lowPower` (tiles).
   final bool immersive, lowPower;
   final Size size;
   final Color text, highlight;
@@ -158,22 +350,28 @@ const double _linkTime = 0.25; // the line to the previous star draws in this lo
 const double _leave = 0.9; // a finished figure dims and drifts this long
 final double _flareFloor = math.exp(-5.5 * _flare);
 
-/// The laid-out figures, for tests: (start, end, leave, words, star centres, labels above).
-@visibleForTesting
-List<({double start, double end, double leave, List<String> words, List<Offset> stars, List<bool> above})>
-    debugConstellationFigures(EffectStageArgs args) {
-  final p = _constellationPrepared(args);
-  return [
-    for (final f in p.figures)
-      (
-        start: f.start,
-        end: f.end,
-        leave: f.leave,
-        words: [for (final s in f.stars) s.word.text],
-        stars: [for (final s in f.stars) s.p],
-        above: [for (final s in f.stars) s.labelAbove],
-      ),
-  ];
+/// Swift `clamped(_:_:)`: `min(max(x, lo), hi)` (never throws when lo > hi).
+double _clamped(double x, double lo, double hi) => math.min(math.max(x, lo), hi);
+
+/// A star's ignition flare: exp decay, shifted so it reaches exactly 0 when its demand span ends
+/// (no endless sub-pixel creep while the stage sleeps).
+double _flareAt(double age, bool rm) =>
+    rm ? 0.0 : math.max(0.0, (math.exp(-math.max(age, 0) * 5.5) - _flareFloor) / (1 - _flareFloor));
+
+/// A sung word's label at song time t: the newest word pops up biggest (a spring and the flare's
+/// bloom), then shrinks as the next star fires, earlier words of a long figure a little smaller.
+/// [hero] is how much it is still the newest word.
+({double scale, double hero}) _labelPose(_Figure f, int j, double t, bool rm) {
+  final s = f.stars[j];
+  final age = t - s.word.start;
+  final hasNext = j + 1 < f.stars.length;
+  final next = hasNext ? math.min(f.stars[j + 1].word.start, f.end) : f.end;
+  final pop = rm ? 1.0 : springFx(age + 0.08, response: 0.28, damping: 0.58);
+  final handoffOut = hasNext ? fxSmoothstep(next - 0.04, next + 0.22, t) : fxSmoothstep(f.end - 0.12, f.end + 0.25, t);
+  final hero = 1.0 - handoffOut;
+  final olderShrink = hasNext ? math.max(0.58, 0.72 - 0.03 * math.max(0, f.stars.length - 1 - j)) : 0.66;
+  final dynamicScale = hero * (1.46 * (0.72 + 0.28 * pop) + 0.06 * _flareAt(age, rm)) + handoffOut * olderShrink;
+  return (scale: s.maxFitScale * dynamicScale, hero: hero);
 }
 
 // MARK: - Prepare
@@ -184,7 +382,8 @@ _Prepared _constellationPrepared(EffectStageArgs a) {
   final c = a.colors;
   final key = '${identityHashCode(a.lyrics)}|${a.lyrics.lines.length}|${a.canvas.width.toStringAsFixed(1)}x'
       '${a.canvas.height.toStringAsFixed(1)}|${a.settings.textScale.toStringAsFixed(3)}|${a.settings.font.name}|'
-      '${a.preview}|${a.settings.reduceMotion}|${c.text.argb}|${c.highlight.argb}|${a.topInset.toStringAsFixed(1)}';
+      '${a.preview}|${a.fullScreen}|${a.duration}|${a.settings.reduceMotion}|${c.text.argb}|${c.highlight.argb}|'
+      '${a.topInset.toStringAsFixed(1)}';
   final hit = _cache[key];
   if (hit != null) return hit;
   final built = _prepare(a);
@@ -212,10 +411,11 @@ _Prepared _prepare(EffectStageArgs args) {
   final W = math.max(args.canvas.width, 1.0), H = math.max(args.canvas.height, 1.0);
   final top = math.min(math.max(0.0, args.topInset), H * 0.85);
   final height = math.max(1.0, H - top);
-  final immersive = !args.preview;
+  final immersive = args.fullScreen;
   final lowPower = args.preview;
   final rm = args.settings.reduceMotion;
-  final seed = fxSongSeed(args.lyrics);
+  // The demo song's ID is "style-preview" on the Mac, so its figures are the Mac's (as MacEnv.of).
+  final seed = identical(args.lyrics, StyleSample.lyrics) ? macStableHash('style-preview') : fxSongSeed(args.lyrics);
   final text = fxFromRgba(args.colors.text);
   final highlight = fxFromRgba(args.colors.highlight);
 
@@ -229,10 +429,12 @@ _Prepared _prepare(EffectStageArgs args) {
   final fontSize = math.min(height * 0.086, math.max(10.0, 38 * typeScale * sizeScale));
   final unit = math.max(baseSize / 38.7, 0.18);
   final font = GlyphFont(size: fontSize, family: args.settings.font.family, weight: FontWeight.w700);
+  final badgeFont = MacFont.system(math.max(9.0, fontSize * 0.34), weight: FontWeight.w600, mono: true).tracking(1.8);
 
   final lines = args.lyrics.lines;
-  final duration = args.lyrics.estimatedDuration ?? (lines.isEmpty ? 0.0 : lines.last.end);
+  final duration = args.duration ?? args.lyrics.estimatedDuration ?? (lines.isEmpty ? 0.0 : lines.last.end);
 
+  // Static noise and star geometry, built once per song and canvas.
   final sky = FxRandom(seed, 21);
   final speckCount = lowPower ? 24 : (immersive ? 104 : 55);
   final specks = [
@@ -282,43 +484,171 @@ _Prepared _prepare(EffectStageArgs args) {
   }
 
   final figures = <_Figure>[];
-  // A label gets its measured width, including room for its active scale. Dense lines continue as
-  // a second constellation using the original timestamps. One oversized word only scales itself
-  // down. Full-size type stays legible on either side of it.
-  final width = math.max(1.0, W * 0.89);
-  final gap = math.min(width * 0.14, fontSize * 0.88);
+  final safeLeft = W * 0.14;
+  final safeRight = W * 0.86;
+  final safeTop = top + height * 0.17;
+  final safeBottom = top + height * 0.83;
+  final safeSpanX = math.max(40.0, safeRight - safeLeft);
+  final safeSpanY = math.max(40.0, safeBottom - safeTop);
+
+  /// Pick a real constellation sized appropriately for `n` words, avoiding immediate repeats.
+  var lastConstellation = '';
+  _Constellation pickConstellation(int n, int figureIndex, FxRandom rng) {
+    final candidates = [for (final c in _catalog) if (c.stars.length >= n) c];
+    final List<_Constellation> pool;
+    if (candidates.isEmpty) {
+      pool = (_catalog.toList()..sort((a, b) => b.stars.length.compareTo(a.stars.length))).take(3).toList();
+    } else if (n <= 7) {
+      final compact = [for (final c in candidates) if (c.stars.length <= 10) c];
+      pool = compact.isEmpty ? candidates : compact;
+    } else if (n <= 11) {
+      final mid = [for (final c in candidates) if (c.stars.length <= 13) c];
+      pool = mid.isEmpty ? candidates : mid;
+    } else {
+      pool = candidates;
+    }
+    final nonRepeat = [for (final c in pool) if (c.name != lastConstellation) c];
+    final source = nonRepeat.isEmpty ? pool : nonRepeat;
+    final picked = source[(figureIndex + (rng.unit() * source.length).floor()) % source.length];
+    lastConstellation = picked.name;
+    return picked;
+  }
+
+  double hypot(double x, double y) => math.sqrt(x * x + y * y);
+
+  /// Connected traversal along real constellation edges, starting near the upper-left / brightest anchor.
+  List<int> traverseStars(_Constellation c, int count) {
+    final total = c.stars.length;
+    if (total == 0) return const [];
+    final adj = List.generate(total, (_) => <int>[]);
+    for (final (a, b) in c.edges) {
+      if (a < total && b < total) {
+        adj[a].add(b);
+        adj[b].add(a);
+      }
+    }
+    double anchor(int i) => c.stars[i].$1 + c.stars[i].$2 * 0.55;
+    var startIdx = 0;
+    for (var i = 1; i < total; i++) {
+      if (anchor(i) < anchor(startIdx)) startIdx = i;
+    }
+    final visited = <int>{startIdx};
+    final order = [startIdx];
+    var current = startIdx;
+    double distance(int i) => hypot(c.stars[i].$1 - c.stars[current].$1, c.stars[i].$2 - c.stars[current].$2);
+    while (order.length < math.min(count, total)) {
+      final neighbors = [for (final n in adj[current]) if (!visited.contains(n)) n];
+      final pool = neighbors.isNotEmpty ? neighbors : [for (var i = 0; i < total; i++) if (!visited.contains(i)) i];
+      if (pool.isEmpty) break;
+      // The first nearest one, as Swift's `min(by:)`.
+      var chosen = pool.first;
+      for (final n in pool.skip(1)) {
+        if (distance(n) < distance(chosen)) chosen = n;
+      }
+      visited.add(chosen);
+      order.add(chosen);
+      current = chosen;
+    }
+    return order;
+  }
+
   for (final line in lines) {
     final words = _lineWords(line);
-    final widths = [for (final w in words) math.max(1.0, measureGlyphWord(w.text, font).width * 1.18)];
+    if (words.isEmpty) continue;
     var first = 0;
     while (first < words.length) {
       final fi = figures.length;
       final rng = FxRandom(seed, 100 + fi);
-      var limit = first;
-      var used = 0.0;
-      while (limit < words.length) {
-        final slot = math.min(width, widths[limit]) + (limit == first ? 0 : gap);
-        if (limit > first && (used + slot > width || limit - first >= 10)) break;
-        used += slot;
-        limit += 1;
+      final chunkMax = math.min(15, words.length - first);
+      final c = pickConstellation(chunkMax, fi, rng);
+      final count = math.min(chunkMax, c.stars.length);
+      final limit = first + count;
+
+      // Project normalized constellation coords cleanly into the stage with a gentle per-figure shift and tilt.
+      final xs = [for (final st in c.stars) st.$1], ys = [for (final st in c.stars) st.$2];
+      final minSX = xs.reduce(math.min), maxSX = xs.reduce(math.max);
+      final minSY = ys.reduce(math.min), maxSY = ys.reduce(math.max);
+      final spanSX = math.max(0.35, maxSX - minSX);
+      final spanSY = math.max(0.35, maxSY - minSY);
+      final rot = rng.range(-0.10, 0.10);
+      final cosR = math.cos(rot), sinR = math.sin(rot);
+      final shiftX = rng.range(-0.04, 0.04) * W;
+      final shiftY = (fi.isEven ? -0.025 : 0.025) * height;
+
+      final guideStars = <_GuideStar>[];
+      for (final (sx, sy, mag) in c.stars) {
+        final nx = ((sx - minSX) / spanSX) - 0.5;
+        final ny = ((sy - minSY) / spanSY) - 0.5;
+        final rx = nx * cosR - ny * sinR;
+        final ry = nx * sinR + ny * cosR;
+        final pt = Offset(
+          _clamped(W * 0.5 + shiftX + rx * safeSpanX, safeLeft, safeRight),
+          _clamped(top + height * 0.50 + shiftY + ry * safeSpanY, safeTop, safeBottom),
+        );
+        guideStars.add(_GuideStar(pt, math.max(0.75, 1.35 - mag * 0.55)));
       }
-      final count = limit - first;
-      final space = math.max(0.0, width - used) / count;
-      final middle = top + height * (fi.isEven ? 0.306 : 0.694);
-      final swing = math.max(0.0, math.min(height * 0.14, 0.181 * height - fontSize * 1.68));
-      var x = (W - width) / 2;
+
+      var sumX = 0.0, sumY = 0.0;
+      for (final g in guideStars) {
+        sumX += g.p.dx;
+        sumY += g.p.dy;
+      }
+      final cen = Offset(sumX / math.max(1, guideStars.length), sumY / math.max(1, guideStars.length));
+      final walk = traverseStars(c, count);
+
+      final placedRects = <Rect>[];
       final stars = <_Star>[];
-      var sign = rng.unit() < 0.5 ? -1.0 : 1.0;
-      for (var i = first; i < limit; i++) {
-        final w = math.min(width, widths[i]);
-        final jitter = count == 1 ? 0.0 : rng.range(-0.23, 0.23) * space;
-        final mx = x + (w + space) * 0.5 + jitter;
-        final my = middle + sign * swing * rng.range(0.38, 1);
-        stars.add(_Star(words[i], Offset(mx, my), sign < 0, w / widths[i], rng.range(0.88, 1.16)));
-        x += w + space + gap;
-        final repeats = stars.length >= 2 && stars[stars.length - 2].labelAbove == (sign < 0);
-        if (i == first || repeats || rng.unit() < 0.73) sign = -sign;
+      for (var idx = 0; idx < count; idx++) {
+        final gs = guideStars[walk[idx % walk.length]];
+        final word = words[first + idx];
+        final measuredW = math.max(1.0, measureGlyphWord(word.text, font).width);
+        const heroScaleMax = 1.48;
+        final maxAllowedW = W * 0.42;
+        final fitScale = math.min(1.0, maxAllowedW / math.max(1.0, measuredW * heroScaleMax));
+
+        // Evaluate candidate offsets around the star to avoid edges and previously placed words.
+        final dyMag = fontSize * 0.96;
+        final candidates = [
+          Offset(0, -dyMag),
+          Offset(0, dyMag),
+          Offset(measuredW * 0.34, -dyMag * 0.78),
+          Offset(-measuredW * 0.34, -dyMag * 0.78),
+          Offset(measuredW * 0.34, dyMag * 0.78),
+          Offset(-measuredW * 0.34, dyMag * 0.78),
+        ];
+        var bestOffset = gs.p.dy < cen.dy ? candidates[0] : candidates[1];
+        var bestPenalty = double.infinity;
+        final estW = measuredW * 0.85 * fitScale;
+        final estH = fontSize * 0.95 * fitScale;
+        for (final off in candidates) {
+          final lx = gs.p.dx + off.dx;
+          final ly = gs.p.dy + off.dy;
+          final rect = Rect.fromLTWH(lx - estW * 0.5, ly - estH * 0.5, estW, estH);
+          var penalty = 0.0;
+          if (rect.left < W * 0.04) penalty += (W * 0.04 - rect.left) * 8;
+          if (rect.right > W * 0.96) penalty += (rect.right - W * 0.96) * 8;
+          if (rect.top < top + 12) penalty += (top + 12 - rect.top) * 8;
+          if (rect.bottom > H - 12) penalty += (rect.bottom - (H - 12)) * 8;
+          // `rect.insetBy(dx: -8, dy: -6)`.
+          final grown = Rect.fromLTRB(rect.left - 8, rect.top - 6, rect.right + 8, rect.bottom + 6);
+          for (final pr in placedRects) {
+            if (!pr.overlaps(grown)) continue;
+            final inter = pr.intersect(grown);
+            penalty += inter.width * inter.height * 0.25;
+          }
+          final awayScore = (lx - gs.p.dx) * (gs.p.dx - cen.dx) + (ly - gs.p.dy) * (gs.p.dy - cen.dy);
+          if (awayScore > 0) penalty -= 18;
+          if (penalty < bestPenalty) {
+            bestPenalty = penalty;
+            bestOffset = off;
+          }
+        }
+        final lx = _clamped(gs.p.dx + bestOffset.dx, W * 0.08 + estW * 0.45, W * 0.92 - estW * 0.45);
+        final ly = _clamped(gs.p.dy + bestOffset.dy, top + estH * 0.7, H - estH * 0.7);
+        placedRects.add(Rect.fromLTWH(lx - estW * 0.5, ly - estH * 0.5, estW, estH));
+        stars.add(_Star(word, gs.p, Offset(lx - gs.p.dx, ly - gs.p.dy), fitScale, gs.size));
       }
+
       final last = words[limit - 1];
       var end = limit < words.length ? words[limit].start : math.max(line.end, last.end);
       if (limit == words.length && line.end > duration && last.end < duration) {
@@ -326,7 +656,19 @@ _Prepared _prepare(EffectStageArgs args) {
       }
       final shift = fi.isEven ? -1.0 : 1.0;
       final drift = Offset(rng.range(-0.02, 0.02) * W, shift * height * 0.045);
-      figures.add(_Figure(words[first].start, end, _leave, stars, drift));
+      final edgeDashes = [
+        for (final (a, b) in c.edges)
+          if (a < guideStars.length && b < guideStars.length)
+            _dashed(
+              Path()
+                ..moveTo(guideStars[a].p.dx, guideStars[a].p.dy)
+                ..lineTo(guideStars[b].p.dx, guideStars[b].p.dy),
+              1.8 * unit,
+              5.0 * unit,
+            ),
+      ];
+      figures.add(_Figure(c.name, c.subtitle, words[first].start, end, _leave, guideStars, c.edges, stars, drift,
+          edgeDashes));
       first = limit;
     }
   }
@@ -395,6 +737,7 @@ _Prepared _prepare(EffectStageArgs args) {
     meteors: meteors,
     fontSize: fontSize,
     font: font,
+    badgeFont: badgeFont,
     unit: unit,
     starts: [for (final f in figures) f.start],
     schedule: PhoneSchedule(spans),
@@ -410,7 +753,7 @@ _Prepared _prepare(EffectStageArgs args) {
 
 ui.Image? _rasterizePlate(Size size, void Function(Canvas) draw) {
   if (size.width <= 1 || size.height <= 1) return null;
-  final scale = math.min(2.0, 2048.0 / math.max(size.width, size.height));
+  final scale = math.min(2.0, 3072.0 / math.max(size.width, size.height));
   final pxW = math.max(1, (size.width * scale).round());
   final pxH = math.max(1, (size.height * scale).round());
   final recorder = ui.PictureRecorder();
@@ -557,7 +900,7 @@ TextPainter _label(String text, GlyphFont font, Color color, double shadowBlur) 
       text: text,
       style: font.style(color: color).copyWith(shadows: [
         // SwiftUI's shadow filter follows the drawn text's own opacity.
-        Shadow(color: Colors.black.withValues(alpha: 0.86 * color.a), offset: const Offset(0, 1.5), blurRadius: shadowBlur),
+        Shadow(color: Colors.black.withValues(alpha: 0.90 * color.a), offset: const Offset(0, 1.5), blurRadius: shadowBlur),
       ]),
     ),
     textDirection: TextDirection.ltr,
@@ -567,6 +910,7 @@ TextPainter _label(String text, GlyphFont font, Color color, double shadowBlur) 
   _labelCache[key] = painter;
   return painter;
 }
+
 
 // MARK: - Painter
 
@@ -689,27 +1033,37 @@ class _ConstellationPainter extends CustomPainter {
     final ambient = fxMix(icy, p.highlight, 0.45);
     final accent = fxMix(p.highlight, icy, 0.40);
 
-    // Reveal the whole figure as a faint chart before its brighter links are drawn.
-    if (f.stars.length > 1) {
-      final outline = Path()..addPolygon([for (final s in f.stars) at(s)], false);
-      canvas.drawPath(
-        _dashed(outline, 1.0 * u, 7.2 * u),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(0.68, 0.85 * u)
-          ..strokeCap = StrokeCap.round
-          ..color = _a(ambient, 0.22 * appear * fade),
-      );
+    // Reveal the real constellation skeleton as a subtle star map across all its edges and stars.
+    final edgePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.75, 1.0 * u)
+      ..strokeCap = StrokeCap.round
+      ..color = _a(ambient, 0.30 * appear * fade);
+    canvas.save();
+    canvas.translate(shiftBy.dx, shiftBy.dy);
+    for (final edge in f.edgeDashes) {
+      canvas.drawPath(edge, edgePaint);
+    }
+    canvas.restore();
+    final guidePaint = Paint()..color = _a(icy, 0.42 * appear * fade);
+    for (final gs in f.guideStars) {
+      canvas.drawCircle(gs.p + shiftBy, math.max(1.3, 1.75 * gs.size * math.max(u, 0.55)), guidePaint);
+    }
+
+    // Subtle astronomical chart header for the active real constellation.
+    if (appear > 0.05) {
+      MacText.draw(canvas, f.caption, p.badgeFont, _a(icy, 0.34 * appear * fade),
+          Offset(size.width * 0.5, size.height - math.max(18, p.fontSize * 0.65)));
     }
 
     // A solo word still has a little star trail leading to its endpoint.
     if (f.stars.length == 1) {
       final star = f.stars.first;
       final c = at(star);
-      final dx = size.width * 0.117;
-      final dy = size.height * (star.labelAbove ? 0.05 : -0.05);
-      final a = Offset(c.dx - dx * 1.85, c.dy - dy * 0.32);
-      final b = Offset(c.dx - dx, c.dy + dy);
+      final trailDx = size.width * 0.117;
+      final trailDy = size.height * (star.labelOffset.dy < 0 ? 0.05 : -0.05);
+      final a = Offset(c.dx - trailDx * 1.85, c.dy - trailDy * 0.32);
+      final b = Offset(c.dx - trailDx, c.dy + trailDy);
       final flight = rm ? 1.0 : fxSmoothstep(f.start - 0.35, f.start, t);
       final trail = Path()
         ..moveTo(a.dx, a.dy);
@@ -782,13 +1136,12 @@ class _ConstellationPainter extends CustomPainter {
         canvas.drawCircle(c, faintR, Paint()..color = _a(p.text, 0.28 * appear * fade * (1 - ign)));
         if (ign <= 0) continue;
       }
-      // The sung star is "current" until the next word (or the figure's end): eased both ways, so
+      // The sung star is "current" until the next word (or the line's end): eased both ways, so
       // tint, glow and label hand over smoothly instead of switching in one frame.
       final next = j + 1 < f.stars.length ? math.min(f.stars[j + 1].word.start, f.end) : f.end;
       final cur = fxSmoothstep(-0.04, 0.06, age) * (1 - fxSmoothstep(next - 0.04, next + 0.08, t));
       final tint = fxMix(fxMix(p.text, icy, 0.17), p.highlight, cur);
-      // exp decay, shifted so it reaches exactly 0 when the flare ends.
-      final flare = rm ? 0.0 : math.max(0.0, (math.exp(-math.max(age, 0) * 5.5) - _flareFloor) / (1 - _flareFloor));
+      final flare = _flareAt(age, rm);
       final r = (3.2 + 4.5 * flare) * s.size * math.max(u, 0.5);
       if (!rm && !p.lowPower && age > 0 && age < 1.23) {
         _nova(canvas, c, tint, ambient, age, math.max(u, 0.5), j, fade);
@@ -824,7 +1177,7 @@ class _ConstellationPainter extends CustomPainter {
       // Core.
       final core = faintR * 2 + (r - faintR * 2) * ign;
       canvas.drawCircle(c, core * 0.5, Paint()..color = _a(fxMix(fxRgb(1, 1, 1), tint, 0.35), fade * ign));
-      // Twinkle spikes while igniting (fading out smoothly instead of cutting off).
+      // Twinkle spikes while igniting (fading out smoothly instead of cutting off at 5 %).
       final spikeA = 0.8 * flare * fade * ign * fxSmoothstep(0.05, 0.12, flare);
       if (spikeA > 0.003) {
         final len = r * (2.2 + 3 * flare);
@@ -850,16 +1203,18 @@ class _ConstellationPainter extends CustomPainter {
             ..color = _a(tint, 0.42 * spikeA * (1 - spread)));
         }
       }
-      // The word is already readable at its timestamp. A brief bloom settles while the next link
-      // travels to the following word.
+      // The newest word pops up biggest with a hero bloom, then shrinks smaller as the next star
+      // fires across the constellation.
       if (age < 0) continue;
-      final alpha = (0.72 + 0.28 * fxSmoothstep(0, 0.065, age)) * fade;
-      final hot = 1 - fxSmoothstep(next, next + 0.17, t);
-      final scale = s.labelScale * (rm ? 1 : 1 + 0.11 * hot + 0.04 * flare);
-      final offset = p.fontSize * 0.95 * (s.labelAbove ? -1.0 : 1.0);
-      labels.add((s.word.text, _a(tint, (0.87 + 0.13 * hot) * alpha), Offset(c.dx, c.dy + offset), scale));
+      final pose = _labelPose(f, j, t, rm);
+      final alpha = (0.64 + 0.36 * pose.hero) * fxSmoothstep(-0.02, 0.065, age) * fade;
+      final labelTint = fxMix(tint, fxRgb(1, 1, 1), 0.35 * pose.hero);
+      final anchor = c + s.labelOffset * (0.85 + 0.22 * pose.hero);
+      labels.add((s.word.text, _a(labelTint, alpha), anchor, pose.scale));
     }
-    final blur = math.max(1.5, p.fontSize * 0.085);
+    // Paint shrunken earlier words first so the big newest word always renders cleanly on top.
+    labels.sort((a, b) => a.$4.compareTo(b.$4));
+    final blur = math.max(2.0, p.fontSize * 0.095);
     for (final (text, color, point, scale) in labels) {
       if (color.a <= 0.002) continue;
       final painter = _label(text, p.font, color, blur);

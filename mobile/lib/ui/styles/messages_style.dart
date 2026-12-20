@@ -360,7 +360,7 @@ class MessagesStyle extends MacStyle<MessagesPrepared> {
         if (sym != null) {
           final g = tx.size * 1.1;
           final dx = switch (tx.align) { _Align.leading => g / 2, _Align.center => 0.0, _Align.trailing => -g / 2 };
-          PhoneKit.icon(canvas, sym, g, tx.color.color, Offset(tx.x + dx, tx.y));
+          PhoneKit.icon(canvas, sym, g, tx.color.color, Offset(tx.x + dx, tx.y), pointSize: tx.size, weight: tx.weight.value);
         } else {
           MacText.draw(canvas, tx.text, PhoneKit.font(tx.size, tx.weight), tx.color.color, Offset(tx.x, tx.y), anchor: anchor);
         }
@@ -380,7 +380,8 @@ class MessagesStyle extends MacStyle<MessagesPrepared> {
       textTop += card.artH;
       final capY = rect.bottom - p.padV - 8 * s;
       final capFont = PhoneKit.font(13.5 * s, FontWeight.w500);
-      PhoneKit.icon(canvas, card.captionSymbol, 13 * s * 1.1, textColor.withValues(alpha: textColor.a * 0.82), Offset(rect.left + p.padH + 13 * s * 0.55, capY));
+      PhoneKit.icon(canvas, card.captionSymbol, 13 * s * 1.1, textColor.withValues(alpha: textColor.a * 0.82), Offset(rect.left + p.padH + 13 * s * 0.55, capY),
+          pointSize: 13 * s);
       MacText.draw(canvas, card.caption, capFont, textColor.withValues(alpha: textColor.a * 0.72), Offset(rect.left + p.padH + 17 * s, capY), anchor: MacAnchor.leading);
     }
     _drawWords(canvas, b.para, Offset(rect.left + p.padH, textTop), t, motion, textColor);

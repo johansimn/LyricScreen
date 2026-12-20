@@ -12,6 +12,7 @@ import '../core/demo_content.dart';
 import '../core/lrclib.dart';
 import '../core/now_playing.dart';
 import '../core/settings.dart';
+import '../core/spotify_source.dart';
 import '../core/updater.dart';
 import '../core/style_catalog.dart';
 import '../core/window_control.dart';
@@ -147,6 +148,7 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
             animation: Listenable.merge([settings, widget.controller]),
             builder: (context, _) => LayoutBuilder(builder: (context, box) {
               final compact = box.maxWidth < 760;
+              final inset = MediaQuery.paddingOf(context);
               final stageHeight = compact
                   ? (box.maxHeight * 0.58).clamp(340.0, 640.0).roundToDouble()
                   : (box.maxHeight * 0.62).clamp(500.0, double.infinity).roundToDouble();
@@ -161,7 +163,8 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
                         child: SizedBox(height: stageHeight, child: _stage(colors, album, compact)),
                       ),
                       SliverPadding(
-                        padding: EdgeInsets.fromLTRB(compact ? 16 : 28, 26, compact ? 16 : 28, 32),
+                        padding: EdgeInsets.fromLTRB((compact ? 16 : 28) + inset.left, 26,
+                            (compact ? 16 : 28) + inset.right, 32 + inset.bottom),
                         sliver: _grid(colors, album, compact ? 2 : (box.maxWidth > 1700 ? 5 : 4)),
                       ),
                     ],
@@ -182,6 +185,9 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
   Widget _stage(LyricColors colors, AlbumBackground? album, bool compact) {
     final settings = widget.settings;
     final style = _browsing;
+    // The iPhone's clock, Dynamic Island and home indicator: controls stay clear of them (taps
+    // under the status bar never reach the app); the backdrop still runs edge to edge.
+    final inset = MediaQuery.paddingOf(context);
     return ClipRect(
       child: Stack(
         fit: StackFit.expand,
@@ -195,7 +201,7 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
             ),
           ),
           Padding(
-            padding: EdgeInsets.only(top: 58, bottom: compact ? 150 : 104),
+            padding: EdgeInsets.only(top: 58 + inset.top, bottom: compact ? 150 : 104),
             child: AnimatedSwitcher(
               duration: settings.reduceMotion ? Duration.zero : _motion,
               switchInCurve: _motionCurve,
@@ -230,19 +236,22 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
                 }),
               ),
             ),
-          Align(alignment: Alignment.topCenter, child: _topBar(compact)),
+          Align(
+            alignment: Alignment.topCenter,
+            child: Padding(padding: EdgeInsets.only(top: inset.top, left: inset.left, right: inset.right), child: _topBar(compact)),
+          ),
           Align(
             alignment: Alignment.centerLeft,
-            child: Padding(padding: const EdgeInsets.only(left: 10), child: _Chevron(left: true, onTap: () => _step(-1))),
+            child: Padding(padding: EdgeInsets.only(left: 10 + inset.left), child: _Chevron(left: true, onTap: () => _step(-1))),
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: Padding(padding: const EdgeInsets.only(right: 10), child: _Chevron(left: false, onTap: () => _step(1))),
+            child: Padding(padding: EdgeInsets.only(right: 10 + inset.right), child: _Chevron(left: false, onTap: () => _step(1))),
           ),
           Align(
             alignment: Alignment.bottomCenter,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(compact ? 20 : 32, 0, compact ? 20 : 32, 24),
+              padding: EdgeInsets.fromLTRB((compact ? 20 : 32) + inset.left, 0, (compact ? 20 : 32) + inset.right, 24),
               child: compact
                   ? Column(
                       mainAxisSize: MainAxisSize.min,
@@ -266,9 +275,9 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
                     builder: (context, box) => Align(
                       alignment: Alignment.topCenter,
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 62),
+                        padding: EdgeInsets.only(top: 62 + inset.top, left: inset.left, right: inset.right),
                         child: ConstrainedBox(
-                          constraints: BoxConstraints(maxHeight: box.maxHeight - 74),
+                          constraints: BoxConstraints(maxHeight: box.maxHeight - 74 - inset.top),
                           child: _panelView(_panel!),
                         ),
                       ),
@@ -277,9 +286,13 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
           ),
           if (_playerOpen)
             Positioned(
-              top: 56,
-              right: 16,
-              child: _PlayerStatusCard(controller: widget.controller, settings: settings),
+              top: 56 + inset.top,
+              right: 16 + inset.right,
+              bottom: 12,
+              child: Align(
+                alignment: Alignment.topRight,
+                child: _PlayerStatusCard(controller: widget.controller, settings: settings),
+              ),
             ),
         ],
       ),
@@ -365,6 +378,7 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
             _PanelTab(
               key: Key('panel-${p.name}'),
               title: p.title,
+              compact: compact,
               selected: _panel == p,
               onTap: () => setState(() {
                 _playerOpen = false;
@@ -390,6 +404,7 @@ class _MainWindowState extends State<MainWindow> with SingleTickerProviderStateM
           const SizedBox(width: 8),
           _PlayerDots(
             controller: widget.controller,
+            compact: compact,
             onTap: () => setState(() {
               _panel = null;
               _playerOpen = !_playerOpen;
@@ -598,8 +613,9 @@ class _Frosted extends StatelessWidget {
 }
 
 class _PanelTab extends StatelessWidget {
-  const _PanelTab({super.key, required this.title, required this.selected, required this.onTap});
+  const _PanelTab({super.key, required this.title, required this.selected, required this.onTap, this.compact = false});
   final String title;
+  final bool compact; // a phone in portrait: all five tabs fit beside the player button
   final bool selected;
   final VoidCallback onTap;
 
@@ -611,7 +627,7 @@ class _PanelTab extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 14, vertical: 6),
           decoration: BoxDecoration(
             color: selected ? Colors.white.withValues(alpha: 0.18) : Colors.transparent,
             borderRadius: BorderRadius.circular(100),
@@ -805,6 +821,64 @@ class _MacToggle extends StatelessWidget {
   }
 }
 
+/// iOS: Spotify through its Web API. Connecting opens Spotify's own sign-in sheet once; the phone
+/// keeps the sign-in in its Keychain.
+class _SpotifyRow extends StatefulWidget {
+  const _SpotifyRow({required this.source, required this.onChanged});
+  final SpotifyPlayerSource source;
+  final Future<void> Function() onChanged;
+
+  @override
+  State<_SpotifyRow> createState() => _SpotifyRowState();
+}
+
+class _SpotifyRowState extends State<_SpotifyRow> {
+  bool _busy = false;
+  String? _note;
+
+  Future<void> _toggle() async {
+    setState(() {
+      _busy = true;
+      _note = null;
+    });
+    final s = widget.source;
+    if (s.connected.value) {
+      await s.disconnect();
+    } else {
+      final ok = await s.connect();
+      if (ok == false && mounted) _note = "Spotify didn't connect. Try again.";
+    }
+    await widget.onChanged();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.source.connected,
+      builder: (context, on, _) => Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Spotify', style: _headline),
+                const SizedBox(height: 2),
+                Text(
+                  _note ?? (on ? 'Connected. LyricScreen follows Spotify on any device.' : 'Connect to follow Spotify here.'),
+                  style: _caption,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          _MacButton(on ? 'Disconnect' : 'Connect Spotify', onTap: _busy ? null : _toggle),
+        ],
+      ),
+    );
+  }
+}
+
 class _MacButton extends StatelessWidget {
   const _MacButton(this.label, {this.onTap});
   final String label;
@@ -962,6 +1036,9 @@ String playerSourceNote() {
   if (Platform.isWindows) return 'Spotify, Apple Music, Media Player, browsers and any app in the Windows media controls.';
   if (Platform.isLinux) return 'Spotify, Rhythmbox, browsers and any MPRIS player.';
   if (Platform.isAndroid) return 'Spotify, YouTube Music and other players. Android asks you to allow notification access once.';
+  if (Platform.isIOS && SpotifyPlayerSource.supported) {
+    return 'The Music app (Apple Music), and Spotify once you connect it below. iOS asks for access to your media library once.';
+  }
   if (Platform.isIOS) return 'The Music app (Apple Music). iOS asks for access to your media library once.';
   return 'Spotify and Apple Music.';
 }
@@ -1338,9 +1415,10 @@ class _ResultRow extends StatelessWidget {
 
 /// `PlayerDots`: the player LyricScreen follows, with a status dot; opens its checklist.
 class _PlayerDots extends StatelessWidget {
-  const _PlayerDots({required this.controller, required this.onTap});
+  const _PlayerDots({required this.controller, required this.onTap, this.compact = false});
   final LyricController controller;
   final VoidCallback onTap;
+  final bool compact; // a phone in portrait: the icon alone, so the five tabs fit
 
   @override
   Widget build(BuildContext context) {
@@ -1363,10 +1441,14 @@ class _PlayerDots extends StatelessWidget {
                     height: 22,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(6),
-                      gradient: const LinearGradient(
+                      // The Mac shows the player's own icon; iOS can't read other apps' icons,
+                      // so the tile takes the player's colour.
+                      gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [Color(0xFFFF5E7E), Color(0xFFFA2D48)],
+                        colors: controller.playerApp == 'Spotify'
+                            ? const [Color(0xFF3BE477), Color(0xFF1DB954)]
+                            : const [Color(0xFFFF5E7E), Color(0xFFFA2D48)],
                       ),
                     ),
                     child: const Icon(Icons.music_note_rounded, size: 15, color: Colors.white),
@@ -1386,7 +1468,7 @@ class _PlayerDots extends StatelessWidget {
                   ),
                 ],
               ),
-              if (controller.playerApp != null) ...[
+              if (controller.playerApp != null && !compact) ...[
                 const SizedBox(width: 8),
                 Text(controller.playerApp!, style: const TextStyle(fontSize: MacText.callout, fontWeight: FontWeight.w500)),
               ],
@@ -1443,10 +1525,13 @@ class _PlayerStatusCard extends StatelessWidget {
         child: _Frosted(
           radius: 14,
           border: true,
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
           child: SizedBox(
             width: 304,
-            child: Column(
+            // Scrolls when the preview is shorter than the card (a phone in landscape).
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1518,6 +1603,8 @@ class _PlayerStatusCard extends StatelessWidget {
                               Text('${c.offset >= 0 ? '+' : ''}${c.offset.toStringAsFixed(2)} s',
                                   style: const TextStyle(fontSize: MacText.title3, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
                               Text(c.offset == 0 ? 'lyrics on their own timing' : 'for this song only', style: _caption),
+                              if (c.compensatedLatency > 0.03)
+                                Text('Speaker delay ${(c.compensatedLatency * 1000).round()} ms compensated', style: _caption),
                             ],
                           ),
                         ),
@@ -1542,7 +1629,12 @@ class _PlayerStatusCard extends StatelessWidget {
                     _MacButton('Ask for Permission Again', onTap: c.canFollowPlayers ? c.requestPlayerAccess : null),
                   ],
                 ),
+                if (SpotifyPlayerSource.shared != null) ...[
+                  const SizedBox(height: 12),
+                  _SpotifyRow(source: SpotifyPlayerSource.shared!, onChanged: c.refreshAccess),
+                ],
               ],
+            ),
             ),
           ),
         ),

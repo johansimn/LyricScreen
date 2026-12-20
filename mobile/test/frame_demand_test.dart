@@ -95,22 +95,24 @@ _Probe _mac<P>(MacStyle<P> style, MacEnv env, [String? Function(P p, double show
 
 typedef _Frames = ({void Function(Canvas canvas, Size size, double t) paint, FrameDemand Function(double t) demand});
 
+/// The demo song on a stage that is not a MacStyle, in [env].
+EffectStageArgs _stageArgs(MacEnv env) => EffectStageArgs(
+      lyrics: StyleSample.lyrics,
+      lineIndex: 0,
+      time: 0,
+      colors: env.colors,
+      albumBackground: env.album,
+      canvas: env.canvas,
+      settings: AppSettings.memory()..setReduceMotion(env.reduceMotion),
+      preview: env.lowPower,
+      fullScreen: env.fullScreen,
+      duration: StyleSample.length,
+    );
+
 /// A stage that is not a MacStyle, through its debug hook.
 _Probe _stage(_Frames Function(EffectStageArgs args) frames, MacEnv env,
     [String? Function(_Frames f, double shown, double t)? quirk]) {
-  final settings = AppSettings.memory()..setReduceMotion(env.reduceMotion);
-  final f = frames(EffectStageArgs(
-    lyrics: StyleSample.lyrics,
-    lineIndex: 0,
-    time: 0,
-    colors: env.colors,
-    albumBackground: env.album,
-    canvas: env.canvas,
-    settings: settings,
-    preview: env.lowPower,
-    fullScreen: env.fullScreen,
-    duration: StyleSample.length,
-  ));
+  final f = frames(_stageArgs(env));
   return _Probe(f.paint, f.demand, quirk == null ? null : (shown, t) => quirk(f, shown, t));
 }
 
@@ -264,10 +266,7 @@ void main() {
     'Liquid Glass': (env) => _mac(const LiquidGlassStyle(), env),
     'Halo': (env) => _mac(const HaloStyle(), env, (p, shown, t) => _glowQuirk(p, t, env, 4)),
     'Spatial': (env) => _mac(const SpatialStyle(), env),
-    // ConstellationStyle: the sky twinkles at every t, but with motion on its spans run from 0 to
-    // the end of the closing rest (`duration + 2`).
-    'Constellation': (env) => _stage(debugConstellationFrames, env,
-        (f, shown, t) => _outsideSong(f.demand, shown) ? 'the sky twinkles before and after the song' : null),
+    'Constellation': (env) => _stage(debugConstellationFrames, env, (f, shown, t) => _constellationQuirk(f, env, shown, t)),
     'Darts': (env) => _stage(debugDartsFrames, env),
     'Slime': (env) => _stage(debugSlimeFrames, env),
     'Stained Glass': (env) => _stage(debugStainedGlassFrames, env),
@@ -497,6 +496,20 @@ String? _inkQuirk(EffectLayout p, double t) {
     ],
   ];
   return _inAny(drying, t) ? 'ink keeps drying past the creep span' : null;
+}
+
+/// ConstellationStyle: the sky twinkles at every t, but with motion on its spans run from 0 to the
+/// end of the closing rest (`duration + 2`). A line's last word starts to shrink back at
+/// `f.end - 0.12` (`smoothstep(f.end - 0.12, f.end + 0.25, t)`) while the figure's fade span starts
+/// at `f.end - 0.05`; under Reduce Motion no other span covers that gap once the word's own span
+/// (`start + flare`) is over, so the Mac sleeps through it too.
+String? _constellationQuirk(_Frames f, MacEnv env, double shown, double t) {
+  if (_outsideSong(f.demand, shown)) return 'the sky twinkles before and after the song';
+  if (!env.reduceMotion) return null;
+  final ends = [for (final figure in debugConstellationFigures(_stageArgs(env))) figure.end];
+  return _inAny([for (final e in ends) (e - 0.12, e - 0.05)], t)
+      ? "Reduce Motion: a line's last word shrinks back before the figure's fade span"
+      : null;
 }
 
 /// ConstructionStyle: the skyline twinkles and the cranes sway at every t, but with motion on the

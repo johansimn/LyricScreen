@@ -91,6 +91,9 @@ class SymbolMatcher {
 /// The Material icon drawn for each SF Symbol name in the lexicon.
 IconData? materialForSymbol(String? name) => name == null ? null : _icons[name];
 
+/// Every SF Symbol name in the lexicon with its Material stand-in.
+Iterable<MapEntry<String, IconData>> get materialSymbolEntries => _icons.entries;
+
 const Map<String, IconData> _icons = {
   'alarm.fill': Icons.alarm,
   'arrow.down': Icons.arrow_downward,
