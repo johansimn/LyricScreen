@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'models.dart';
+import 'spotify_source.dart';
 
 /// One reading of the system's now-playing session (Swift `PlayerSnapshot`).
 @immutable
@@ -22,6 +23,7 @@ class PlayerReading {
     required this.readAt,
     this.uncertainty = 0.01,
     this.artworkUrl,
+    this.onThisDevice = true,
   });
 
   /// The player's name as the system reports it: Spotify, Apple Music, a browser...
@@ -41,6 +43,10 @@ class PlayerReading {
   /// Half the request's round trip: how far off [readAt] can be.
   final double uncertainty;
   final String? artworkUrl;
+
+  /// The sound comes out of this device, so its output latency applies (false for Spotify
+  /// playing on a computer or a speaker).
+  final bool onThisDevice;
 
   bool get hasTrack => title.trim().isNotEmpty;
 
@@ -90,6 +96,12 @@ abstract class PlayerSource {
   static PlayerSource? forPlatform() {
     if (kIsWeb) return null;
     if (Platform.isLinux) return MprisPlayerSource();
+    // iOS shares only the Music app's player, so Spotify comes through its Web API once connected.
+    if (Platform.isIOS && SpotifyPlayerSource.supported) {
+      final spotify = SpotifyPlayerSource.shared = SpotifyPlayerSource();
+      unawaited(spotify.load());
+      return CombinedPlayerSource(ChannelPlayerSource(), spotify);
+    }
     if (Platform.isWindows || Platform.isAndroid || Platform.isIOS) return ChannelPlayerSource();
     return null;
   }

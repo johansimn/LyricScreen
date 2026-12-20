@@ -26,6 +26,8 @@ class NotifCue {
     required this.accent,
     required this.widgetIcon,
     required this.widgetCaption,
+    this.glyph,
+    this.widgetSymbol,
   });
 
   final String app;
@@ -34,6 +36,9 @@ class NotifCue {
   final NotifAccent accent;
   final IconData widgetIcon;
   final String widgetCaption;
+
+  /// The Mac's SF Symbols for the app icon and the widget (drawn where the phone has them, iOS).
+  final String? glyph, widgetSymbol;
 
   Color get accentColor => switch (accent) {
         NotifAccent.emerald => const Color(0xFF2ED673),
@@ -271,8 +276,7 @@ class LyricContext {
           icon: Icons.videocam_rounded,
           accent: NotifAccent.emerald,
           widgetIcon: Icons.videocam_rounded,
-          widgetCaption: 'FaceTime · $caller',
-        );
+          widgetCaption: 'FaceTime · $caller', glyph: 'video.fill', widgetSymbol: 'video.fill');
       }
       if (_containsAny(t, ['missed', 'voicemail'])) {
         return NotifCue(
@@ -281,8 +285,7 @@ class LyricContext {
           icon: Icons.phone_missed_rounded,
           accent: NotifAccent.coral,
           widgetIcon: Icons.phone_missed_rounded,
-          widgetCaption: 'Missed · $caller',
-        );
+          widgetCaption: 'Missed · $caller', glyph: 'phone.arrow.down.left.fill', widgetSymbol: 'phone.badge.waveform.fill');
       }
       if (_containsAny(t, ['call', 'ring', 'phone'])) {
         return NotifCue(
@@ -291,8 +294,7 @@ class LyricContext {
           icon: Icons.phone_in_talk_rounded,
           accent: NotifAccent.emerald,
           widgetIcon: Icons.phone_in_talk_rounded,
-          widgetCaption: '$caller · mobile',
-        );
+          widgetCaption: '$caller · mobile', glyph: 'phone.fill', widgetSymbol: 'phone.fill');
       }
       return NotifCue(
         app: 'Messages',
@@ -300,8 +302,7 @@ class LyricContext {
         icon: Icons.chat_bubble_rounded,
         accent: NotifAccent.pink,
         widgetIcon: Icons.favorite_rounded,
-        widgetCaption: caller,
-      );
+        widgetCaption: caller, glyph: 'message.fill', widgetSymbol: 'heart.fill');
     }
 
     if (_containsAny(t, ['accountant', 'cpa', 'tax', 'irs', 'overspend', 'budget', 'bought', 'spend', 'spent', 'louis', 'gucci', 'rolex', 'broke', 'bank', 'card', 'money'])) {
@@ -312,8 +313,7 @@ class LyricContext {
           icon: Icons.warning_amber_rounded,
           accent: NotifAccent.amber,
           widgetIcon: Icons.attach_money_rounded,
-          widgetCaption: 'CPA Review',
-        );
+          widgetCaption: 'CPA Review', glyph: 'exclamationmark.triangle.fill', widgetSymbol: 'dollarsign.circle.fill');
       }
       return const NotifCue(
         app: 'Chase Private',
@@ -321,8 +321,7 @@ class LyricContext {
         icon: Icons.credit_card_rounded,
         accent: NotifAccent.cyan,
         widgetIcon: Icons.credit_card_rounded,
-        widgetCaption: 'Spending Alert',
-      );
+        widgetCaption: 'Spending Alert', glyph: 'creditcard.fill', widgetSymbol: 'creditcard.fill');
     }
 
     if (_containsAny(t, ['text', 'dm', 'reply', 'read', 'typed', 'typing', 'ghost', 'message', 'snap'])) {
@@ -333,8 +332,7 @@ class LyricContext {
         icon: Icons.chat_bubble_rounded,
         accent: NotifAccent.cyan,
         widgetIcon: Icons.forum_rounded,
-        widgetCaption: sender,
-      );
+        widgetCaption: sender, glyph: 'message.fill', widgetSymbol: 'bubble.left.and.bubble.right.fill');
     }
 
     if (_containsAny(t, ['flight', 'plane', 'fly', 'airport', 'jet', 'boarding', 'passport', 'tokyo', 'paris', 'london'])) {
@@ -344,8 +342,7 @@ class LyricContext {
         icon: Icons.flight_takeoff_rounded,
         accent: NotifAccent.cyan,
         widgetIcon: Icons.flight_rounded,
-        widgetCaption: 'Flight Status',
-      );
+        widgetCaption: 'Flight Status', glyph: 'airplane', widgetSymbol: 'airplane');
     }
 
     if (_containsAny(t, ['car', 'drive', 'whip', 'porsche', 'lambo', 'benz', 'uber', 'lyft', 'highway', 'road', 'home'])) {
@@ -355,8 +352,7 @@ class LyricContext {
         icon: Icons.directions_car_rounded,
         accent: NotifAccent.violet,
         widgetIcon: Icons.directions_car_rounded,
-        widgetCaption: '2 min away',
-      );
+        widgetCaption: '2 min away', glyph: 'car.fill', widgetSymbol: 'car.fill');
     }
 
     if (_containsAny(t, ['studio', 'mic', 'beat', 'track', 'song', 'sing', 'record', 'music', 'radio', 'vibe'])) {
@@ -366,8 +362,7 @@ class LyricContext {
         icon: Icons.graphic_eq_rounded,
         accent: NotifAccent.violet,
         widgetIcon: Icons.music_note_rounded,
-        widgetCaption: 'Now Playing',
-      );
+        widgetCaption: 'Now Playing', glyph: 'waveform', widgetSymbol: 'music.note');
     }
 
     if (_containsAny(t, ['love', 'heart', 'miss', 'kiss', 'hold', 'alone', 'cry', 'tears'])) {
@@ -377,8 +372,7 @@ class LyricContext {
         icon: Icons.favorite_rounded,
         accent: NotifAccent.pink,
         widgetIcon: Icons.favorite_rounded,
-        widgetCaption: 'Pinned',
-      );
+        widgetCaption: 'Pinned', glyph: 'heart.fill', widgetSymbol: 'heart.fill');
     }
 
     if (_containsAny(t, ['night', 'moon', 'stars', '2am', '3am', 'midnight', 'late', 'morning', 'rain', 'storm'])) {
@@ -389,8 +383,7 @@ class LyricContext {
           icon: Icons.thunderstorm_rounded,
           accent: NotifAccent.cyan,
           widgetIcon: Icons.cloud_rounded,
-          widgetCaption: 'Tonight',
-        );
+          widgetCaption: 'Tonight', glyph: 'cloud.rain.fill', widgetSymbol: 'cloud.moon.rain.fill');
       }
       return const NotifCue(
         app: 'Focus',
@@ -398,15 +391,14 @@ class LyricContext {
         icon: Icons.nights_stay_rounded,
         accent: NotifAccent.violet,
         widgetIcon: Icons.nights_stay_rounded,
-        widgetCaption: 'Tonight',
-      );
+        widgetCaption: 'Tonight', glyph: 'moon.stars.fill', widgetSymbol: 'moon.stars.fill');
     }
 
     const fallbacks = [
-      NotifCue(app: 'Messages', subtitle: 'Sam', icon: Icons.chat_bubble_rounded, accent: NotifAccent.cyan, widgetIcon: Icons.chat_bubble_rounded, widgetCaption: 'Messages'),
-      NotifCue(app: 'Spotify', subtitle: 'On Repeat', icon: Icons.music_note_rounded, accent: NotifAccent.emerald, widgetIcon: Icons.queue_music_rounded, widgetCaption: 'Playing'),
-      NotifCue(app: 'Calendar', subtitle: 'Up next', icon: Icons.event_rounded, accent: NotifAccent.coral, widgetIcon: Icons.event_rounded, widgetCaption: 'Tonight'),
-      NotifCue(app: 'Night Mode', subtitle: null, icon: Icons.nights_stay_rounded, accent: NotifAccent.violet, widgetIcon: Icons.auto_awesome_rounded, widgetCaption: 'For you'),
+      NotifCue(app: 'Messages', subtitle: 'Sam', icon: Icons.chat_bubble_rounded, accent: NotifAccent.cyan, widgetIcon: Icons.chat_bubble_rounded, widgetCaption: 'Messages', glyph: 'message.fill', widgetSymbol: 'message.fill'),
+      NotifCue(app: 'Spotify', subtitle: 'On Repeat', icon: Icons.music_note_rounded, accent: NotifAccent.emerald, widgetIcon: Icons.queue_music_rounded, widgetCaption: 'Playing', glyph: 'music.note', widgetSymbol: 'music.note.list'),
+      NotifCue(app: 'Calendar', subtitle: 'Up next', icon: Icons.event_rounded, accent: NotifAccent.coral, widgetIcon: Icons.event_rounded, widgetCaption: 'Tonight', glyph: 'calendar', widgetSymbol: 'calendar'),
+      NotifCue(app: 'Night Mode', subtitle: null, icon: Icons.nights_stay_rounded, accent: NotifAccent.violet, widgetIcon: Icons.auto_awesome_rounded, widgetCaption: 'For you', glyph: 'moon.stars.fill', widgetSymbol: 'sparkles'),
     ];
     return fallbacks[h % fallbacks.length];
   }

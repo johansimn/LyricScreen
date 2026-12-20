@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/apple_assets.dart';
 import '../../core/models.dart';
 import '../../core/symbol_matcher.dart';
 import '../color_utils.dart';
@@ -130,6 +131,7 @@ class CodestyleStyle extends MacStyle<CodePrepared> {
       recent.add(template);
       if (template == 1) calls++;
       final symbolFor = symbols ? matcher.symbols([for (final w in words) w.text]) : const <String?>[];
+      SymbolImages.preload(symbolFor, weight: 600, hierarchical: false); // ready before the chips pop in
 
       final g = <_Glyph>[];
       final chips = <_Chip>[];
@@ -141,9 +143,11 @@ class CodestyleStyle extends MacStyle<CodePrepared> {
         }
         final nextIsWord = ti + 1 < toks.length && toks[ti + 1].kind == _K.lyric;
         if (tok.kind == _K.lyric && tok.word >= 0 && tok.word < symbolFor.length && symbolFor[tok.word] != null && !nextIsWord) {
+          // Every matched word gets a chip where the phone draws real SF Symbols (iOS), as on the
+          // Mac; elsewhere only words with a Material stand-in do.
           final icon = materialForSymbol(symbolFor[tok.word]);
-          if (icon != null) {
-            chips.add(_Chip(g.length, tok.word, icon));
+          if (icon != null || AppleAssets.available) {
+            chips.add(_Chip(g.length, tok.word, icon, symbolFor[tok.word]!));
             g.add(_Glyph(' ', _K.chip, -1, adv * 2));
           }
         }
@@ -744,8 +748,15 @@ class CodestyleStyle extends MacStyle<CodePrepared> {
     final shape = RRect.fromRectAndRadius(Rect.fromLTWH(-w / 2, -hgt / 2, w, hgt), Radius.circular(p.fontSize * 0.2));
     canvas.drawRRect(shape, Paint()..color = c.secondary.alpha(0.32).mix(c.highlight.alpha(0.3), h).alpha(a).color);
     canvas.drawRRect(shape, macStroke(c.secondary.mix(c.highlight, h).alpha(0.75 * a).color, math.max(0.5, p.fontSize * 0.03)));
-    MacText.draw(canvas, String.fromCharCode(chip.icon.codePoint), MacFont(p.fontSize * 0.66, family: chip.icon.fontFamily, weight: FontWeight.w400),
-        c.text.mix(c.highlight, h).alpha(a).color, Offset.zero);
+    final ink = c.text.mix(c.highlight, h).alpha(a).color;
+    // The Mac's `Text(Image(systemName:))` at .system(size: fontSize * 0.6, weight: .semibold), one flat colour.
+    if (!SymbolImages.draw(canvas, chip.symbol, p.fontSize * 0.6, ink, Offset.zero, weight: 600, hierarchical: false)) {
+      final icon = chip.icon;
+      if (icon != null) {
+        MacText.draw(canvas, String.fromCharCode(icon.codePoint), MacFont(p.fontSize * 0.66, family: icon.fontFamily, weight: FontWeight.w400),
+            ink, Offset.zero);
+      }
+    }
     canvas.restore();
   }
 }
@@ -792,9 +803,10 @@ class _Row {
 }
 
 class _Chip {
-  const _Chip(this.glyph, this.word, this.icon);
+  const _Chip(this.glyph, this.word, this.icon, this.symbol);
   final int glyph, word;
-  final IconData icon;
+  final IconData? icon;
+  final String symbol;
 }
 
 class _Line {
