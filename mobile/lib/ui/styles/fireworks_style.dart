@@ -615,8 +615,9 @@ class FireworksStyle extends MacStyle<FireworksPrepared> {
     final haloCap = low ? 60 : (g.full ? 420 : 320);
     final rockets = <(FwShell, double)>[];
 
-    /// Bucket for colour c at alpha a, or -1 when too faint to draw.
+    /// Bucket for colour c at alpha a, or -1 when too faint to draw (or not a number).
     int bucket(int c, double a) {
+      if (!(a > 0)) return -1;
       final lv = (math.min(a, 1) * levels).round() - 1;
       return lv < 0 ? -1 : c * levels + lv;
     }
@@ -677,7 +678,7 @@ class FireworksStyle extends MacStyle<FireworksPrepared> {
           final (a, b, _) = hash3(key, m, 91, p.seed);
           final q = Offset(q0.dx + (a - 0.5) * fs * 0.25 * e, q0.dy + 0.5 * fs * 1.6 * e * e + (b - 0.5) * fs * 0.06);
           final x = e / len;
-          final ga = al * math.pow(1 - x, 1.3) * flicker(key, m, 28, 0.5);
+          final ga = al * math.pow(math.max(0, 1 - x), 1.3) * flicker(key, m, 28, 0.5);
           final bi = bucket(x < 0.2 ? white : gold, ga);
           if (bi >= 0) back.dot(bi, q, math.max(0.5, (1.05 - 0.4 * x) * u));
         }
@@ -882,7 +883,7 @@ class FireworksStyle extends MacStyle<FireworksPrepared> {
               final pt = _fly(start, svx, svy, fs * 3.2, 3.2, age);
               final p0 = _fly(start, svx, svy, fs * 3.2, 3.2, math.max(0, age - 0.035));
               final x = age / life;
-              final al = math.pow(1 - x, 1.3) * flicker(s.salt, m, 34, 0.6) * (bright ? 1 : 0.75);
+              final al = math.pow(math.max(0, 1 - x), 1.3) * flicker(s.salt, m, 34, 0.6) * (bright ? 1 : 0.75);
               final bi = bucket(x < 0.15 ? white : (x < 0.6 ? gold : ember), al);
               final r = ((trunk ? 1.5 : 1.0) + (bright ? 0.6 : 0) - 0.5 * x) * u * (0.7 + 0.3 * f);
               if (bi >= 0) back.streak(bi, pt, p0, math.max(0.45, r));
@@ -944,7 +945,7 @@ class FireworksStyle extends MacStyle<FireworksPrepared> {
               final p1 = _fly(start, math.cos(ang) * sp, math.sin(ang) * sp - fs * 0.6, fs * 3, 4.2, age);
               final p0 = _fly(start, math.cos(ang) * sp, math.sin(ang) * sp - fs * 0.6, fs * 3, 4.2, math.max(0, age - 0.028));
               final x = age / life;
-              final bi = bucket(x < 0.15 ? white : gold, math.pow(1 - x, 1.1).toDouble());
+              final bi = bucket(x < 0.15 ? white : gold, math.pow(math.max(0, 1 - x), 1.1).toDouble());
               if (bi >= 0) over.streak(bi, p1, p0, math.max(0.5, (1.2 - 0.45 * x) * u));
             }
             // Glitter twinkles over the part already sung.
@@ -1004,7 +1005,7 @@ class FireworksStyle extends MacStyle<FireworksPrepared> {
               final p1 = _fly(start, vx, vy, fs * 2.6, 2.0, age);
               final p0 = _fly(start, vx, vy, fs * 2.6, 2.0, math.max(0, age - 0.05));
               final x = age / life;
-              final al = math.pow(1 - x, 1.2) * (x > 0.4 ? flicker(w.salt, m, 24, 0.6) : 1) * 0.9;
+              final al = math.pow(math.max(0, 1 - x), 1.2) * (x > 0.4 ? flicker(w.salt, m, 24, 0.6) : 1) * 0.9;
               final bi = bucket(x < 0.15 ? white : (x < 0.55 ? gold : ember), al);
               if (bi >= 0) over.streak(bi, p1, p0, math.max(0.5, (1.1 - 0.4 * x) * u));
             }
@@ -1037,7 +1038,7 @@ class FireworksStyle extends MacStyle<FireworksPrepared> {
                 final p0 = _fly(start, vx, vy, fs * 2.3, 2.1, math.max(0, age - 0.045));
                 final pt = _fly(start, vx, vy, fs * 2.3, 2.1, math.max(0, age - 0.2));
                 final x = age / life;
-                var al = math.pow(1 - x, 1.15) * smoothstep(0, 0.03, age);
+                var al = math.pow(math.max(0, 1 - x), 1.15) * smoothstep(0, 0.03, age);
                 if (x > 0.3) al *= flicker(w.salt + k, j, 22, 0.64);
                 final r = math.max(0.55, (1.4 - 0.6 * x) * u);
                 final bi = bucket(x < 0.08 ? white : (x < 0.5 ? gold : ember), al.toDouble());
@@ -1162,7 +1163,7 @@ class FireworksStyle extends MacStyle<FireworksPrepared> {
             final x = gl.c.dx + side * 2 * spread + math.sin(t * (1.3 + 2 * c) + j) * 2.5 * u * (1 + 2 * f);
             final len = fs * (0.1 + 0.42 * c) * (0.45 + f) * wide;
             final tw = 0.5 + 0.5 * math.sin(t * (5 + 7 * b) + j * 1.7);
-            final al = k * 1.15 * math.pow(1 - f, 0.5) * tw * (1 - side.abs() * 1.1);
+            final al = k * 1.15 * math.pow(math.max(0, 1 - f), 0.5) * tw * (1 - side.abs() * 1.1);
             final ci = gl.flash > 0.3 ? white : gl.ci;
             final bi = bucket(ci, al);
             if (bi >= 0) water.bar(bi, x - len / 2, y, len, math.max(0.7, (0.7 + 1.1 * f) * u));
@@ -1415,7 +1416,7 @@ class FireworksStyle extends MacStyle<FireworksPrepared> {
       final y = pf.y + pf.vy * damp + (wy - pf.rise) * age;
       final spread = 1 + pf.grow * math.sqrt(age);
       final size = pf.size * spread;
-      var a = pf.density * smoothstep(0, 0.45, age) * math.pow(1 - age / pf.life, 1.3) / (0.6 + 0.4 * spread);
+      var a = pf.density * smoothstep(0, 0.45, age) * math.pow(math.max(0, 1 - age / pf.life), 1.3) / (0.6 + 0.4 * spread);
       if (!(a > 0.006 && x + size > 0 && x - size < g.W && y + size > 0 && y - size < g.horizon + size * 0.3)) continue;
       // Lit by the city from below, by every burst near it and by the words burning under it.
       final low01 = clamp01((y - g.top) / math.max(g.horizon - g.top, 1));
