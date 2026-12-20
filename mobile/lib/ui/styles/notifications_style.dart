@@ -201,7 +201,7 @@ class NotificationsStyle extends MacStyle<NotificationsPrepared> {
       final headerH = MacText.measure('A', small).height;
       if (!c.widget) {
         final left = r.left + 16 * u, top = r.top + 14 * u;
-        _glyph(canvas, c.cue.icon, Rect.fromLTWH(left, top, 40 * u, 40 * u), [accent, accent.withValues(alpha: 0.68), p.accents.last]);
+        _glyph(canvas, c.cue.icon, Rect.fromLTWH(left, top, 40 * u, 40 * u), [accent, accent.withValues(alpha: 0.68), p.accents.last], symbol: c.cue.glyph);
         final colX = left + 40 * u + 12 * u;
         final colW = r.right - 16 * u - colX;
         final appText = c.cue.app.toUpperCase();
@@ -227,7 +227,7 @@ class NotificationsStyle extends MacStyle<NotificationsPrepared> {
         final tile = Rect.fromLTWH(left, top + (rowH - 76 * u) / 2, 76 * u, 76 * u);
         final tileRR = RRect.fromRectAndRadius(tile, Radius.circular(18 * u));
         canvas.drawRRect(tileRR, Paint()..shader = ui.Gradient.linear(tile.topLeft, tile.bottomRight, [accent, p.accents[1], accent.withValues(alpha: 0.75)], const [0, 0.5, 1]));
-        PhoneKit.icon(canvas, c.cue.widgetIcon, 34 * u * 1.15, const Color(0xFFFFFFFF), tile.center);
+        PhoneKit.icon(canvas, c.cue.widgetIcon, 34 * u * 1.15, const Color(0xFFFFFFFF), tile.center, symbol: c.cue.widgetSymbol, pointSize: 34 * u);
         final colX = left + 76 * u + 16 * u;
         final colTop = top + (rowH - colH) / 2;
         MacText.draw(canvas, c.cue.widgetCaption.toUpperCase(), small.tracking(0.6), accent, Offset(colX, colTop), anchor: MacAnchor.topLeading);
@@ -253,10 +253,10 @@ class NotificationsStyle extends MacStyle<NotificationsPrepared> {
     return PhonePara(b.words.where((w) => w.row < 3).toList(), keep, b.font, b.size, b.lineHeight, b.width);
   }
 
-  void _glyph(Canvas canvas, IconData icon, Rect r, List<Color> accents) {
+  void _glyph(Canvas canvas, IconData icon, Rect r, List<Color> accents, {String? symbol}) {
     canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(r.width * 0.27)),
         Paint()..shader = ui.Gradient.linear(r.topLeft, r.bottomRight, accents, [for (var i = 0; i < accents.length; i++) i / (accents.length - 1)]));
-    PhoneKit.icon(canvas, icon, r.width * 0.5 * 1.15, const Color(0xFFFFFFFF), r.center);
+    PhoneKit.icon(canvas, icon, r.width * 0.5 * 1.15, const Color(0xFFFFFFFF), r.center, symbol: symbol, pointSize: r.width * 0.5);
   }
 
   void _restingPill(Canvas canvas, NotificationsPrepared p, double t, double W, double rest) {
@@ -265,7 +265,7 @@ class NotificationsStyle extends MacStyle<NotificationsPrepared> {
     final r = Rect.fromLTWH((W - w) / 2, p.top, w, h);
     canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, rest.clamp(0.0, 1.0)));
     canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(h / 2)), Paint()..color = p.fill);
-    _glyph(canvas, Icons.music_note, Rect.fromLTWH(r.left + 14 * u, r.top + 10 * u, 26 * u, 26 * u), p.accents);
+    _glyph(canvas, Icons.music_note, Rect.fromLTWH(r.left + 14 * u, r.top + 10 * u, 26 * u, 26 * u), p.accents, symbol: 'music.note');
     for (var k = 0; k < 3; k++) {
       final phase = 0.5 + 0.5 * math.sin((t * 1.4 - k * 0.33) * 2 * math.pi);
       canvas.drawCircle(Offset(r.left + 14 * u + 26 * u + 10 * u + 3.5 * u + k * 13 * u, r.center.dy), 3.5 * u,

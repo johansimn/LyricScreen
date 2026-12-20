@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/demo_content.dart';
 
 import '../../core/album_colors.dart';
+import '../../core/apple_assets.dart';
 import '../../core/models.dart';
 import '../color_utils.dart';
 import '../../core/style_catalog.dart';
@@ -295,11 +296,12 @@ class MacFont {
       );
 }
 
-/// SF Mono's stand-in on each platform.
+/// SF Mono where the phone handed it over (iOS, see [AppleAssets]), its stand-in elsewhere.
 String get macMonoFamily => switch (defaultTargetPlatform) {
       TargetPlatform.windows => 'Cascadia Mono',
       TargetPlatform.linux => 'DejaVu Sans Mono',
       TargetPlatform.android => 'monospace',
+      TargetPlatform.iOS when AppleAssets.loadedFamilies.contains('SF Mono') => 'SF Mono',
       _ => 'Menlo',
     };
 

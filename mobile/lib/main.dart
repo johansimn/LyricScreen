@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'core/apple_assets.dart';
+import 'core/audio_route.dart';
 import 'core/now_playing.dart';
 import 'core/settings.dart';
 import 'core/window_control.dart';
@@ -11,6 +13,7 @@ import 'ui/styles/district_geography.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   DistrictGeography.registerLicense();
+  await AppleAssets.loadFonts();
   final support = await getApplicationSupportDirectory();
   final settingsPath = '${support.path}/settings.json';
   runApp(LyricScreenApp(settings: AppSettings(settingsPath: settingsPath), followPlayers: true));
@@ -44,6 +47,7 @@ class _LyricScreenAppState extends State<LyricScreenApp> with WidgetsBindingObse
     _settings = widget.settings ?? AppSettings.memory();
     _controller = widget.controller ?? LyricController(settings: _settings);
     if (widget.followPlayers) _controller.attachPlayers(PlayerSource.forPlatform());
+    if (widget.followPlayers) AudioRoute.watch((s) => _controller.deviceLatency = s);
     _controller.addListener(_syncAwake);
     _settings.addListener(_syncAwake);
     WidgetsBinding.instance.addObserver(this);

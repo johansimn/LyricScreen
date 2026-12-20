@@ -77,7 +77,6 @@ class StardustStyle extends FxStyle {
       sceneVis = math.max(sceneVis, smoothstep(l.start - enter, l.start - enter + 1.0, t) * (1 - smoothstep(ds, ds + 1.7, t)));
     }
     if (stage.isEmpty) return;
-    final plus = Paint()..blendMode = BlendMode.plus;
 
     // Nebula clouds.
     if (sceneVis > 0.01) {
@@ -374,21 +373,29 @@ class StardustStyle extends FxStyle {
       bloomClip = r.inflate(fs * 1.6);
     }
     final anyLit = bloom.any((x) => x.getBounds() != Rect.zero) || bodyLit.isNotEmpty;
+    // Both blooms are GraphicsContext.drawLayer layers whose own context is plusLighter: what is
+    // drawn inside adds up, but the layer itself is composited normally (source-over) through
+    // the clip. Over the lit letters that tints them toward the halo colour instead of adding
+    // white, and around them it leaves the saturated highlight-coloured halo.
     void letterGlow(List<(FxLetter, Offset, int)> items, RGBA col, double k, double radius) {
       for (final (l, o, lv) in items) {
         final cc = col.alpha(k * lv / 7).color;
         final paint = Paint()
           ..color = cc
+          ..blendMode = BlendMode.plus
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius);
-        MacText.drawWith(canvas, l.text, p.font, paint, 'sd${radius.toStringAsFixed(1)}|${cc.toARGB32()}', Offset(o.dx + l.x0, o.dy),
+        MacText.drawWith(canvas, l.text, p.font, paint, 'sd${radius.toStringAsFixed(1)}|${cc.toARGB32()}|plus', Offset(o.dx + l.x0, o.dy),
             anchor: MacAnchor.leading);
       }
     }
 
     if (anyLit && bloomClip != null) {
-      canvas.saveLayer(bloomClip, plus);
+      canvas.save();
+      canvas.clipRect(bloomClip);
+      canvas.saveLayer(bloomClip, Paint());
       letterGlow(bodyLit, haloCol, 0.95, fs * 0.3);
       letterGlow(bodyHot, haloCol.mix(white, 0.2), 1.0, fs * 0.3);
+      canvas.restore();
       canvas.restore();
     }
     if (hazeAlpha > 0.01) {
@@ -419,15 +426,19 @@ class StardustStyle extends FxStyle {
       }
     }
     if (anyLit && bloomClip != null) {
+      // Tight bloom: the halo right around bright grains (a normally composited layer, as above).
       final sigma = math.max(1.0, fs * 0.05);
-      canvas.saveLayer(
-          bloomClip,
-          Paint()
-            ..blendMode = BlendMode.plus
-            ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma));
+      canvas.save();
+      canvas.clipRect(bloomClip);
+      canvas.saveLayer(bloomClip, Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma));
       for (var i = 1; i < 8; i++) {
-        canvas.drawPath(bloom[i], Paint()..color = haloCol.mix(white, 0.3).alpha(0.95 * i / 7).color);
+        canvas.drawPath(
+            bloom[i],
+            Paint()
+              ..blendMode = BlendMode.plus
+              ..color = haloCol.mix(white, 0.3).alpha(0.95 * i / 7).color);
       }
+      canvas.restore();
       canvas.restore();
     }
     for (final (c, gi, s) in glints) {

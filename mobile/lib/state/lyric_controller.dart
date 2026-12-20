@@ -108,6 +108,18 @@ class LyricController extends ChangeNotifier {
   /// The current player track's cover, encoded, when the player shares it.
   Uint8List? get coverImage => following ? _coverImage : null;
 
+  /// The audio route's delay on this device (seconds), compensated for players that play here.
+  double get deviceLatency => _deviceLatency;
+  double _deviceLatency = 0;
+  set deviceLatency(double value) {
+    _deviceLatency = value.isFinite ? value.clamp(0.0, 0.6).toDouble() : 0;
+    _clock.outputLatency = (_reading?.onThisDevice ?? true) ? _deviceLatency : 0;
+    notifyListeners();
+  }
+
+  /// The delay being compensated right now (0 when the followed player plays elsewhere).
+  double get compensatedLatency => _clock.outputLatency;
+
   /// Per-song timing nudge in seconds (positive shows lyrics later). Resets when the song changes.
   double get offset => _offset;
   set offset(double value) {
@@ -390,6 +402,7 @@ class LyricController extends ChangeNotifier {
     _dismissedId = null;
     final changed = info.id != _followedId;
     _reading = r;
+    _clock.outputLatency = r.onThisDevice ? _deviceLatency : 0;
     if (changed) {
       _followedId = info.id;
       _startPlayerTrack(info);

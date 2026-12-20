@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
+import '../../core/apple_assets.dart';
 import '../../core/symbol_matcher.dart';
 import '../color_utils.dart';
 import 'mac_kit.dart';
@@ -51,6 +52,7 @@ class FisheyeStyle extends MacStyle<FisheyePrepared> {
     for (var li = 0; li < tl.lines.length; li++) {
       final line = tl.lines[li];
       final symbols = showIcons ? matcher.symbols([for (final w in line.words) w.text]) : List<String?>.filled(line.words.length, null);
+      SymbolImages.preload(symbols, weight: 600); // ready before the words arrive
       final nextLineStart = li + 1 < tl.lines.length ? tl.lines[li + 1].words.first.start : null;
       y += rowH * (1 + lineGap);
       for (var wi = 0; wi < line.words.length; wi++) {
@@ -267,7 +269,7 @@ class FisheyeStyle extends MacStyle<FisheyePrepared> {
           shadow: glow, shadowRadius: p.unit * 0.3);
       canvas.restore();
     }
-    if (p.showIcons && row.icon != null) _drawIcon(canvas, row, dy, p, t, env);
+    if (p.showIcons && (row.icon != null || (row.symbol != null && AppleAssets.available))) _drawIcon(canvas, row, dy, p, t, env);
   }
 
   void _drawIcon(Canvas canvas, FisheyeRow row, double dy, FisheyePrepared p, double t, MacEnv env) {
@@ -284,9 +286,15 @@ class FisheyeStyle extends MacStyle<FisheyePrepared> {
     canvas.scale(scale, scale);
     if (!env.reduceMotion) canvas.rotate(row.iconSide * 0.35 * (1 - on));
     final col = env.colors.secondary.mix(env.colors.highlight, clamp01(on));
-    final icon = row.icon!;
-    MacText.draw(canvas, String.fromCharCode(icon.codePoint), MacFont(size, family: icon.fontFamily, weight: FontWeight.w400),
-        col.alpha(a).color, Offset.zero);
+    // The SF Symbol where the phone draws it (iOS), semibold as on the Mac; the Material stand-in
+    // elsewhere or until it arrives.
+    if (!SymbolImages.draw(canvas, row.symbol, size, col.alpha(a).color, Offset.zero, weight: 600)) {
+      final icon = row.icon;
+      if (icon != null) {
+        MacText.draw(canvas, String.fromCharCode(icon.codePoint), MacFont(size, family: icon.fontFamily, weight: FontWeight.w400),
+            col.alpha(a).color, Offset.zero);
+      }
+    }
     canvas.restore();
   }
 

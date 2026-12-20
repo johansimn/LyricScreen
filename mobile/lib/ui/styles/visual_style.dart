@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/apple_assets.dart';
 import '../../core/symbol_matcher.dart';
 import '../color_utils.dart';
 import 'mac_kit.dart';
@@ -40,6 +41,7 @@ class VisualStyle extends MacStyle<VisualPrepared> {
     for (var li = 0; li < all.length; li++) {
       final line = all[li];
       final symbols = matcher.symbols([for (final w in line.words) w.text]);
+      SymbolImages.preload(symbols, weight: 700); // ready before the words arrive
       final words = <VisualWord>[];
       for (var wi = 0; wi < line.words.length; wi++) {
         final w = line.words[wi];
@@ -51,7 +53,7 @@ class VisualStyle extends MacStyle<VisualPrepared> {
         final slabTilt = rng.range(-1.6, 1.6) * deg;
         final sweep = rng.unit() < 0.5 ? -1.0 : 1.0;
         words.add(VisualWord(w.text, w.start, w.end, MacText.measure(w.text, font).width, materialForSymbol(symbols[wi]), iconSide, tilt,
-            skew, slabTilt, sweep));
+            skew, slabTilt, sweep, symbol: symbols[wi]));
         events.add(w.start - lead);
       }
       final lastEnd = line.words.last.end;
@@ -224,8 +226,12 @@ class VisualStyle extends MacStyle<VisualPrepared> {
     final iconOn = iconAge <= 0 ? 0.0 : (rm ? smoothstep(0, 0.3, iconAge) : settledSpring(iconAge, response: 0.5, damping: 0.5));
     final iconGap = p.fontSize * (0.14 + 0.16 * slab);
     final iconSize = p.fontSize * 0.74;
-    final iconW = w.icon == null ? 0.0 : iconSize;
-    final iconSpace = w.icon == null ? 0.0 : (iconW + iconGap) * math.min(1.0, iconOn);
+    // The SF Symbol itself where the phone draws it (iOS), as wide as the Mac measures it; the
+    // Material stand-in elsewhere.
+    final sym = w.symbol == null ? null : SymbolImages.get(w.symbol!, weight: 700);
+    final hasIcon = sym != null || w.icon != null;
+    final iconW = sym != null ? sym.width * iconSize / SymbolImages.renderSize : (w.icon == null ? 0.0 : iconSize);
+    final iconSpace = !hasIcon ? 0.0 : (iconW + iconGap) * math.min(1.0, iconOn);
     final unitWidth = w.width + 2 * p.fontSize * 0.16 * slab + iconSpace;
     fs = math.min(fs, p.maxWidth / math.max(unitWidth, 1));
 
@@ -248,21 +254,23 @@ class VisualStyle extends MacStyle<VisualPrepared> {
     final baseline = Offset(-w.width / 2, p.capHeight / 2);
     final shear = Matrix4.identity()..setEntry(0, 1, w.skew);
 
-    if (w.icon != null && iconOn > 0.001) {
+    if (hasIcon && iconOn > 0.001) {
       canvas.save();
       final ix = w.iconSide * (w.width / 2 + iconGap + iconW / 2);
       canvas.translate(ix, 0);
       canvas.scale(iconOn, iconOn);
       if (!rm) canvas.rotate(-w.iconSide * 0.6 * (1 - iconOn));
       final ia = clamp01(iconOn * 3);
-      final icon = w.icon!;
-      MacText.draw(
-        canvas,
-        String.fromCharCode(icon.codePoint),
-        MacFont(iconSize, family: icon.fontFamily, weight: FontWeight.w400),
-        c.highlight.alpha(ia).color,
-        Offset.zero,
-      );
+      if (!SymbolImages.draw(canvas, w.symbol, iconSize, c.highlight.alpha(ia).color, Offset.zero, weight: 700)) {
+        final icon = w.icon!;
+        MacText.draw(
+          canvas,
+          String.fromCharCode(icon.codePoint),
+          MacFont(iconSize, family: icon.fontFamily, weight: FontWeight.w400),
+          c.highlight.alpha(ia).color,
+          Offset.zero,
+        );
+      }
       canvas.restore();
     }
 
@@ -333,10 +341,14 @@ double settledSpring(double age, {required double response, required double damp
 }
 
 class VisualWord {
-  VisualWord(this.text, this.start, this.end, this.width, this.icon, this.iconSide, this.tilt, this.skew, this.slabTilt, this.sweep);
+  VisualWord(this.text, this.start, this.end, this.width, this.icon, this.iconSide, this.tilt, this.skew, this.slabTilt, this.sweep,
+      {this.symbol});
   final String text;
   final double start, end, width;
   final IconData? icon;
+
+  /// The SF Symbol the Mac draws beside this word.
+  final String? symbol;
   final double iconSide, tilt, skew, slabTilt, sweep;
 }
 
