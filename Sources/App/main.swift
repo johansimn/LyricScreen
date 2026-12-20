@@ -10,6 +10,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sigterm: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if CaptureMode.isOn {
+            // Recording Full Screen frame by frame (tools/capture4k.sh): nothing else runs.
+            signal(SIGTERM, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+            source.setEventHandler { NSApp.terminate(nil) }
+            source.resume()
+            sigterm = source
+            CaptureMode.start()
+            return
+        }
         stage = LiveStage.shared
         AudioSync.shared.start()
         LyricsGenerator.shared.start()
@@ -49,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        guard !CaptureMode.isOn else { return }
         LyricsGenerator.shared.stop()
         AudioSync.shared.saveNow()
         stage.shutdown()
@@ -56,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opening the app again (Finder, Spotlight) shows the window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        windowController.show()
+        windowController?.show()
         return false
     }
 }

@@ -1,28 +1,28 @@
 # LyricScreen
 
-Word-by-word lyrics for Spotify and Apple Music on your Mac. Put them on your lock screen or let one of 40 styles take over the whole display. Each word lights up as it's sung.
+Word-by-word lyrics for Spotify and Apple Music on your Mac. Put them on your lock screen or let one of 41 styles take over the whole display. Each word lights up as it's sung.
 
 I made LyricScreen because I wanted lyrics that feel like part of the song. It sits in the menu bar and stays out of the way until you hit play.
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![40 styles](https://img.shields.io/badge/styles-40-7c3aed?style=flat-square)](#the-40-styles) [![Windows · Linux · iOS · Android](https://img.shields.io/badge/also-Windows%20·%20Linux%20·%20iOS%20·%20Android-2563eb?style=flat-square)](#windows-linux-ios-and-android) [![Latest release](https://img.shields.io/github/v/release/johansimn/LyricScreen?style=flat-square&label=release)](../../releases/latest)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![41 styles](https://img.shields.io/badge/styles-41-7c3aed?style=flat-square)](#the-41-styles) [![Windows · Linux · iOS · Android](https://img.shields.io/badge/also-Windows%20·%20Linux%20·%20iOS%20·%20Android-2563eb?style=flat-square)](#windows-linux-ios-and-android) [![Latest release](https://img.shields.io/github/v/release/johansimn/LyricScreen?style=flat-square&label=release)](../../releases/latest)
 
 ![The LyricScreen window, recorded on a Mac, with the DJ Booth style playing](docs/media/real/lyricscreen-app-dj-booth.jpg)
 
-> **Every picture and clip on this page is a real screen recording of LyricScreen running on a MacBook Pro.** Nothing is rendered, mocked up or edited in. The words are LyricScreen's own sample lines, which every style plays while you browse. The colours come from the album art of what Spotify was playing at the time.
+> **Every picture and clip on this page is a real screen recording of LyricScreen running on a MacBook Pro.** The styles were recorded from the app's own Full Screen on a 3840 × 2160 display the recorder adds to the Mac while it runs, at 60 fps and one frame at a time: the app puts each frame on the screen and the recorder takes it from there, so no frame is ever dropped or doubled. Nothing is rendered separately or mocked up; the clips only add crossfades and a label with each style's name. The words are LyricScreen's own sample lines, which every style plays while you browse.
 
-**[Download for Mac](../../releases/latest)** · [Watch it](#watch-it) · [Windows, Linux, iOS, Android](#windows-linux-ios-and-android) · [Using it](#using-it) · [The 40 styles](#the-40-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
+**[Download for Mac](../../releases/latest)** · [Watch it](#watch-it) · [Windows, Linux, iOS, Android](#windows-linux-ios-and-android) · [Using it](#using-it) · [The 41 styles](#the-41-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
 
 ## Watch it
 
-Ten of the styles, recorded straight from the app window (22 s, silent):
+Eight of the styles, recorded from the app's Full Screen in 4K and played here at 1080p (15 s, silent):
 
-https://github.com/user-attachments/assets/1b16d001-c868-4e9b-9bf3-c13207ad13bb
+https://github.com/user-attachments/assets/4d7ec96b-0679-4249-b1b1-1ddc6c936d30
 
-Every family has its own clip further down, in [The 40 styles](#the-40-styles). Here are all 40 at a glance:
+Every family has its own clip further down, in [The 41 styles](#the-41-styles). Here are all 41 at a glance:
 
-[![All 40 LyricScreen styles, each a real capture from the app](docs/media/real/lyricscreen-40-styles-wall.jpg)](../../releases/download/v1.1.30/LyricScreen-App-40-Styles.mp4)
+[![All 41 LyricScreen styles, each recorded from the app's Full Screen](docs/media/real/lyricscreen-41-styles-wall.jpg)](../../releases/download/v1.1.31/LyricScreen-4K-41-Styles.mp4)
 
-▶ **[All 40 styles at full resolution](../../releases/download/v1.1.30/LyricScreen-App-40-Styles.mp4)** (MP4, 3600 × 2080, 60 fps, 2 min, 235 MB) · 🖼 **[Every style as a full-resolution still](../../releases/download/v1.1.30/LyricScreen-Real-Stills.zip)** (ZIP, 90 MB)
+▶ **[All 41 styles in 4K](../../releases/download/v1.1.31/LyricScreen-4K-41-Styles.mp4)** (MP4, 3840 × 2160, 60 fps, 2 min 53 s, 812 MB) · 🖼 **[Every style as a 4K still](../../releases/download/v1.1.31/LyricScreen-4K-Stills.zip)** (ZIP, 55 MB)
 
 ## Download
 
@@ -36,7 +36,7 @@ It updates itself: **Check for Updates…** in the menu bar pulls the newest ver
 
 ## Windows, Linux, iOS and Android
 
-There's also a Flutter version in [`mobile/`](mobile/README.md), with the same 40 styles in the same order. It follows the song your player reports, loads lyrics from LRCLIB, lights the words in time, takes its colours from the album cover, and sends play/pause, skip and seek back to the player. It has Full Screen Lyrics and checks GitHub for updates too.
+There's also a Flutter version in [`mobile/`](mobile/README.md), with the same 41 styles in the same order. It follows the song your player reports, loads lyrics from LRCLIB, lights the words in time, takes its colours from the album cover, and sends play/pause, skip and seek back to the player. It has Full Screen Lyrics and checks GitHub for updates too.
 
 | Platform | Download | Follows |
 | --- | --- | --- |
@@ -68,15 +68,15 @@ All four are on the [latest release](../../releases/latest). GitHub Actions buil
 - **Performance:** frame-rate presets from 30 to 480 fps or Infinite, and resolution presets from 360p to 8K.
 - **Missing or unsynced lyrics:** when LRCLIB has no timed lyrics, LyricScreen can listen on your Mac and line the words up itself. Nothing is uploaded.
 
-## The 40 styles
+## The 41 styles
 
-Each clip and picture below is the style's live preview, recorded from the app window. The clips play each style for about two seconds; the [full-resolution clip](../../releases/download/v1.1.30/LyricScreen-App-40-Styles.mp4) has all 40 at 3600 × 2080.
+Each clip and picture below was recorded from the app's Full Screen at 3840 × 2160 and 60 fps. The clips play each style for about two seconds, at 1080p so GitHub can play them in the page; the [4K clip](../../releases/download/v1.1.31/LyricScreen-4K-41-Styles.mp4) has all 41 at full resolution, each from the start of its line to the end.
 
 ### Kinetic Type
 
 Type that moves on its own.
 
-https://github.com/user-attachments/assets/dcb5d71e-9c05-47b3-8654-075e44be814f
+https://github.com/user-attachments/assets/70268098-3e22-40e9-8cbc-663928133810
 
 <table>
 <tr>
@@ -93,7 +93,7 @@ https://github.com/user-attachments/assets/dcb5d71e-9c05-47b3-8654-075e44be814f
 
 Small scenes built around the line.
 
-https://github.com/user-attachments/assets/92cda3a3-a40e-4cff-8ba4-713ba8673985
+https://github.com/user-attachments/assets/345b4eeb-fae2-4be2-aaa7-3e33f4e1cbe7
 
 <table>
 <tr>
@@ -118,7 +118,7 @@ https://github.com/user-attachments/assets/92cda3a3-a40e-4cff-8ba4-713ba8673985
 
 The song told through a phone's own screens.
 
-https://github.com/user-attachments/assets/57f5f969-6430-40de-8ae8-8efa4166d98a
+https://github.com/user-attachments/assets/4ba16aa6-352a-45b9-ab2b-2cd532836f10
 
 <table>
 <tr>
@@ -139,7 +139,9 @@ https://github.com/user-attachments/assets/57f5f969-6430-40de-8ae8-8efa4166d98a
 
 Light, glass and motion around each word.
 
-https://github.com/user-attachments/assets/05fd45ef-dc87-4021-83ed-8e23e9e00688
+https://github.com/user-attachments/assets/c8a6dd1c-f8d2-424e-a63b-1b3bd361ac3e
+
+https://github.com/user-attachments/assets/beda6d1b-f681-4dbb-8b84-fa48e55a42dd
 
 <table>
 <tr>
@@ -176,7 +178,9 @@ https://github.com/user-attachments/assets/05fd45ef-dc87-4021-83ed-8e23e9e00688
 
 Whole scenes. These are the heavy ones.
 
-https://github.com/user-attachments/assets/8228aefb-ab84-44c4-ad18-ce36be21a60c
+https://github.com/user-attachments/assets/a5eaf2a1-0644-48d2-98c9-9bdae1c18903
+
+https://github.com/user-attachments/assets/06389251-a890-46dc-9515-5112a1c9b94a
 
 <table>
 <tr>
@@ -201,7 +205,7 @@ https://github.com/user-attachments/assets/8228aefb-ab84-44c4-ad18-ce36be21a60c
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/real/styles/stained-glass.jpg" alt="Stained Glass style, captured from the LyricScreen app" width="100%"><br><strong>Stained Glass</strong><br><sub>Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters.</sub></td>
-<td width="50%" valign="top"><img src="docs/media/real/styles/fireworks.jpg" alt="Fireworks style, rendered by LyricScreen" width="100%"><br><strong>Fireworks</strong><br><sub>Comets climb over a harbour skyline and burst into each word; it burns like lancework as it's sung, then flares and burns out in embers.</sub></td>
+<td width="50%" valign="top"><img src="docs/media/real/styles/fireworks.jpg" alt="Fireworks style, captured from the LyricScreen app" width="100%"><br><strong>Fireworks</strong><br><sub>Comets climb over a harbour skyline and burst into each word; it burns like lancework as it's sung, then flares and burns out in embers.</sub></td>
 </tr>
 </table>
 
@@ -221,6 +225,8 @@ The Mac app only needs the Xcode Command Line Tools.
 ./build.sh                                  # build/LyricScreen.app
 ./package.sh                                # universal (Apple silicon + Intel) dist/LyricScreen.zip
 tools/render.sh visual /tmp/frames 5 9      # render style frames to PNGs
+tools/capture4k.sh ~/Captures/raw           # record every style's Full Screen in 4K, frame by frame
+tools/readme-media.sh ~/Captures/raw ~/Captures/out   # this README's pictures and clips from that
 tools/smooth.sh visual                      # smoothness probe
 tools/clocksim.sh                           # song clock simulator
 tools/gentest.sh                            # lyric alignment and timing checks

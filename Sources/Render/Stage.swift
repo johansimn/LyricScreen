@@ -351,7 +351,7 @@ private final class StageLayerNSView: NSView {
 
         autoreleasepool {
             var live = env
-            if !env.reduceMotion, env.surface != .preview {
+            if !env.reduceMotion, env.surface != .preview, !CaptureMode.isOn {
                 switch stage {
                 case .djBooth, .flame, .hyperspace: live.dynamics = AudioSync.shared.visualDynamics
                 case .effect(let effect) where effect.kind == .aurora: live.dynamics = AudioSync.shared.visualDynamics

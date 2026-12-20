@@ -361,6 +361,8 @@ final class FrameDriver: NSView {
     var demand: (Double) -> FrameDemand = { _ in .animating(fps: 60) } { didSet { reevaluate() } }
     var visible = true { didSet { if visible != oldValue { reevaluate() } } }
     var reduceMotion = false
+    /// Capture mode: the link never runs; the recorder publishes every frame's time itself.
+    var held = false { didSet { reevaluate() } }
     var overviewDuration: Double? {
         didSet {
             guard overviewDuration != oldValue else { return }
@@ -410,6 +412,7 @@ final class FrameDriver: NSView {
     func reevaluate() {
         guard let link else { return }
         cancelWake()
+        if held { link.isPaused = true; return }
         if visible {
             let now = CACurrentMediaTime()
             setRate(for: demand(overviewDuration.map { overviewTime(now, duration: $0) } ?? clock.songTime(atHost: now)))
