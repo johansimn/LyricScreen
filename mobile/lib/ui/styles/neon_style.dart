@@ -74,25 +74,43 @@ class NeonStyle extends FxStyle {
     return const RGBA(1, 0.9, 0.78).mix(vivid, smoothstep(0.06, 0.2, s));
   }
 
-  static MacFont skeletonFont(double size) => MacFont(size, family: LyricFontChoice.sfRounded.family, weight: FontWeight.w100, variable: true);
+  static MacFont skeletonFont(double size) => _HairlineFont(size);
 
-  /// The word's letters in the hairline face: (letter, x0, x1) from the word's left edge.
-  static final Map<String, List<(String, double, double)>> _tubeCache = {};
-  static List<(String, double, double)> tubes(String text, MacFont font, double track) {
+  /// The word's letters in the hairline face, from the word's left edge: (letter, pen x, ink x0,
+  /// ink x1). As on the Mac, a tube's extent is its glyph's ink (`boundingBoxOfPath`), not its
+  /// advance: the strike times run across the ink, so a word's last letter strikes later than
+  /// its advance box would put it. Until a letter's ink has been read back the advance box stands
+  /// in (that list is not cached).
+  static final Map<String, List<(String, double, double, double)>> _tubeCache = {};
+  static List<(String, double, double, double)> tubes(String text, MacFont font, double track) {
     final key = '$text|${font.key}|${track.toStringAsFixed(2)}';
     final hit = _tubeCache[key];
     if (hit != null) return hit;
-    final out = <(String, double, double)>[];
-    var prefix = '';
-    var x = 0.0;
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: font.style(const Color(0xFFFFFFFF))),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final out = <(String, double, double, double)>[];
+    var exact = true;
+    var i = 0;
     var k = 0;
     for (final ch in text.characters) {
-      prefix += ch;
-      final nx = MacText.measure(prefix, font).width;
-      if (ch.trim().isNotEmpty) out.add((ch, x + k * track, nx + k * track));
-      x = nx;
+      final n = ch.length;
+      if (ch.trim().isNotEmpty) {
+        // The glyph's pen position in the shaped word (kerning included, as CTRun positions).
+        final boxes = tp.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + n));
+        final x0 = boxes.isEmpty ? 0.0 : boxes.first.left, x1 = boxes.isEmpty ? x0 : boxes.last.right;
+        final pen = x0 + k * track;
+        final ink = GlyphInk.of(ch, font);
+        if (ink == null) exact = false;
+        out.add((ch, pen, ink == null ? pen : pen + ink.$1, ink == null ? x1 + k * track : pen + ink.$2));
+      }
+      i += n;
       k++;
     }
+    tp.dispose();
+    if (!exact) return out;
     if (_tubeCache.length > 2000) _tubeCache.clear();
     return _tubeCache[key] = out;
   }
@@ -112,7 +130,8 @@ class NeonStyle extends FxStyle {
     final glassTint = RGBA(env.colors.text.r, env.colors.text.g, env.colors.text.b);
 
     final maxRows = p.lines.map((l) => l.rows).fold<int>(1, math.max).toDouble();
-    final cy = p.centreY();
+    final top = env.topInset;
+    final cy = top + (p.H - top) * 0.5; // p.centreY(env)
     final half = p.lineHeight * maxRows / 2 + fs * 0.1;
     double rowCentre(int j) => cy + (j.isEven ? -half : half);
     canvas.save();
@@ -124,7 +143,7 @@ class NeonStyle extends FxStyle {
         }
       }
       final tall = 2 * half + p.lineHeight * maxRows;
-      final k = math.max(1.0, math.min(1.32, math.min(p.W * 0.86 / widest, p.H * 0.62 / tall)));
+      final k = math.max(1.0, math.min(1.32, math.min(p.W * 0.86 / widest, (p.H - top) * 0.62 / tall)));
       canvas.translate(p.W / 2, cy);
       canvas.scale(k, k);
       canvas.translate(-p.W / 2, -cy);
@@ -148,10 +167,13 @@ class NeonStyle extends FxStyle {
       for (var wi = 0; wi < l.words.length; wi++) {
         final w = l.words[wi];
         if (w.letters.isEmpty) continue;
-        final h0 = w.letters.first.x0, h1 = w.letters.last.x1;
+        // The layout word's ink extent (its first letter's ink left, its last letter's ink right).
+        final first = w.letters.first, end = w.letters.last;
+        final i0 = GlyphInk.of(first.text, p.font), i1 = GlyphInk.of(end.text, p.font);
+        final h0 = i0 == null ? first.x0 : first.x0 + i0.$1, h1 = i1 == null ? end.x1 : end.x0 + i1.$2;
         final ts = tubes(w.text, font, track);
         if (ts.isEmpty) continue;
-        final l0 = ts.first.$2, l1 = ts.last.$3;
+        final l0 = ts.first.$3, l1 = ts.last.$4;
         final o = p.origin(l, w, p.W / 2, y);
         final dx = o.dx + (h0 + h1) / 2 - (l0 + l1) / 2;
         final span = math.max(l1 - l0, 1), dur = math.max(w.end - w.start, 0.1);
@@ -160,16 +182,16 @@ class NeonStyle extends FxStyle {
           final at = Offset(dx + tube.$2, o.dy);
           all.add((tube.$1, at));
           count += 1;
-          final strike = w.start + 0.9 * dur * (tube.$2 - l0) / span;
+          final strike = w.start + 0.9 * dur * (tube.$3 - l0) / span;
           final age = t - strike;
           if (age <= 0) continue;
-          final cutAt = cut + 0.24 * clamp01((dx + tube.$2 - p.W * 0.1) / math.max(p.W * 0.8, 1));
+          final cutAt = cut + 0.24 * clamp01((dx + tube.$3 - p.W * 0.1) / math.max(p.W * 0.8, 1));
           final b = ignite(age, j, wi, li, p.seed, env.reduceMotion) * powerDown(t - cutAt);
           final f = flash(age);
           if (b <= 0.004) continue;
           litSum += b;
-          lx0 = math.min(lx0, dx + tube.$2);
-          lx1 = math.max(lx1, dx + tube.$3);
+          lx0 = math.min(lx0, dx + tube.$3);
+          lx1 = math.max(lx1, dx + tube.$4);
           lit.add((tube.$1, at, b, f));
         }
       }
@@ -245,10 +267,12 @@ class NeonStyle extends FxStyle {
         canvas.restore();
       }
     }
+    // A GraphicsContext.drawLayer whose own context is plusLighter: the strokes add up inside the
+    // layer, and the layer is composited normally (source-over), not added to what is under it.
     void light(double radius, double width, double alpha, RGBA color) {
-      canvas.saveLayer(null, Paint()..blendMode = BlendMode.plus);
+      canvas.saveLayer(null, Paint());
       for (final (ch, at, b, f) in lit) {
-        stroke(ch, at, color.alpha(math.min(1, alpha * b * (1 + 0.6 * f))).color, width, blur: radius);
+        stroke(ch, at, color.alpha(math.min(1, alpha * b * (1 + 0.6 * f))).color, width, blur: radius, blend: BlendMode.plus);
       }
       canvas.restore();
     }
@@ -267,5 +291,83 @@ class NeonStyle extends FxStyle {
       stroke(ch, at, hot.color, math.max(0.01, D * 0.26 - stem));
     }
     canvas.restore();
+  }
+}
+
+/// SF Rounded Ultralight as the Mac's `NSFont.systemFont(ofSize:weight: .ultraLight)` with the
+/// rounded design resolves it: the variable face at wght 28.93. (FontWeight.w100 asks for wght 100,
+/// a visibly heavier and wider skeleton.) Faces without a wght axis ignore it.
+class _HairlineFont extends MacFont {
+  _HairlineFont(super.size) : super(family: LyricFontChoice.sfRounded.family, weight: FontWeight.w100, variable: true);
+
+  @override
+  List<FontVariation>? get variations => const [FontVariation('wght', 28.93)];
+
+  @override
+  String get key => '${super.key}|hairline';
+}
+
+/// A letter's ink extent, as the Mac reads it from the glyph's outline (`boundingBoxOfPath`).
+/// Flutter has no glyph outlines, so each letter is rasterised once, magnified to about [size]
+/// pixels per em, and its inked columns read back. The read-back is asynchronous: [of] is null
+/// until it lands, then [GlyphSampler.revision] repaints the stages.
+abstract final class GlyphInk {
+  static const size = 128.0;
+  static final Map<String, (double, double)?> _done = {};
+  static final Set<String> _pending = {};
+
+  /// (left, right) of [ch]'s ink from its pen position, in [font]'s points; null while unmeasured
+  /// (or when it has no ink).
+  static (double, double)? of(String ch, MacFont font) {
+    final key = '$ch|${font.key}';
+    if (_done.containsKey(key)) return _done[key];
+    if (_pending.add(key)) {
+      _measure(ch, font).then((ink) {
+        _pending.remove(key);
+        if (_done.length > 4000) _done.clear();
+        _done[key] = ink;
+        GlyphSampler.revision.value++;
+      }, onError: (Object _) {
+        _pending.remove(key);
+      });
+    }
+    return null;
+  }
+
+  static Future<(double, double)?> _measure(String ch, MacFont font) async {
+    final tp = TextPainter(
+      text: TextSpan(text: ch, style: font.style(const Color(0xFFFFFFFF))),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final k = size / math.max(font.size, 1);
+    final pad = font.size * 0.5;
+    final w = ((tp.width + pad * 2) * k).ceil(), h = ((tp.height + pad * 2) * k).ceil();
+    if (w <= 0 || h <= 0 || w * h > 4000000) {
+      tp.dispose();
+      return null;
+    }
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec)..scale(k);
+    tp.paint(c, Offset(pad, pad));
+    tp.dispose();
+    final image = await rec.endRecording().toImage(w, h);
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    if (data == null) return null;
+    // A column counts when one of its pixels is at least half covered: the outline's edge then
+    // lies within half a pixel of the column's left (or right) side.
+    var lo = -1, hi = -1;
+    for (var x = 0; x < w; x++) {
+      for (var y = 0; y < h; y++) {
+        if (data.getUint8((y * w + x) * 4 + 3) >= 128) {
+          if (lo < 0) lo = x;
+          hi = x;
+          break;
+        }
+      }
+    }
+    if (lo < 0) return null;
+    return (lo / k - pad, (hi + 1) / k - pad);
   }
 }

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/apple_assets.dart';
 import '../../core/models.dart';
 import '../color_utils.dart';
 import 'mac_kit.dart';
@@ -211,8 +212,14 @@ abstract final class PhoneKit {
     return '$h12:${mm.toString().padLeft(2, '0')} ${h24 < 12 ? 'AM' : 'PM'}';
   }
 
-  /// An icon glyph (the Mac's SF Symbols map to Material icons) centred at [c].
-  static void icon(Canvas canvas, IconData icon, double size, Color color, Offset c) {
+  /// The Mac's SF Symbol centred at [c] where the phone draws them (iOS): [symbol], or the one
+  /// [icon] stands in for, at [pointSize] (the Mac's font size) and [weight]. Elsewhere, or until the
+  /// symbol arrives, the Material [icon] at [size].
+  static void icon(Canvas canvas, IconData icon, double size, Color color, Offset c,
+      {String? symbol, double? pointSize, int weight = 600}) {
+    if (SymbolImages.draw(canvas, symbol ?? sfSymbolFor(icon), pointSize ?? size / 1.1, color, c, weight: weight, hierarchical: false)) {
+      return;
+    }
     final tp = TextPainter(
       text: TextSpan(
         text: String.fromCharCode(icon.codePoint),
