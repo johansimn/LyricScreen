@@ -756,8 +756,9 @@ struct FireworksStyle: LyricStyle {
         let haloCap = low ? 60 : (g.full ? 420 : 320)
         var rockets: [(Shell, Double)] = []
 
-        /// Bucket for colour c at alpha a, or -1 when too faint to draw.
+        /// Bucket for colour c at alpha a, or -1 when too faint to draw (or not a number).
         @inline(__always) func bucket(_ c: Int, _ a: Double) -> Int {
+            guard a > 0 else { return -1 }
             let lv = Int((min(a, 1) * Double(levels)).rounded()) - 1
             return lv < 0 ? -1 : c * levels + lv
         }
@@ -815,7 +816,7 @@ struct FireworksStyle: LyricStyle {
                     q.x += (a - 0.5) * fs * 0.25 * e
                     q.y += 0.5 * fs * 1.6 * e * e + (b - 0.5) * fs * 0.06
                     let x = e / len
-                    let ga = al * pow(1 - x, 1.3) * flicker(key, m, 28, 0.5)
+                    let ga = al * pow(max(0, 1 - x), 1.3) * flicker(key, m, 28, 0.5)
                     let bi = bucket(x < 0.2 ? WHITE : GOLD, ga)
                     if bi >= 0 { Self.dot(&back[bi], q, max(0.5, (1.05 - 0.4 * x) * u)) }
                 }
@@ -1023,7 +1024,7 @@ struct FireworksStyle: LyricStyle {
                                 let pt = Self.fly(start, svx, svy, g: fs * 3.2, k: 3.2, age)
                                 let p0 = Self.fly(start, svx, svy, g: fs * 3.2, k: 3.2, max(0, age - 0.035))
                                 let x = age / life
-                                let al = pow(1 - x, 1.3) * flicker(s.salt, m, 34, 0.6) * (bright ? 1 : 0.75)
+                                let al = pow(max(0, 1 - x), 1.3) * flicker(s.salt, m, 34, 0.6) * (bright ? 1 : 0.75)
                                 let bi = bucket(x < 0.15 ? WHITE : (x < 0.6 ? GOLD : EMBER), al)
                                 let r = ((trunk ? 1.5 : 1.0) + (bright ? 0.6 : 0) - 0.5 * x) * u * (0.7 + 0.3 * f)
                                 if bi >= 0 { Self.streak(&back[bi], pt, p0, max(0.45, r)) }
@@ -1087,7 +1088,7 @@ struct FireworksStyle: LyricStyle {
                             let p1 = Self.fly(start, cos(ang) * sp, sin(ang) * sp - fs * 0.6, g: fs * 3, k: 4.2, age)
                             let p0 = Self.fly(start, cos(ang) * sp, sin(ang) * sp - fs * 0.6, g: fs * 3, k: 4.2, max(0, age - 0.028))
                             let x = age / life
-                            let bi = bucket(x < 0.15 ? WHITE : GOLD, pow(1 - x, 1.1))
+                            let bi = bucket(x < 0.15 ? WHITE : GOLD, pow(max(0, 1 - x), 1.1))
                             if bi >= 0 { Self.streak(&over[bi], p1, p0, max(0.5, (1.2 - 0.45 * x) * u)) }
                         }
                         // Glitter twinkles over the part already sung.
@@ -1147,7 +1148,7 @@ struct FireworksStyle: LyricStyle {
                             let p1 = Self.fly(start, vx, vy, g: fs * 2.6, k: 2.0, age)
                             let p0 = Self.fly(start, vx, vy, g: fs * 2.6, k: 2.0, max(0, age - 0.05))
                             let x = age / life
-                            let al = pow(1 - x, 1.2) * (x > 0.4 ? flicker(w.salt, m, 24, 0.6) : 1) * 0.9
+                            let al = pow(max(0, 1 - x), 1.2) * (x > 0.4 ? flicker(w.salt, m, 24, 0.6) : 1) * 0.9
                             let bi = bucket(x < 0.15 ? WHITE : (x < 0.55 ? GOLD : EMBER), al)
                             if bi >= 0 { Self.streak(&over[bi], p1, p0, max(0.5, (1.1 - 0.4 * x) * u)) }
                         }
@@ -1179,7 +1180,7 @@ struct FireworksStyle: LyricStyle {
                                 let p0 = Self.fly(start, vx, vy, g: fs * 2.3, k: 2.1, max(0, age - 0.045))
                                 let pt = Self.fly(start, vx, vy, g: fs * 2.3, k: 2.1, max(0, age - 0.2))
                                 let x = age / life
-                                var al = pow(1 - x, 1.15) * smoothstep(0, 0.03, age)
+                                var al = pow(max(0, 1 - x), 1.15) * smoothstep(0, 0.03, age)
                                 if x > 0.3 { al *= flicker(w.salt &+ k, j, 22, 0.64) }
                                 let r = max(0.55, (1.4 - 0.6 * x) * u)
                                 let bi = bucket(x < 0.08 ? WHITE : (x < 0.5 ? GOLD : EMBER), al)
@@ -1294,7 +1295,7 @@ struct FireworksStyle: LyricStyle {
                     let x = gl.c.x + side * 2 * spread + sin(t * (1.3 + 2 * c) + Double(j)) * 2.5 * u * (1 + 2 * f)
                     let len = fs * (0.1 + 0.42 * c) * (0.45 + f) * wide
                     let tw = 0.5 + 0.5 * sin(t * (5 + 7 * b) + Double(j) * 1.7)
-                    let al = k * 1.15 * pow(1 - f, 0.5) * tw * (1 - abs(side) * 1.1)
+                    let al = k * 1.15 * pow(max(0, 1 - f), 0.5) * tw * (1 - abs(side) * 1.1)
                     let ci = gl.flash > 0.3 ? WHITE : gl.ci
                     let bi = bucket(ci, al)
                     if bi >= 0 { water[bi].addRect(CGRect(x: x - len / 2, y: y, width: len, height: max(0.7, (0.7 + 1.1 * f) * u))) }
@@ -1498,7 +1499,7 @@ struct FireworksStyle: LyricStyle {
             let y = pf.y + pf.vy * damp + (wy - pf.rise) * age
             let spread = 1 + pf.grow * age.squareRoot()
             let size = pf.size * spread
-            var a = pf.density * smoothstep(0, 0.45, age) * pow(1 - age / pf.life, 1.3) / (0.6 + 0.4 * spread)
+            var a = pf.density * smoothstep(0, 0.45, age) * pow(max(0, 1 - age / pf.life), 1.3) / (0.6 + 0.4 * spread)
             guard a > 0.006, x + size > 0, x - size < g.W, y + size > 0, y - size < g.horizon + size * 0.3 else { continue }
             // Lit by the city from below, by every burst near it and by the words burning under it.
             let low01 = clamp01((y - g.top) / max(g.horizon - g.top, 1))
