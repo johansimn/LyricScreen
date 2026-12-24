@@ -16,9 +16,9 @@ I made LyricScreen because I wanted lyrics that feel like part of the song. It s
 
 ### The film
 
-[![The LyricScreen film: a play button between the Spotify and Apple Music icons, under the words Press play](docs/media/film/lyricscreen-film.jpg)](../../releases/download/v1.1.31/LyricScreen-landscape-4K60.mp4)
+https://github.com/user-attachments/assets/6dd9f023-7d28-4144-83b5-ff62602e529b
 
-▶ **[Watch the film in 4K](../../releases/download/v1.1.31/LyricScreen-landscape-4K60.mp4)** (MP4, 3840 × 2160, 60 fps, 30 s, with sound, 216 MB) · **[Vertical version](../../releases/download/v1.1.31/LyricScreen-vertical-4K60.mp4)** (2160 × 3840, 216 MB)
+Playing here in 1080p. Full quality: **[the film in 4K](../../releases/download/v1.1.31/LyricScreen-landscape-4K60.mp4)** (MP4, 3840 × 2160, 60 fps, 30 s, with sound, 216 MB) · **[Vertical version](../../releases/download/v1.1.31/LyricScreen-vertical-4K60.mp4)** (2160 × 3840, 216 MB)
 
 Nine of the 41 styles in 30 seconds: Visual, Ship, Fisheye, Branches, Constellation, Messages, Aurora, Origami and Fireworks. The app's own code draws the styles. The backgrounds, the MacBook and the transitions were made for the film, so it isn't a screen recording. The music is my own track, *Afterglow Signal*. Sound effects by Keeran Jagadesan (MIT).
 
