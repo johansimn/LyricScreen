@@ -8,11 +8,21 @@ I made LyricScreen because I wanted lyrics that feel like part of the song. It s
 
 ![The LyricScreen window, recorded on a Mac, with the DJ Booth style playing](docs/media/real/lyricscreen-app-dj-booth.jpg)
 
-> **Every picture and clip on this page is a real screen recording of LyricScreen running on a MacBook Pro.** The styles were recorded from the app's own Full Screen on a 3840 × 2160 display the recorder adds to the Mac while it runs, at 60 fps and one frame at a time: the app puts each frame on the screen and the recorder takes it from there, so no frame is ever dropped or doubled. Nothing is rendered separately or mocked up; the clips only add crossfades and a label with each style's name. The words are LyricScreen's own sample lines, which every style plays while you browse.
+> **Every picture and clip on this page, apart from [the film](#the-film), is a real screen recording of LyricScreen running on a MacBook Pro.** The styles were recorded from the app's own Full Screen on a 3840 × 2160 display the recorder adds to the Mac while it runs, at 60 fps and one frame at a time: the app puts each frame on the screen and the recorder takes it from there, so no frame is ever dropped or doubled. Nothing in those recordings is rendered separately or mocked up; the clips only add crossfades and a label with each style's name. The words are LyricScreen's own sample lines, which every style plays while you browse.
 
 **[Download for Mac](../../releases/latest)** · [Watch it](#watch-it) · [Windows, Linux, iOS, Android](#windows-linux-ios-and-android) · [Using it](#using-it) · [The 41 styles](#the-41-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
 
 ## Watch it
+
+### The film
+
+[![The LyricScreen film: a play button between the Spotify and Apple Music icons, under the words Press play](docs/media/film/lyricscreen-film.jpg)](../../releases/download/v1.1.31/LyricScreen-landscape-4K60.mp4)
+
+▶ **[Watch the film in 4K](../../releases/download/v1.1.31/LyricScreen-landscape-4K60.mp4)** (MP4, 3840 × 2160, 60 fps, 30 s, with sound, 216 MB) · **[Vertical version](../../releases/download/v1.1.31/LyricScreen-vertical-4K60.mp4)** (2160 × 3840, 216 MB)
+
+Nine of the 41 styles in 30 seconds: Visual, Ship, Fisheye, Branches, Constellation, Messages, Aurora, Origami and Fireworks. The app's own code draws the styles. The backgrounds, the MacBook and the transitions were made for the film, so it isn't a screen recording. The music is my own track, *Afterglow Signal*. Sound effects by Keeran Jagadesan (MIT).
+
+### Recorded from the app
 
 Eight of the styles, recorded from the app's Full Screen in 4K and played here at 1080p (15 s, silent):
 
