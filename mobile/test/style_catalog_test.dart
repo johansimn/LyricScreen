@@ -13,18 +13,33 @@ void main() {
       expect(StyleID.fromName('unknown'), StyleID.visual);
     });
 
-    test('has all 41 styles in the same order as macOS', () {
-      expect(StyleID.values, hasLength(41));
+    test('has all 40 styles in the same order as macOS', () {
+      expect(StyleID.values, hasLength(40));
       expect(StyleID.values.map((s) => s.title).toList(), [
         'Ship', 'Fisheye', 'Visual', 'Fisheye Visual',
         'Codestyle', 'Codestyle Visual', 'Branches', 'Web', 'Constellation', 'Typeset', 'Typeset Inverted',
         'Messages', 'Money', 'Map', 'Japan 3D', 'Notifications',
         'Aurora', 'Ink', 'Neon', 'Departures', 'Vinyl', 'Stardust', 'Prism', 'Rain', 'Orbit', 'Scope',
         'Liquid Glass', 'Halo', 'Spatial',
-        'Construction', 'Cables', 'Hyperspace', 'Flame', 'Origami', 'Mosaic', 'DJ Booth', 'Darts', 'Slime', 'Cereal', 'Stained Glass',
+        'Construction', 'Cables', 'Hyperspace', 'Flame', 'Origami', 'Mosaic', 'DJ Booth', 'Darts', 'Slime', 'Cereal',
         'Fireworks',
       ]);
-      expect(StyleID.values.map((s) => s.name).toSet(), hasLength(41));
+      expect(StyleID.values.map((s) => s.name).toSet(), hasLength(40));
+    });
+
+    test('removed style falls back to Visual and its pin is dropped', () {
+      expect(StyleID.fromName('stainedGlass'), StyleID.visual);
+      final dir = Directory.systemTemp.createTempSync('lyricscreen_style_migration_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/settings.json';
+      File(path).writeAsStringSync(jsonEncode({
+        'style': 'stainedGlass',
+        'pinned': ['messages', 'stainedGlass', 'mosaic'],
+      }));
+      final settings = AppSettings(settingsPath: path);
+      addTearDown(settings.dispose);
+      expect(settings.style, StyleID.visual);
+      expect(settings.pinned, [StyleID.messages, StyleID.mosaic]);
     });
 
     test('family counts match the five families', () {
@@ -33,7 +48,7 @@ void main() {
       expect(count(StyleFamily.motionScenes), 7);
       expect(count(StyleFamily.phoneScreens), 5);
       expect(count(StyleFamily.visualizers), 13);
-      expect(count(StyleFamily.showpieces), 12);
+      expect(count(StyleFamily.showpieces), 11);
     });
 
     test('every style has a blurb and three valid backdrop colors', () {

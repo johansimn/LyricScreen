@@ -38,13 +38,13 @@ let styleInfo: [String: (title: String, family: String)] = [
     "construction": ("Construction", "Showpieces"), "cables": ("Cables", "Showpieces"), "hyperspace": ("Hyperspace", "Showpieces"),
     "flame": ("Flame", "Showpieces"), "origami": ("Origami", "Showpieces"), "mosaic": ("Mosaic", "Showpieces"),
     "djBooth": ("DJ Booth", "Showpieces"), "darts": ("Darts", "Showpieces"), "slime": ("Slime", "Showpieces"),
-    "cereal": ("Cereal", "Showpieces"), "stainedGlass": ("Stained Glass", "Showpieces"), "fireworks": ("Fireworks", "Showpieces"),
+    "cereal": ("Cereal", "Showpieces"), "fireworks": ("Fireworks", "Showpieces"),
 ]
 let readmeOrder = ["ship", "fisheye", "visual", "fisheyeVisual", "codestyle", "codestyleVisual", "branches", "web",
                    "constellation", "typeset", "typesetInverted", "messages", "money", "map", "japanMap", "notifications",
                    "aurora", "ink", "neon", "matrix", "vinyl", "stardust", "prism", "rain", "orbit", "scope", "liquidGlass",
                    "halo", "spatial", "construction", "cables", "hyperspace", "flame", "origami", "mosaic", "djBooth",
-                   "darts", "slime", "cereal", "stainedGlass", "fireworks"]
+                   "darts", "slime", "cereal", "fireworks"]
 
 func kebab(_ id: String) -> String {
     id.reduce(into: "") { s, c in
@@ -135,12 +135,12 @@ func wall(_ dir: String, _ out: String) {
         }
         canvas = label.composited(over: tile).transformed(by: CGAffineTransform(translationX: o.x, y: o.y)).composited(over: canvas)
     }
-    // The 42nd cell and the header.
+    // The next cell and the header.
     let o = origin(readmeOrder.count)
     let brand = drawn(CGSize(width: W, height: H)) { _ in
         NSColor(white: 1, alpha: 0.06).setFill()
         NSBezierPath(roundedRect: NSRect(x: o.x, y: o.y, width: tileW, height: tileH), xRadius: 18, yRadius: 18).fill()
-        let big = NSAttributedString(string: "41", attributes: [.font: NSFont.systemFont(ofSize: 120, weight: .bold),
+        let big = NSAttributedString(string: String(readmeOrder.count), attributes: [.font: NSFont.systemFont(ofSize: 120, weight: .bold),
                                                                   .foregroundColor: NSColor.white])
         big.draw(at: NSPoint(x: o.x + 28, y: o.y + tileH - 158))
         let small = NSAttributedString(string: "styles · 3840 × 2160 · 60 fps", attributes: [

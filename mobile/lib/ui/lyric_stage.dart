@@ -45,7 +45,6 @@ import 'styles/notifications_style.dart';
 import 'styles/ink_style.dart';
 import 'styles/matrix_style.dart';
 import 'styles/mosaic_style.dart';
-import 'styles/stained_glass_style.dart';
 import 'styles/orbit_style.dart';
 import 'styles/origami_style.dart';
 import 'styles/stardust_style.dart';
@@ -231,7 +230,6 @@ class LyricStage extends StatelessWidget {
       StyleID.darts => DartsStage(args: effectArgs),
       StyleID.slime => SlimeStage(args: effectArgs),
       StyleID.cereal => CerealStage(args: effectArgs),
-      StyleID.stainedGlass => StainedGlassStage(args: effectArgs),
       StyleID.fireworks => MacStyleStage<FireworksPrepared>(style: const FireworksStyle(), args: effectArgs),
     };
     final fullBleed = switch (style) {
@@ -239,7 +237,7 @@ class LyricStage extends StatelessWidget {
       StyleID.matrix || StyleID.stardust || StyleID.orbit ||
       StyleID.construction || StyleID.cables || StyleID.hyperspace ||
       StyleID.flame || StyleID.origami || StyleID.mosaic ||
-      StyleID.djBooth || StyleID.darts || StyleID.slime || StyleID.cereal || StyleID.stainedGlass ||
+      StyleID.djBooth || StyleID.darts || StyleID.slime || StyleID.cereal ||
       StyleID.fireworks => true,
       _ => false,
     };

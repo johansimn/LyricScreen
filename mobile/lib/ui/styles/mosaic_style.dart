@@ -311,7 +311,7 @@ _MosaicPrepared _prepareMosaic(EffectStageArgs args, double dpr, {required bool 
   final score = MaterialScore.build(args.lyrics, layout, args.canvas);
   final center = Offset(W / 2, top + h * 0.5);
   final pitch = fs * (lowPower ? 0.17 : 0.118);
-  // Seeded from the words and their onsets as laid out (StainedGlassStyle.songSeed on the Mac).
+  // Seeded from the words and their onsets as laid out (MosaicStyle.songSeed on the Mac).
   var songSeed = 0x51A1E5;
   for (final line in layout.lines) {
     for (final w in line.words) {

@@ -1,16 +1,16 @@
 # LyricScreen
 
-Word-by-word lyrics for Spotify and Apple Music on your Mac. Put them on your lock screen or let one of 41 styles take over the whole display. Each word lights up as it's sung.
+Word-by-word lyrics for Spotify and Apple Music on your Mac. Put them on your lock screen or let one of 40 styles take over the whole display. Each word lights up as it's sung.
 
 I made LyricScreen because I wanted lyrics that feel like part of the song. It sits in the menu bar and stays out of the way until you hit play.
 
-[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![41 styles](https://img.shields.io/badge/styles-41-7c3aed?style=flat-square)](#the-41-styles) [![Windows · Linux · iOS · Android](https://img.shields.io/badge/also-Windows%20·%20Linux%20·%20iOS%20·%20Android-2563eb?style=flat-square)](#windows-linux-ios-and-android) [![Latest release](https://img.shields.io/github/v/release/johansimn/LyricScreen?style=flat-square&label=release)](../../releases/latest)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?style=flat-square)](#download) [![40 styles](https://img.shields.io/badge/styles-40-7c3aed?style=flat-square)](#the-40-styles) [![Windows · Linux · iOS · Android](https://img.shields.io/badge/also-Windows%20·%20Linux%20·%20iOS%20·%20Android-2563eb?style=flat-square)](#windows-linux-ios-and-android) [![Latest release](https://img.shields.io/github/v/release/johansimn/LyricScreen?style=flat-square&label=release)](../../releases/latest)
 
 ![The LyricScreen window, recorded on a Mac, with the DJ Booth style playing](docs/media/real/lyricscreen-app-dj-booth.jpg)
 
 > **Every picture and clip on this page, apart from [the film](#the-film), is a real screen recording of LyricScreen running on a MacBook Pro.** The styles were recorded from the app's own Full Screen on a 3840 × 2160 display the recorder adds to the Mac while it runs, at 60 fps and one frame at a time: the app puts each frame on the screen and the recorder takes it from there, so no frame is ever dropped or doubled. Nothing in those recordings is rendered separately or mocked up; the clips only add crossfades and a label with each style's name. The words are LyricScreen's own sample lines, which every style plays while you browse.
 
-**[Download for Mac](../../releases/latest)** · [Watch it](#watch-it) · [Windows, Linux, iOS, Android](#windows-linux-ios-and-android) · [Using it](#using-it) · [The 41 styles](#the-41-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
+**[Download for Mac](../../releases/latest)** · [Watch it](#watch-it) · [Windows, Linux, iOS, Android](#windows-linux-ios-and-android) · [Using it](#using-it) · [The 40 styles](#the-40-styles) · [How it works](#how-it-works) · [Build](#build) · [Limits](#limits)
 
 ## Watch it
 
@@ -20,19 +20,11 @@ https://github.com/user-attachments/assets/6dd9f023-7d28-4144-83b5-ff62602e529b
 
 Playing here in 1080p. Full quality: **[the film in 4K](../../releases/download/v1.1.31/LyricScreen-landscape-4K60.mp4)** (MP4, 3840 × 2160, 60 fps, 30 s, with sound, 216 MB) · **[Vertical version](../../releases/download/v1.1.31/LyricScreen-vertical-4K60.mp4)** (2160 × 3840, 216 MB)
 
-Nine of the 41 styles in 30 seconds: Visual, Ship, Fisheye, Branches, Constellation, Messages, Aurora, Origami and Fireworks. The app's own code draws the styles. The backgrounds, the MacBook and the transitions were made for the film, so it isn't a screen recording. The music is my own track, *Afterglow Signal*. Sound effects by Keeran Jagadesan (MIT).
+Nine of the 40 styles in 30 seconds: Visual, Ship, Fisheye, Branches, Constellation, Messages, Aurora, Origami and Fireworks. The app's own code draws the styles. The backgrounds, the MacBook and the transitions were made for the film, so it isn't a screen recording. The music is my own track, *Afterglow Signal*. Sound effects by Keeran Jagadesan (MIT).
 
 ### Recorded from the app
 
-Eight of the styles, recorded from the app's Full Screen in 4K and played here at 1080p (15 s, silent):
-
-https://github.com/user-attachments/assets/4d7ec96b-0679-4249-b1b1-1ddc6c936d30
-
-Every family has its own clip further down, in [The 41 styles](#the-41-styles). Here are all 41 at a glance:
-
-[![All 41 LyricScreen styles, each recorded from the app's Full Screen](docs/media/real/lyricscreen-41-styles-wall.jpg)](../../releases/download/v1.1.31/LyricScreen-4K-41-Styles.mp4)
-
-▶ **[All 41 styles in 4K](../../releases/download/v1.1.31/LyricScreen-4K-41-Styles.mp4)** (MP4, 3840 × 2160, 60 fps, 2 min 53 s, 812 MB) · 🖼 **[Every style as a 4K still](../../releases/download/v1.1.31/LyricScreen-4K-Stills.zip)** (ZIP, 55 MB)
+See the [40 styles](#the-40-styles) below for individual screen captures and family clips.
 
 ## Download
 
@@ -46,7 +38,7 @@ It updates itself: **Check for Updates…** in the menu bar pulls the newest ver
 
 ## Windows, Linux, iOS and Android
 
-There's also a Flutter version in [`mobile/`](mobile/README.md), with the same 41 styles in the same order. It follows the song your player reports, loads lyrics from LRCLIB, lights the words in time, takes its colours from the album cover, and sends play/pause, skip and seek back to the player. It has Full Screen Lyrics and checks GitHub for updates too.
+There's also a Flutter version in [`mobile/`](mobile/README.md), with the same 40 styles in the same order. It follows the song your player reports, loads lyrics from LRCLIB, lights the words in time, takes its colours from the album cover, and sends play/pause, skip and seek back to the player. It has Full Screen Lyrics and checks GitHub for updates too.
 
 | Platform | Download | Follows |
 | --- | --- | --- |
@@ -78,9 +70,9 @@ All four are on the [latest release](../../releases/latest). GitHub Actions buil
 - **Performance:** frame-rate presets from 30 to 480 fps or Infinite, and resolution presets from 360p to 8K.
 - **Missing or unsynced lyrics:** when LRCLIB has no timed lyrics, LyricScreen can listen on your Mac and line the words up itself. Nothing is uploaded.
 
-## The 41 styles
+## The 40 styles
 
-Each clip and picture below was recorded from the app's Full Screen at 3840 × 2160 and 60 fps. The clips play each style for about two seconds, at 1080p so GitHub can play them in the page; the [4K clip](../../releases/download/v1.1.31/LyricScreen-4K-41-Styles.mp4) has all 41 at full resolution, each from the start of its line to the end.
+Each clip and picture below was recorded from the app's Full Screen at 3840 × 2160 and 60 fps. The clips play each style for about two seconds, at 1080p so GitHub can play them in the page.
 
 ### Kinetic Type
 
@@ -190,8 +182,6 @@ Whole scenes. These are the heavy ones.
 
 https://github.com/user-attachments/assets/a5eaf2a1-0644-48d2-98c9-9bdae1c18903
 
-https://github.com/user-attachments/assets/06389251-a890-46dc-9515-5112a1c9b94a
-
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/real/styles/construction.jpg" alt="Construction style, captured from the LyricScreen app" width="100%"><br><strong>Construction</strong><br><sub>A neon-lit building site where towers rise and window lights draw each word.</sub></td>
@@ -214,8 +204,8 @@ https://github.com/user-attachments/assets/06389251-a890-46dc-9515-5112a1c9b94a
 <td width="50%" valign="top"><img src="docs/media/real/styles/cereal.jpg" alt="Cereal style, captured from the LyricScreen app" width="100%"><br><strong>Cereal</strong><br><sub>Letters rise through the milk, float as they’re sung and sink beneath the surface.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/media/real/styles/stained-glass.jpg" alt="Stained Glass style, captured from the LyricScreen app" width="100%"><br><strong>Stained Glass</strong><br><sub>Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters.</sub></td>
 <td width="50%" valign="top"><img src="docs/media/real/styles/fireworks.jpg" alt="Fireworks style, captured from the LyricScreen app" width="100%"><br><strong>Fireworks</strong><br><sub>Comets climb over a harbour skyline and burst into each word; it burns like lancework as it's sung, then flares and burns out in embers.</sub></td>
+<td width="50%"></td>
 </tr>
 </table>
 

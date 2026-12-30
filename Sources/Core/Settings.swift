@@ -8,7 +8,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
     case messages, money, map, japanMap, notifications
     case aurora, ink, neon, matrix, vinyl, stardust, prism, rain, orbit, scope
     case liquidGlass, halo, spatial
-    case construction, cables, hyperspace, flame, origami, mosaic, djBooth, darts, slime, cereal, stainedGlass, fireworks
+    case construction, cables, hyperspace, flame, origami, mosaic, djBooth, darts, slime, cereal, fireworks
 
     var id: String { rawValue }
 
@@ -54,7 +54,6 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .slime: return "Slime"
         case .cereal: return "Cereal"
         case .fireworks: return "Fireworks"
-        case .stainedGlass: return "Stained Glass"
         }
     }
 
@@ -65,7 +64,7 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .messages, .money, .map, .japanMap, .notifications: return "Phone Screens"
         case .aurora, .ink, .neon, .matrix, .vinyl, .stardust, .prism, .rain, .orbit, .scope,
              .liquidGlass, .halo, .spatial: return "Visualizers"
-        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .cereal, .stainedGlass, .fireworks: return "Showpieces"
+        case .construction, .cables, .hyperspace, .flame, .origami, .mosaic, .djBooth, .darts, .slime, .cereal, .fireworks: return "Showpieces"
         }
     }
 
@@ -111,7 +110,6 @@ enum StyleID: String, CaseIterable, Identifiable, Sendable {
         case .slime: return "Words condense out of beads of slime, wobble into shape and run back down in drips."
         case .cereal: return "Letters rise through the milk, float as they’re sung and sink beneath the surface."
         case .fireworks: return "Comets climb over a harbour skyline and burst into each word; it burns like lancework as it's sung, then flares and burns out in embers."
-        case .stainedGlass: return "Jewel-glass shards fly in and solder into each word, light pours through as it's sung, then the line cracks and shatters."
         }
     }
 

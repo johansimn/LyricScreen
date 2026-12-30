@@ -37,7 +37,7 @@ let allStyles: [(id: String, hero: Double)] = [
     ("spatial", 5.2),
     ("construction", 5.2), ("cables", 5.2), ("hyperspace", 5.2), ("flame", 5.6), ("origami", 5.2),
     ("mosaic", 5.2), ("djBooth", 5.8), ("darts", 5.15), ("slime", 5.4), ("cereal", 5.4),
-    ("stainedGlass", 5.6), ("fireworks", 5.4),
+    ("fireworks", 5.4),
 ]
 
 /// Line starts of the demo lyrics (Sources/Core/StyleSample.swift).

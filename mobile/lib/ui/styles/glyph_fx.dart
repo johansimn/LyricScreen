@@ -7,7 +7,7 @@ import '../../core/models.dart';
 import 'mac_kit.dart' show FrameAnimating, FrameDemand, FrameIdle;
 
 /// Shared building blocks for the showpiece styles that the macOS app draws from glyph outlines
-/// (Slime, Stained Glass, Cereal). Flutter has no public glyph-outline API, so letters are drawn
+/// (Slime, Cereal). Flutter has no public glyph-outline API, so letters are drawn
 /// as text, one painter per letter, at the positions the whole word was laid out with; their
 /// ink boxes are estimated from the font metrics and the character's class.
 ///

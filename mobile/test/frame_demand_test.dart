@@ -43,7 +43,6 @@ import 'package:lyricscreen_mobile/ui/styles/scope_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/ship_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/slime_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/spatial_style.dart';
-import 'package:lyricscreen_mobile/ui/styles/stained_glass_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/stardust_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/typeset_style.dart';
 import 'package:lyricscreen_mobile/ui/styles/vinyl_style.dart';
@@ -269,7 +268,6 @@ void main() {
     'Constellation': (env) => _stage(debugConstellationFrames, env, (f, shown, t) => _constellationQuirk(f, env, shown, t)),
     'Darts': (env) => _stage(debugDartsFrames, env),
     'Slime': (env) => _stage(debugSlimeFrames, env),
-    'Stained Glass': (env) => _stage(debugStainedGlassFrames, env),
     // CerealStyle: the milk's sheen and the loops around the rim drift with t, while the demand
     // sleeps until half a second before the first line and from half a second after the last.
     'Cereal': (env) => _stage(debugCerealFrames, env,

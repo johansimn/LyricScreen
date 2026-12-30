@@ -393,7 +393,7 @@ class AppSettings extends ChangeNotifier {
       style = StyleID.fromName(data['style'] as String? ?? style.name);
       final pinNames = data['pinned'];
       if (pinNames is List) {
-        pinned = pinNames.map((e) => StyleID.fromName(e.toString())).toList();
+        pinned = pinNames.where((e) => e.toString() != 'stainedGlass').map((e) => StyleID.fromName(e.toString())).toList();
       }
       textScale = ((data['textScale'] as num?)?.toDouble() ?? textScale).clamp(0.5, 1.5);
       font = LyricFontChoice.fromName(data['font'] as String? ?? font.name);

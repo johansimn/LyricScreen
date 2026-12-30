@@ -10,6 +10,34 @@ import SwiftUI
 /// away, leaving the empty bed for a moment. Behind them the wall itself (MosaicWall, baked once)
 /// in colours taken from the album, its gold leaf glinting as the light slowly moves.
 struct MosaicStyle: LyricStyle {
+    /// RGBA bytes (opaque) to a CGImage.
+    private static func image(_ px: [UInt8], _ w: Int, _ h: Int) -> CGImage? {
+        guard w > 0, h > 0, px.count == w * h * 4, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: Data(px) as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
+                       decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    private static func songSeed(_ layout: EffectLayout) -> UInt64 {
+        var h: UInt64 = 0x51A1E5
+        for line in layout.lines {
+            for w in line.words {
+                h = (h ^ fnv(w.text)) &* 0x100000001b3
+                h ^= UInt64(bitPattern: Int64((w.start * 1000).rounded()))
+            }
+        }
+        return h
+    }
+
+    /// FNV-1a over UTF-16 code units (Dart's `fxStableHash`).
+    private static func fnv(_ s: String) -> UInt64 {
+        var h: UInt64 = 0xcbf29ce484222325
+        for c in s.utf16 { h = (h ^ UInt64(c)) &* 0x100000001b3 }
+        return h
+    }
+
+
   struct Tile: Sendable {
     /// The piece (glyph ∩ tessera), relative to the tessera's centre.
     let path: Path
@@ -162,7 +190,7 @@ struct MosaicStyle: LyricStyle {
     let fs = l.fontSize
     let pitch = fs * (env.lowPower || env.surface == .preview ? 0.17 : 0.118)
     // Seeded from the words and their onsets as laid out (Flutter computes the same).
-    let songSeed = Int(truncatingIfNeeded: StainedGlassStyle.songSeed(l))
+    let songSeed = Int(truncatingIfNeeded: Self.songSeed(l))
     let font = env.font.nsFont(size: CGFloat(fs))
     // Pieces per glyph (the cut is the expensive part), tiles per word.
     var alphabet: [Int: [(Path, CGPoint, Int)]] = [:]
@@ -172,7 +200,7 @@ struct MosaicStyle: LyricStyle {
       for (i, w) in line.words.enumerated() where words[w.text] == nil {
         let shape = l.shapes[line.index][i]
         let carets = Self.carets(w.text, font)
-        let wordSeed = Int(truncatingIfNeeded: StainedGlassStyle.fnv(w.text)) ^ songSeed
+        let wordSeed = Int(truncatingIfNeeded: Self.fnv(w.text)) ^ songSeed
         var tiles: [Tile] = []
         for (li, letter) in shape.letters.enumerated() {
           // Letter-local from its caret (as Flutter measures letters), else from its ink.
@@ -180,7 +208,7 @@ struct MosaicStyle: LyricStyle {
           let x0 = byChar ? carets[li].1 : letter.x0
           let outline = letter.path.offsetBy(dx: -x0, dy: 0)
           // The letter's own course pattern (the same for the same character on both platforms).
-          let key = byChar ? Int(truncatingIfNeeded: StainedGlassStyle.fnv(carets[li].0)) : signature(outline)
+          let key = byChar ? Int(truncatingIfNeeded: Self.fnv(carets[li].0)) : signature(outline)
           let pieces: [(Path, CGPoint, Int)]
           if let hit = alphabet[key] {
             pieces = hit
@@ -228,7 +256,7 @@ struct MosaicStyle: LyricStyle {
                                                  accent: accent, grout: grout, textY: score.center.y,
                                                  panel: Self.panel(score, fs: fs, tile: wallTile, top: top)))
     let first = score.lines.first?.enter ?? 0, last = score.lines.last?.gone ?? 0
-    return Prepared(score: score, words: words, beds: beds, plate: GlassNave.image(baked.plate, baked.plateW, baked.plateH),
+    return Prepared(score: score, words: words, beds: beds, plate: Self.image(baked.plate, baked.plateW, baked.plateH),
                     glints: baked.glints, colors: Self.tileColors(env), grout: RGBA(0.075, 0.068, 0.062),
                     gleam: RGBA(1, 0.97, 0.88).mix(env.colors.highlight.alpha(1), 0.25), pitch: pitch,
                     span: (first - 0.05, last + 0.1))
